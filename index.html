@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mis finanzas</title>
+<meta name="description" content="Finanzas personales: dinero disponible, gastos, ahorro, inversiones y patrimonio. Tus datos se guardan solo en tu dispositivo.">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Finanzas">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app">
+  <main id="view" tabindex="-1"></main>
+  <button id="fab" aria-label="Registrar movimiento" hidden>
+    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+  <nav id="tabs" hidden>
+    <a href="#inicio" data-t="inicio"><svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/></svg><span>Inicio</span></a>
+    <a href="#movimientos" data-t="movimientos"><svg viewBox="0 0 24 24"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/></svg><span>Movimientos</span></a>
+    <a href="#inversiones" data-t="inversiones"><svg viewBox="0 0 24 24"><path d="M4 18l5-6 4 3 7-9M15 6h5v5"/></svg><span>Inversiones</span></a>
+    <a href="#plan" data-t="plan"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/></svg><span>Plan</span></a>
+    <a href="#asistente" data-t="asistente"><svg viewBox="0 0 24 24"><path d="M5 18.5V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8z"/><path d="M9 9h6M9 12h4"/></svg><span>Asistente</span></a>
+  </nav>
+</div>
+<div id="sheetWrap" hidden><div id="scrim"></div><section id="sheet" role="dialog" aria-modal="true"></section></div>
+<div id="toast" role="status" hidden><span id="toastMsg"></span><button id="toastBtn" hidden>Deshacer</button></div>
+<noscript>Esta app necesita JavaScript.</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

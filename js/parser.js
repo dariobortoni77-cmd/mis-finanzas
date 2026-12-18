@@ -1,0 +1,180 @@
+// Interpreta frases en español de México y propone un movimiento.
+// Funciona con reglas (sin IA). Aprende de las correcciones del usuario.
+import { todayStr, addDays, parseD, ymd, balances, holdings } from './core.js';
+
+const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+
+// palabra clave -> categoría de gasto
+const CAT_WORDS = [
+  [/gasolina|gas\b|pemex|oxxo gas|bp\b|shell/, 'Gasolina'],
+  [/uber|didi|taxi|metro|camion|estacionamiento|caseta|peaje|transporte/, 'Transporte'],
+  [/gym|gimnasio|smart ?fit|sport ?city|membresia/, 'Gimnasio'],
+  [/restaurante|cena|cenar|sushi|tacos|pizza|hamburguesa|starbucks|cafe|brunch|desayuno fuera/, 'Restaurantes'],
+  [/comida|comi|almuerzo|super|supermercado|walmart|soriana|heb|costco|oxxo|despensa|lunch/, 'Comida'],
+  [/antro|bar\b|bares|cerveza|chelas|peda|fiesta|salida|copas|cover|boliche/, 'Salidas y bares'],
+  [/tenis|ropa|playera|pantalon|zapatos|sudadera|zara|nike|adidas|h&m/, 'Ropa'],
+  [/pelo|corte|barber|barberia|peluqueria|cuidado personal|crema|perfume|shampoo/, 'Cuidado personal'],
+  [/proteina|suplemento|creatina|gel|electrolitos|whey/, 'Suplementos'],
+  [/inscripcion|ironman|triatlon|maraton|carrera|competencia|70\.3/, 'Competencias'],
+  [/bici|bicicleta|casco|wetsuit|neopreno|tenis de correr|reloj garmin|garmin|equipo/, 'Equipo deportivo'],
+  [/natacion|alberca|entrenador|coach|entrenamiento|clase/, 'Entrenamiento'],
+  [/vuelo|avion|hotel|airbnb|viaje|hospedaje/, 'Viajes'],
+  [/netflix|spotify|apple|icloud|chatgpt|claude|youtube|disney|hbo|max\b|prime|suscripcion|strava|trainingpeaks/, 'Suscripciones'],
+  [/celular|telcel|at&t|att\b|recarga|plan de datos/, 'Celular'],
+  [/cine|concierto|boletos|juego|videojuego|steam|playstation|xbox|entretenimiento/, 'Entretenimiento'],
+  [/doctor|medico|farmacia|medicina|consulta|dentista|salud/, 'Salud'],
+  [/curso|libro|colegiatura|escuela|universidad|educacion/, 'Educación'],
+  [/regalo|cumpleanos/, 'Regalos'],
+  [/amazon|mercado libre|compre|compra/, 'Compras personales']
+];
+
+// Busca una cuenta por palabras en la frase
+function findAccount(s, text, prefer) {
+  const accs = s.accounts.filter(a => !a.archived);
+  const has = w => text.includes(w);
+  const byType = (type, inst) => accs.find(a => a.type === type && (!inst || norm(a.inst || a.name).includes(inst)));
+  if (/cajita/.test(text)) return accs.find(a => /cajita/.test(norm(a.name)) && (!prefer || a.block === prefer)) || accs.find(a => /cajita/.test(norm(a.name)));
+  if (has('gbm')) return accs.find(a => /gbm/.test(norm(a.name + ' ' + (a.inst || ''))));
+  if (has('banorte')) return accs.find(a => /banorte/.test(norm(a.name + ' ' + (a.inst || ''))));
+  if (has('fuelnow')) return accs.find(a => a.type === 'negocio');
+  if (/efectivo|cash/.test(text)) return byType('efectivo');
+  if (/credito|tarjeta de credito|tdc/.test(text)) return byType('credito');
+  if (/debito|tarjeta de debito/.test(text)) return byType('debito');
+  if (/ahorro/.test(text)) return accs.find(a => a.block === 'ahorro');
+  if (/\bnu\b/.test(text)) return byType('credito', 'nu') || byType('debito', 'nu');
+  return null;
+}
+
+function parseAmount(text) {
+  const m = text.match(/\$?\s*(\d{1,3}(?:[,\s]\d{3})+|\d+)(?:\.(\d{1,2}))?\s*(k|mil)?/);
+  if (!m) return null;
+  let n = parseFloat(m[1].replace(/[,\s]/g, '') + (m[2] ? '.' + m[2] : ''));
+  if (m[3]) n *= 1000;
+  return n;
+}
+
+function parseDate(text) {
+  const t = todayStr();
+  if (/antier|antes de ayer/.test(text)) return addDays(t, -2);
+  if (/\bayer\b/.test(text)) return addDays(t, -1);
+  const days = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
+  const m = text.match(/\bel (domingo|lunes|martes|miercoles|jueves|viernes|sabado)\b/);
+  if (m) { const d = parseD(t); const target = days.indexOf(m[1]); let back = (d.getDay() - target + 7) % 7 || 7; d.setDate(d.getDate() - back); return ymd(d); }
+  const dm = text.match(/\b(?:el )?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+  if (dm) { const y = dm[3] ? (dm[3].length === 2 ? 2000 + +dm[3] : +dm[3]) : parseD(t).getFullYear(); const d = new Date(y, +dm[2] - 1, +dm[1]); if (!isNaN(d)) return ymd(d); }
+  return t;
+}
+
+const TICKER_WORDS = { nvidia: 'NVDA', nvda: 'NVDA', voo: 'VOO', 'sp500': 'VOO', 's&p': 'VOO', apple: 'AAPL', microsoft: 'MSFT', amazon: 'AMZN', google: 'GOOGL', tesla: 'TSLA', meta: 'META' };
+
+export function parse(s, raw) {
+  const text = norm(raw);
+  const amt = parseAmount(text);
+  const date = parseDate(text);
+  const out = { date, desc: raw.trim().slice(0, 80), confidence: 'media' };
+  const accs = s.accounts.filter(a => !a.archived);
+  const debit = accs.find(a => a.type === 'debito' && a.block === 'cotidiano') || accs.find(a => a.type === 'debito');
+  const credit = accs.find(a => a.type === 'credito');
+  const fuel = accs.find(a => a.type === 'negocio');
+  const recur = kind => cat => s.recurring.find(r => r.kind === kind && r.cat === cat && r.active);
+
+  // --- FuelNow ---
+  if (/fuelnow|fuel now|negocio/.test(text)) {
+    if (/sueldo|me pago|nomina/.test(text)) return { ...out, kind: 'ingreso', cat: 'FuelNow – sueldo', amt, acc: debit?.id };
+    if (/utilidad|dividendo|reparto|ganancias/.test(text)) return { ...out, kind: 'ingreso', cat: 'FuelNow – utilidades', amt, acc: debit?.id };
+    if (/devolvio|devolucion|regreso|me pago el prestamo/.test(text)) return { ...out, kind: 'transfer', sub: 'fuelnow_dev', amt, acc: fuel?.id, to: debit?.id };
+    if (/reembols/.test(text)) return { ...out, kind: 'transfer', sub: 'fuelnow_dev', amt, acc: fuel?.id, to: debit?.id, desc: 'Reembolso de FuelNow' };
+    if (/prest/.test(text)) return { ...out, kind: 'transfer', sub: 'fuelnow_prest', amt, acc: findAccount(s, text.replace(/fuelnow|fuel now|negocio/g, ''))?.id || debit?.id, to: fuel?.id };
+    return { ...out, kind: 'transfer', sub: 'fuelnow_aport', amt, acc: findAccount(s, text.replace(/fuelnow|fuel now|negocio/g, ''))?.id || debit?.id, to: fuel?.id };
+  }
+
+  // --- Ingresos ---
+  if (/mama|mami|apoyo|domingo de/.test(text) && /deposit|mando|dio|paso|transfiri|llego|recibi|apoyo/.test(text)) {
+    const r = recur('ingreso')('Apoyo familiar');
+    return { ...out, kind: 'ingreso', cat: 'Apoyo familiar', amt: amt ?? r?.amt, acc: r?.acc || debit?.id, recur: r?.id, confidence: 'alta' };
+  }
+  if (/sueldo|nomina|quincena|me pagaron|me pago la empresa|practicas/.test(text) && !/pague/.test(text)) {
+    const r = recur('ingreso')('Sueldo');
+    return { ...out, kind: 'ingreso', cat: 'Sueldo', amt: amt ?? r?.amt, acc: r?.acc || debit?.id, recur: r?.id, confidence: 'alta' };
+  }
+
+  // --- Rendimientos / intereses ---
+  if (/retir|saque/.test(text) && /rendimiento|interes|ganancia/.test(text)) {
+    const from = findAccount(s, text, 'patrimonio') || accs.find(a => a.block === 'patrimonio' && /cajita/.test(norm(a.name)));
+    return { ...out, kind: 'transfer', sub: 'retiro_rend', amt, acc: from?.id, to: debit?.id };
+  }
+  if (/rendimiento|interes|intereses/.test(text)) {
+    const a = findAccount(s, text, 'patrimonio') || accs.find(a => a.block === 'patrimonio' && a.type === 'ahorro');
+    return { ...out, kind: 'rendimiento', amt, acc: a?.id };
+  }
+  if (/dividendo/.test(text)) {
+    const tk = Object.entries(TICKER_WORDS).find(([w]) => text.includes(w))?.[1];
+    const a = accs.find(a => a.type === 'inversion');
+    return { ...out, kind: 'dividendo', amt, acc: a?.id, ticker: tk };
+  }
+
+  // --- Reembolsos ---
+  if (/reembolso|me devolvieron|devolucion/.test(text)) {
+    const cat = CAT_WORDS.find(([re]) => re.test(text))?.[1] || 'Compras personales';
+    return { ...out, kind: 'reembolso', amt, cat, acc: findAccount(s, text)?.id || debit?.id };
+  }
+
+  // --- Pago de tarjeta ---
+  if (/pague (mi |la )?tarjeta|pago (de )?(la )?tarjeta|pague (el )?credito|pague nu\b/.test(text)) {
+    const debt = credit ? -Math.min(0, balances(s)[credit.id] || 0) : 0;
+    return { ...out, kind: 'transfer', sub: 'pago_tarjeta', amt: amt ?? (debt || null), acc: debit?.id, to: credit?.id, confidence: 'alta' };
+  }
+
+  // --- Depósito de efectivo ---
+  if (/deposite (el )?efectivo|deposite cash|meti efectivo al banco/.test(text)) {
+    const cash = accs.find(a => a.type === 'efectivo');
+    return { ...out, kind: 'transfer', sub: 'deposito_efectivo', amt, acc: cash?.id, to: debit?.id };
+  }
+
+  // --- Compra / venta de inversiones ---
+  const tkWord = Object.entries(TICKER_WORDS).find(([w]) => new RegExp('\\b' + w.replace(/[&.]/g, '\\$&') + '\\b').test(text));
+  const tkUpper = raw.match(/\b([A-Z]{2,5})\b/);
+  const ticker = tkWord?.[1] || (tkUpper && !/^(MXN|USD|GBM|NU|ETF)$/.test(tkUpper[1]) ? tkUpper[1] : null);
+  if (ticker && /compre|compra|invert|meti/.test(text)) {
+    const a = accs.find(a => a.type === 'inversion');
+    const qtyM = text.match(/(\d+(?:\.\d+)?)\s*(acciones|titulos|acc)/);
+    return { ...out, kind: 'compra', ticker, amt: qtyM ? null : amt, qty: qtyM ? +qtyM[1] : null, acc: a?.id };
+  }
+  if (ticker && /vendi|venta/.test(text)) {
+    const a = accs.find(a => a.type === 'inversion');
+    const qtyM = text.match(/(\d+(?:\.\d+)?)\s*(acciones|titulos|acc)/);
+    const h = holdings(s)[ticker];
+    return { ...out, kind: 'venta', ticker, amt: qtyM ? null : amt, qty: qtyM ? +qtyM[1] : h?.qty || null, acc: a?.id || h?.acc };
+  }
+
+  // --- Transferencias entre cuentas propias ---
+  const mv = text.match(/(meti|pase|transferi|movi|mande|aparte|guarde|deposite)\b(.*?)\b(a|al|en)\b (.*)$/);
+  if (mv) {
+    const dest = findAccount(s, mv[4]);
+    const orig = findAccount(s, mv[2]) || (dest?.id !== debit?.id ? debit : null);
+    if (dest) {
+      const b1 = orig?.block, b2 = dest.block;
+      let sub = 'general';
+      if (b2 === 'ahorro' && b1 !== 'ahorro') sub = 'ahorro';
+      else if (b2 === 'patrimonio' && b1 !== 'patrimonio') sub = 'inversion';
+      else if (b1 === 'patrimonio' && b2 !== 'patrimonio') sub = 'retiro_capital';
+      return { ...out, kind: 'transfer', sub, amt, acc: orig?.id, to: dest.id };
+    }
+  }
+
+  // --- Gasto (por defecto) ---
+  const learned = Object.entries(s.learn || {}).find(([w]) => w.length > 2 && text.includes(w));
+  const cat = learned?.[1].cat || CAT_WORDS.find(([re]) => re.test(text))?.[1] || 'Otros gastos';
+  const r = s.recurring.find(r => r.kind === 'gasto' && r.active && norm(r.name).split(' ').some(w => w.length > 3 && text.includes(w)));
+  const acc = findAccount(s, text)?.id || learned?.[1].acc || r?.acc || s.settings.defaultAcc || credit?.id || debit?.id;
+  return { ...out, kind: 'gasto', amt: amt ?? r?.amt, cat: r?.cat || cat, acc, recur: r?.id, confidence: learned || CAT_WORDS.some(([re]) => re.test(text)) ? 'alta' : 'baja' };
+}
+
+// Memoriza la palabra principal de la descripción con la categoría y cuenta elegidas
+export function learn(s, desc, cat, acc) {
+  const stop = new Set(['gaste', 'pague', 'compre', 'en', 'de', 'con', 'el', 'la', 'los', 'las', 'un', 'una', 'unos', 'mi', 'mis', 'por', 'para', 'al', 'a', 'y', 'pesos', 'nu', 'tarjeta', 'credito', 'debito', 'efectivo', 'ayer', 'hoy', 'antier']);
+  const words = norm(desc).replace(/[^a-z0-9ñ ]/g, ' ').split(' ').filter(w => w.length > 2 && !stop.has(w) && !/^\d+$/.test(w) && w !== 'mil');
+  if (!words.length || !cat) return;
+  s.learn ||= {};
+  s.learn[words[0]] = { cat, acc };
+}
