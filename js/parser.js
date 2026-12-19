@@ -53,8 +53,8 @@ function parseAmount(text) {
   return n;
 }
 
-function parseDate(text) {
-  const t = todayStr();
+function parseDate(text, base) {
+  const t = base || todayStr();
   if (/antier|antes de ayer/.test(text)) return addDays(t, -2);
   if (/\bayer\b/.test(text)) return addDays(t, -1);
   const days = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
@@ -67,10 +67,11 @@ function parseDate(text) {
 
 const TICKER_WORDS = { nvidia: 'NVDA', nvda: 'NVDA', voo: 'VOO', 'sp500': 'VOO', 's&p': 'VOO', apple: 'AAPL', microsoft: 'MSFT', amazon: 'AMZN', google: 'GOOGL', tesla: 'TSLA', meta: 'META' };
 
-export function parse(s, raw) {
+// base: fecha (AAAA-MM-DD) desde la que se interpretan "hoy", "ayer", etc.
+export function parse(s, raw, base) {
   const text = norm(raw);
   const amt = parseAmount(text);
-  const date = parseDate(text);
+  const date = parseDate(text, base);
   const out = { date, desc: raw.trim().slice(0, 80), confidence: 'media' };
   const accs = s.accounts.filter(a => !a.archived);
   const debit = accs.find(a => a.type === 'debito' && a.block === 'cotidiano') || accs.find(a => a.type === 'debito');

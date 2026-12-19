@@ -79,6 +79,7 @@ export function emptyState() {
     customCats: [],
     accounts: [],
     tx: [],
+    review: [],          // frases del atajo por revisar
     recurring: [],
     budgets: {},
     prices: {},          // TICKER -> {price, cur, date}

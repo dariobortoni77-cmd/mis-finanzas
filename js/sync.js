@@ -57,6 +57,7 @@ export function merge(local, remote) {
   out.accounts = unionBy(local.accounts, remote.accounts, preferNewer);
   out.recurring = unionBy(local.recurring, remote.recurring, preferNewer);
   out.goals = unionBy(local.goals, remote.goals, (x, y) => ((y.upd || 0) > (x.upd || 0) ? y : x));
+  out.review = unionBy(local.review, remote.review, (x, y) => ((y.upd || 0) > (x.upd || 0) ? y : x));
   out.customCats = [...new Set([...(local.customCats || []), ...(remote.customCats || [])])];
   out.learn = { ...(older.learn || {}), ...(newer.learn || {}) };
   out.prices = { ...(local.prices || {}) };
@@ -91,8 +92,9 @@ export class GitHubStore {
     if (!j.private) throw Object.assign(new Error('El repositorio debe ser privado.'), { code: 'public' });
     return j;
   }
-  async get() {
-    const r = await this.req('contents/' + this.path);
+  async get() { return this.read(this.path); }
+  async read(path) {
+    const r = await this.req('contents/' + path);
     if (r.status === 404) return null;
     if (!r.ok) throw new Error('GitHub respondió ' + r.status);
     const j = await r.json();
@@ -102,6 +104,18 @@ export class GitHubStore {
       content = (await b.json()).content;
     }
     return { sha: j.sha, text: dec.decode(unb64(content)) };
+  }
+  // Archivos de una carpeta ([] si no existe)
+  async list(dir) {
+    const r = await this.req('contents/' + dir);
+    if (r.status === 404) return [];
+    if (!r.ok) throw new Error('GitHub respondió ' + r.status);
+    const j = await r.json();
+    return Array.isArray(j) ? j.filter(f => f.type === 'file').map(f => ({ name: f.name, path: f.path, sha: f.sha })) : [];
+  }
+  async remove(path, sha) {
+    const r = await this.req('contents/' + path, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Procesar bandeja', sha }) });
+    return r.ok || r.status === 404;
   }
   async put(text, sha) {
     const r = await this.req('contents/' + this.path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Actualizar datos cifrados', content: b64(enc.encode(text)), ...(sha ? { sha } : {}) }) });

@@ -1,12 +1,13 @@
 import * as C from './core.js';
 import { parse, learn } from './parser.js';
 import * as Sync from './sync.js';
+import * as Inbox from './inbox.js';
 import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer } from './insights.js';
 
 const { todayStr, monthOf, parseD, r2, uid, BLOCKS, ACC_TYPES, TRANSFER_SUBS, KIND_LABEL, INCOME_CATS } = C;
 
 // ================= Almacenamiento =================
-export const VERSION = '1.4';
+export const VERSION = '1.5';
 const KEY = 'mf-state-v1', SNAP = 'mf-snaps-v1';
 let S;
 function load() {
@@ -26,7 +27,7 @@ function save(fromSync = false) {
 const SKEY = 'mf-sync-v1';
 const syncCfg = () => { try { return JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) { return null; } };
 const setSyncCfg = c => { try { c ? localStorage.setItem(SKEY, JSON.stringify(c)) : localStorage.removeItem(SKEY); } catch (e) { /* sin espacio */ } };
-let syncT, syncing = false, renderAfterSheet = false;
+let syncT, syncing = false, renderAfterSheet = false, lastInbox = 0;
 function scheduleSync(ms = 2500) { if (!syncCfg()) return; clearTimeout(syncT); syncT = setTimeout(syncNow, ms); }
 async function syncNow() {
   const c = syncCfg();
@@ -34,7 +35,10 @@ async function syncNow() {
   syncing = true;
   try {
     const store = new Sync.GitHubStore(c);
+    let inboxFiles = [];
+    try { inboxFiles = await pullInbox(store); } catch (e) { /* la bandeja no debe frenar la sincronización */ }
     const r = await Sync.syncOnce(store, S, c.key, c.salt);
+    for (const f of inboxFiles) await store.remove(f.path, f.sha).catch(() => {});
     const changed = JSON.stringify(r.state) !== JSON.stringify(S);
     if (changed) { S = migrate(r.state); save(true); if ($('#sheetWrap').hidden) render(); else renderAfterSheet = true; }
     setSyncCfg({ ...c, last: Date.now(), err: null });
@@ -42,6 +46,23 @@ async function syncNow() {
     setSyncCfg({ ...c, err: e.message });
     if (e.code === 'auth' || e.code === 'pass') toast(e.code === 'pass' ? 'La contraseña de sincronización ya no coincide.' : e.message);
   } finally { syncing = false; }
+}
+// Frases que mandó el atajo de iPhone
+async function pullInbox(store) {
+  const files = (await store.list(Inbox.INBOX_DIR)).filter(f => /\.txt$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 30);
+  if (!files.length || !S.setupDone) return [];
+  lastInbox = files.length;
+  const items = [];
+  for (const f of files) { const r = await store.read(f.path); items.push({ name: f.name, text: r?.text || '' }); }
+  const res = Inbox.ingest(S, items);
+  if (res.added.length || res.review.length) {
+    S.savedAt = Date.now(); save(true);
+    if ($('#sheetWrap').hidden) render(); else renderAfterSheet = true;
+    const n = res.added.length, m = res.review.length;
+    const msg = [n ? `Registré ${n} movimiento${n > 1 ? 's' : ''} de tu atajo` : '', m ? `${m} por revisar en Inicio` : ''].filter(Boolean).join(' · ');
+    toast(msg, n ? () => { res.added.forEach(t => C.deleteTx(S, t.id)); rerender(); } : null);
+  }
+  return files;
 }
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { clearTimeout(syncT); syncNow(); } else scheduleSync(300); });
 addEventListener('online', () => scheduleSync(500));
@@ -102,6 +123,46 @@ function syncSheet() {
         closeSheet(); if (S.setupDone && location.hash !== '#plan') location.hash = 'inicio'; render();
         toast(remote ? 'Conectado: datos sincronizados' : 'Conectado: tus datos ya están respaldados');
       } catch (e) { err(e.code === 'pass' ? 'La contraseña no coincide con la que usaste en tu otro dispositivo.' : e.message || 'No se pudo conectar. Revisa tu internet.'); }
+    };
+  });
+}
+async function copyText(text, btn) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
+    const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+    try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+    document.body.removeChild(ta);
+  }
+  if (btn) { const t = btn.textContent; btn.textContent = ok ? 'Copiado ✓' : 'No se pudo copiar'; setTimeout(() => { btn.textContent = t; }, 1600); }
+}
+function atajoSheet() {
+  const c = syncCfg(); if (!c) return syncSheet();
+  const st = new Sync.GitHubStore(c);
+  const url = `https://api.github.com/repos/${st.owner}/${st.repo}/contents/${Inbox.INBOX_DIR}/`;
+  const step = (n, html) => `<div class="step"><span>${n}</span><p>${html}</p></div>`;
+  openSheet('Registrar con Atajos', `
+    <p class="lbl">Arma una sola vez un atajo en la app <b>Atajos</b> de tu iPhone. Después dictas o escribes "gasté 350 en comida con Nu" desde un widget o con Siri, sin abrir esta app. Cuando la abras, aquí o en tu compu, se registra con la fecha en que lo dictaste.</p>
+    <div class="btns" style="margin:14px 0 6px"><button class="btn sec2" id="cpU">Copiar dirección</button><button class="btn sec2" id="cpK">Copiar llave</button></div>
+    ${step(1, 'En Atajos toca <b>+</b> y ponle de nombre <b>Registrar gasto</b>.')}
+    ${step(2, 'Agrega <b>Solicitar entrada</b>. Pregunta: <i>¿Qué registras?</i>')}
+    ${step(3, 'Agrega <b>Codificar en base64</b> (búscala escribiendo "base64"). Si muestra <i>Saltos de línea</i>, elige <b>Ninguno</b>.')}
+    ${step(4, 'Agrega <b>Formatear fecha</b> con <b>Fecha actual</b>. Formato de fecha: <b>Personalizado</b>, y escribe <b>yyyyMMdd-HHmmss</b>.')}
+    ${step(5, 'Agrega <b>Obtener contenido de URL</b>. En la URL pega la <b>dirección</b>; justo después agrega la variable <i>Fecha formateada</i> y escribe <b>.txt</b>.')}
+    ${step(6, 'Abre las opciones de esa acción. Método: <b>PUT</b>. En <b>Encabezados</b> agrega uno: clave <b>Authorization</b>, valor: pega la <b>llave</b>.')}
+    ${step(7, 'En <b>Cuerpo de la solicitud</b> elige <b>JSON</b> y agrega dos campos de texto: <b>message</b> con <i>Registro desde atajo</i>, y <b>content</b> con la variable <i>Texto codificado en base64</i>.')}
+    ${step(8, 'Agrega <b>Mostrar notificación</b> con <i>Registrado ✓</i>.')}
+    <p class="small" style="margin-top:12px">Widget: mantén presionada tu pantalla de inicio, toca <b>Editar → Agregar widget → Atajos</b> y elige <b>Registrar gasto</b>. Con Siri: "Oye Siri, registrar gasto".</p>
+    <p class="small" style="margin-top:8px">La llave es la misma de la sincronización: no la compartas con nadie. Las frases esperan sin cifrar en tu repositorio privado hasta que abres la app, y después se borran.</p>
+    <div class="btns" style="margin-top:14px"><button class="btn" id="chk">Revisar bandeja ahora</button></div>
+    <p class="small" id="chkR" style="margin-top:8px;text-align:center"></p>`, sh => {
+    $('#cpU', sh).onclick = e => copyText(url, e.currentTarget);
+    $('#cpK', sh).onclick = e => copyText('Bearer ' + st.token, e.currentTarget);
+    $('#chk', sh).onclick = async e => {
+      const b = e.currentTarget; b.disabled = true; b.textContent = 'Revisando…'; lastInbox = 0;
+      await syncNow();
+      b.disabled = false; b.textContent = 'Revisar bandeja ahora';
+      const er = syncCfg()?.err;
+      $('#chkR', sh).innerHTML = er ? `<span class="neg">${esc(er)}</span>` : lastInbox ? `Llegaron ${lastInbox} frase${lastInbox > 1 ? 's' : ''}: ya están en tus movimientos o en Inicio → Por revisar.` : 'La bandeja está vacía.';
     };
   });
 }
@@ -227,6 +288,7 @@ function vHome() {
       <div><span class="lbl">Resto del mes</span><b>${M(av.projected)}</b></div>
     </div>
   </button>
+  ${(() => { const rv = Inbox.pendingReview(S); return rv.length ? `<div class="sec"><h2>Por revisar</h2><div class="list">${rv.map(r => `<div class="item rv"><button class="tx" data-rv="${esc(r.id)}"><b>${esc(r.text)}</b><span>${esc(dShort(r.date))} · ${esc(r.why)}</span></button><button class="icon-btn" data-rvx="${esc(r.id)}" aria-label="Descartar">×</button></div>`).join('')}</div><p class="small" style="margin-top:6px">Llegaron de tu atajo y les falta un dato. Tócalas para completarlas.</p></div>` : ''; })()}
   ${missing.length ? `<p class="note warn">Falta el saldo de ${missing.map(a => esc(a.name)).join(', ')}. Agrégalo en Movimientos → Cuentas para que este número sea exacto.</p>` : ''}
 
   <div class="sec"><h2>Qué hacer hoy</h2>
@@ -262,6 +324,8 @@ function vHome() {
 }
 function bHome(v) {
   const recs = recommendations(S);
+  $$('[data-rv]', v).forEach(b => b.onclick = () => { const r = S.review.find(x => x.id === b.dataset.rv); txSheet(null, r.text, { date: r.date }, { base: r.date, onSaved: () => Inbox.dismissReview(S, r.id) }); });
+  $$('[data-rvx]', v).forEach(b => b.onclick = () => { const id = b.dataset.rvx; Inbox.dismissReview(S, id); rerender(); toast('Descartado', () => { Inbox.restoreReview(S, id); rerender(); }); });
   $$('[data-rec]', v).forEach(b => b.onclick = () => { const r = recs[+b.dataset.rec]; if (r.quick) return txSheet(null, r.quick); if (r.filter) return go('mov', r.filter); if (r.to) go(r.to); });
   const el = $('#pchart', v); if (el) drawChart(el, C.patrimonySeries(S, 12).map(x => ({ x: monthName(x.ym).slice(0, 3), y: x.value, c: x.contrib })));
 }
@@ -534,7 +598,7 @@ function accSheet(a) {
 }
 
 // ================= Formulario de movimiento =================
-function txSheet(t, preText = '', preset = null) {
+function txSheet(t, preText = '', preset = null, opts = {}) {
   const isNew = !t;
   let f = t ? { ...t } : { kind: 'gasto', amt: null, acc: S.settings.defaultAcc || S.accounts.find(a => a.type === 'debito')?.id, cat: 'Comida', date: todayStr(), desc: '', ...(preset || {}) };
   let usedText = false, dupOk = false;
@@ -584,7 +648,7 @@ function txSheet(t, preText = '', preset = null) {
     draw();
     const nl = $('#nl', sh);
     if (nl) {
-      const apply = () => { const txt = nl.value.trim(); if (!txt) return; const p = parse(S, txt); usedText = true; const keepDesc = f.desc; f = { ...f, ...Object.fromEntries(Object.entries(p).filter(([, v]) => v != null)) }; if (!p.desc) f.desc = keepDesc; draw(); $('#nlh', sh).textContent = p.confidence === 'baja' ? 'No estoy seguro de la categoría: revísala.' : 'Revisa y guarda.'; };
+      const apply = () => { const txt = nl.value.trim(); if (!txt) return; const p = parse(S, txt, opts.base); usedText = true; const keepDesc = f.desc; f = { ...f, ...Object.fromEntries(Object.entries(p).filter(([, v]) => v != null)) }; if (!p.desc) f.desc = keepDesc; draw(); $('#nlh', sh).textContent = p.confidence === 'baja' ? 'No estoy seguro de la categoría: revísala.' : 'Revisa y guarda.'; };
       nl.addEventListener('input', apply);
       nl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); apply(); if (f.amt > 0) $('#ts', sh).click(); else $('#fa', tf)?.focus(); } });
       if (preText) apply();
@@ -604,6 +668,7 @@ function txSheet(t, preText = '', preset = null) {
       if (isNew) {
         const saved = C.addTx(S, x);
         if (usedText && (x.kind === 'gasto') && x.desc) learn(S, x.desc, x.cat, x.acc);
+        opts.onSaved?.(saved);
         closeSheet(); rerender();
         toast(`${KIND_LABEL[x.kind]} de ${fmt(x.amt)} guardado`, () => { C.deleteTx(S, saved.id); rerender(); });
       } else {
@@ -863,6 +928,7 @@ function vPlan() {
 
   <div class="sec"><h2>Tus datos</h2>
     ${(() => { const c = syncCfg(); return `<button class="item" id="syncB"><span class="tx"><b>Sincronización entre dispositivos</b><span>${c ? (c.err ? '<span class="neg">' + esc(c.err) + '</span>' : c.last ? 'Activa · ' + esc(ago(c.last)) : 'Activa') : 'Desactivada · usa la app también en tu compu'}</span></span><span class="chev"></span></button>`; })()}
+    ${syncCfg() ? `<button class="item" id="atajoB"><span class="tx"><b>Registro rápido desde Atajos</b><span>Registra sin abrir la app: widget, Siri o botón de acción</span></span><span class="chev"></span></button>` : ''}
     <p class="lbl" style="margin:14px 0 12px">${syncCfg() ? 'Además de la sincronización, puedes guardar un respaldo en un archivo.' : 'Sin sincronización, tus datos viven solo en este dispositivo. Haz un respaldo de vez en cuando y guárdalo en iCloud Drive.'}</p>
     <div class="btns"><button class="btn" id="bk">Crear respaldo</button><label class="btn sec2" style="display:grid;place-items:center">Restaurar respaldo<input type="file" id="rs" accept=".json,application/json" hidden></label>
     <button class="btn sec2" id="csv2">Exportar movimientos (CSV)</button></div>
@@ -902,6 +968,7 @@ function bPlan(v) {
   $('#rs', v).onchange = e => { const f = e.target.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { try { const d = JSON.parse(rd.result); if (!d || !Array.isArray(d.tx) || !Array.isArray(d.accounts)) throw 0; openSheet('Restaurar respaldo', `<p>El respaldo tiene ${d.tx.filter(t => !t.del).length} movimientos y ${d.accounts.length} cuentas. Reemplazará todo lo que hay ahora en la app.</p><div class="btns"><button class="btn" id="ok">Restaurar</button></div>`, sh => { $('#ok', sh).onclick = () => { const prev = S; S = migrate(d); closeSheet(); rerender(); toast('Respaldo restaurado', () => { S = prev; rerender(); }); }; }); } catch (err) { toast('Ese archivo no es un respaldo válido.'); } }; rd.readAsText(f); };
   $('#csv2', v).onclick = exportCSV;
   $('#syncB', v).onclick = syncSheet;
+  const ab = $('#atajoB', v); if (ab) ab.onclick = atajoSheet;
   $('#age', v).onchange = e => { S.settings.age = num(e.target.value) || 21; rerender(); };
   $('#defA', v).onchange = e => { S.settings.defaultAcc = e.target.value; save(); };
   $('#small', v).onchange = e => { S.settings.smallTicket = num(e.target.value) || 200; save(); };
