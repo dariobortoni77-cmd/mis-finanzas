@@ -6,7 +6,7 @@ import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer }
 const { todayStr, monthOf, parseD, r2, uid, BLOCKS, ACC_TYPES, TRANSFER_SUBS, KIND_LABEL, INCOME_CATS } = C;
 
 // ================= Almacenamiento =================
-export const VERSION = '1.3';
+export const VERSION = '1.4';
 const KEY = 'mf-state-v1', SNAP = 'mf-snaps-v1';
 let S;
 function load() {
@@ -83,6 +83,9 @@ function syncSheet() {
       const b = $('#sgo', sh);
       if (!cfg.owner || !cfg.repo || !cfg.token) return err('Completa usuario, repositorio y llave.');
       if (pass.length < 8) return err('La contraseña debe tener al menos 8 caracteres.');
+      const tk = cfg.token.replace(/[\s\u200B-\u200D\uFEFF"'`]/g, '');
+      if (!/^github_pat_/.test(tk)) return err(`La llave debe empezar con "github_pat_". La que pegaste empieza con "${tk.slice(0, 6)}…".`);
+      if (tk.length < 80) return err(`La llave parece incompleta: tiene ${tk.length} caracteres y debería tener unos 93. Cópiala completa.`);
       b.disabled = true; b.textContent = 'Conectando…';
       try {
         const store = new Sync.GitHubStore(cfg);

@@ -75,12 +75,12 @@ export const sig = s => JSON.stringify([s.tx.length, s.tx.reduce((x, t) => x + s
 export class GitHubStore {
   constructor({ owner, repo, token, path = 'finanzas.cifrado.json' }, fetchFn = globalThis.fetch.bind(globalThis)) {
     const clean = v => String(v || '').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
-    Object.assign(this, { owner: clean(owner), repo: clean(repo).split('/').pop(), token: String(token || '').trim(), path, f: fetchFn });
+    Object.assign(this, { owner: clean(owner), repo: clean(repo).split('/').pop(), token: String(token || '').replace(/[\s\u200B-\u200D\uFEFF"'`]/g, ''), path, f: fetchFn });
   }
   url(p) { return `https://api.github.com/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}${p ? '/' + p : ''}`; }
   async req(p, opts = {}) {
     const r = await this.f(this.url(p), { cache: 'no-store', ...opts, headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${this.token}`, 'X-GitHub-Api-Version': '2022-11-28', ...(opts.headers || {}) } });
-    if (r.status === 401) throw Object.assign(new Error('Tu llave de GitHub no es válida o ya expiró.'), { code: 'auth' });
+    if (r.status === 401) throw Object.assign(new Error('GitHub no reconoce tu llave. Puede que se haya copiado incompleta: genera una nueva y cópiala completa.'), { code: 'auth' });
     if (r.status === 403) throw Object.assign(new Error('Tu llave no tiene permiso de escritura en el repositorio.'), { code: 'auth' });
     return r;
   }
