@@ -6,6 +6,7 @@ import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer }
 const { todayStr, monthOf, parseD, r2, uid, BLOCKS, ACC_TYPES, TRANSFER_SUBS, KIND_LABEL, INCOME_CATS } = C;
 
 // ================= Almacenamiento =================
+export const VERSION = '1.3';
 const KEY = 'mf-state-v1', SNAP = 'mf-snaps-v1';
 let S;
 function load() {
@@ -869,6 +870,7 @@ function vPlan() {
       <label class="field"><span>Monto para considerar "gasto hormiga"</span><input id="small" inputmode="decimal" value="${S.settings.smallTicket || 200}"></label>
       <button class="btn danger" id="wipe">Borrar todos mis datos</button>
     </details>
+    <p class="small" style="margin-top:18px;text-align:center">Versión ${VERSION}</p>
   </div>`;
 }
 function goalStatus(g) {
