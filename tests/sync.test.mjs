@@ -19,7 +19,8 @@ function fakeGitHub() {
   const db = { file: null, sha: 0, private: true };
   const fetchFn = async (url, opts = {}) => {
     const res = (status, body) => ({ status, ok: status < 300, json: async () => body });
-    if (url.endsWith('/mis-finanzas-datos/')) return res(200, { private: db.private });
+    if (url.endsWith('/')) return res(404, {}); // GitHub no acepta diagonal final
+    if (url.endsWith('/repos/yo/mis-finanzas-datos')) return res(200, { private: db.private });
     if (url.includes('/contents/')) {
       if (opts.method === 'PUT') {
         const b = JSON.parse(opts.body);
@@ -102,6 +103,12 @@ await test('Ciclo completo con GitHub simulado: iPhone y compu', async () => {
   r = await syncOnce(store, phone2, key, salt);
   assert.equal(r.pushed, false, 'sin cambios no vuelve a subir');
   assert.ok(db.file && !Buffer.from(db.file, 'base64').toString().includes('Comida'), 'GitHub solo ve datos cifrados');
+});
+
+await test('Acepta el repositorio escrito como URL', async () => {
+  const s = new GitHubStore({ owner: ' yo ', repo: 'https://github.com/yo/mis-finanzas-datos.git', token: ' t ' });
+  assert.equal(s.url(''), 'https://api.github.com/repos/yo/mis-finanzas-datos');
+  assert.equal(s.token, 't');
 });
 
 await test('Repositorio público es rechazado', async () => {

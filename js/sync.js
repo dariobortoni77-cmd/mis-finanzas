@@ -74,9 +74,10 @@ export const sig = s => JSON.stringify([s.tx.length, s.tx.reduce((x, t) => x + s
 // ---------- GitHub ----------
 export class GitHubStore {
   constructor({ owner, repo, token, path = 'finanzas.cifrado.json' }, fetchFn = globalThis.fetch.bind(globalThis)) {
-    Object.assign(this, { owner, repo, token, path, f: fetchFn });
+    const clean = v => String(v || '').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+    Object.assign(this, { owner: clean(owner), repo: clean(repo).split('/').pop(), token: String(token || '').trim(), path, f: fetchFn });
   }
-  url(p) { return `https://api.github.com/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}/${p}`; }
+  url(p) { return `https://api.github.com/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}${p ? '/' + p : ''}`; }
   async req(p, opts = {}) {
     const r = await this.f(this.url(p), { cache: 'no-store', ...opts, headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${this.token}`, 'X-GitHub-Api-Version': '2022-11-28', ...(opts.headers || {}) } });
     if (r.status === 401) throw Object.assign(new Error('Tu llave de GitHub no es válida o ya expiró.'), { code: 'auth' });
@@ -85,7 +86,7 @@ export class GitHubStore {
   }
   async check() {
     const r = await this.req('');
-    if (r.status === 404) throw Object.assign(new Error('No encontré el repositorio. Revisa el nombre y que la llave tenga acceso a él.'), { code: 'repo' });
+    if (r.status === 404) throw Object.assign(new Error(`No encontré ${this.owner}/${this.repo}. Revisa que el usuario y el repositorio estén bien escritos y que, al crear la llave, hayas elegido ese repositorio.`), { code: 'repo' });
     const j = await r.json();
     if (!j.private) throw Object.assign(new Error('El repositorio debe ser privado.'), { code: 'public' });
     return j;
