@@ -1,0 +1,125 @@
+// Sincronización cifrada entre dispositivos usando un repositorio PRIVADO de GitHub.
+// Los datos se cifran en el dispositivo (AES-GCM 256, llave derivada de tu
+// contraseña con PBKDF2) antes de salir. GitHub solo guarda texto cifrado.
+
+const enc = new TextEncoder(), dec = new TextDecoder();
+const subtle = globalThis.crypto.subtle;
+
+export function b64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+export const unb64 = s => Uint8Array.from(atob(s.replace(/\s/g, '')), c => c.charCodeAt(0));
+
+export async function deriveKey(pass, saltB64) {
+  const base = await subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveBits']);
+  const bits = await subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unb64(saltB64), iterations: 250000 }, base, 256);
+  return b64(new Uint8Array(bits)); // llave en base64 para guardarla en el dispositivo
+}
+const aes = keyB64 => subtle.importKey('raw', unb64(keyB64), 'AES-GCM', false, ['encrypt', 'decrypt']);
+export const newSalt = () => b64(crypto.getRandomValues(new Uint8Array(16)));
+
+export async function seal(state, keyB64, salt) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv }, await aes(keyB64), enc.encode(JSON.stringify(state))));
+  return JSON.stringify({ app: 'mis-finanzas', v: 1, salt, iv: b64(iv), ct: b64(ct) });
+}
+export async function open(text, keyB64) {
+  const f = JSON.parse(text);
+  if (f.app !== 'mis-finanzas') throw new Error('formato');
+  try {
+    const pt = await subtle.decrypt({ name: 'AES-GCM', iv: unb64(f.iv) }, await aes(keyB64), unb64(f.ct));
+    return JSON.parse(dec.decode(pt));
+  } catch (e) { const err = new Error('contraseña'); err.code = 'pass'; throw err; }
+}
+export const saltOf = text => JSON.parse(text).salt;
+
+// ---------- Fusión de dos copias ----------
+// Movimientos: se unen por id y gana la versión modificada más recientemente
+// (alta, edición, baja y restauración marcan la hora). Así no se pierde nada
+// registrado en otro dispositivo. Lo demás se toma de la copia guardada más reciente.
+const stamp = t => Math.max(t.upd || 0, t.ts || 0, t.del || 0);
+function unionBy(a = [], b = [], pick) {
+  const m = new Map(a.map(x => [x.id, x]));
+  for (const x of b) m.set(x.id, m.has(x.id) ? pick(m.get(x.id), x) : x);
+  return [...m.values()];
+}
+export function merge(local, remote) {
+  if (!remote) return local;
+  if (!local || !local.setupDone) return remote;
+  if (!remote.setupDone) return local;
+  const newer = (remote.savedAt || 0) > (local.savedAt || 0) ? remote : local;
+  const older = newer === remote ? local : remote;
+  const out = { ...older, ...newer };
+  out.tx = unionBy(local.tx, remote.tx, (x, y) => stamp(y) > stamp(x) ? y : x);
+  const preferNewer = (x, y) => (newer === remote ? y : x);
+  out.accounts = unionBy(local.accounts, remote.accounts, preferNewer);
+  out.recurring = unionBy(local.recurring, remote.recurring, preferNewer);
+  out.goals = unionBy(local.goals, remote.goals, (x, y) => ((y.upd || 0) > (x.upd || 0) ? y : x));
+  out.customCats = [...new Set([...(local.customCats || []), ...(remote.customCats || [])])];
+  out.learn = { ...(older.learn || {}), ...(newer.learn || {}) };
+  out.prices = { ...(local.prices || {}) };
+  for (const [k, p] of Object.entries(remote.prices || {})) if (!out.prices[k] || (p.date || '') > (out.prices[k].date || '')) out.prices[k] = p;
+  const seen = new Set();
+  out.log = [...(local.log || []), ...(remote.log || [])].filter(l => { const k = l.at + l.op + l.id; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.at - b.at).slice(-1000);
+  out.created = [local.created, remote.created].filter(Boolean).sort()[0];
+  out.savedAt = Math.max(local.savedAt || 0, remote.savedAt || 0);
+  return out;
+}
+
+// Firma estable para saber si algo cambió
+export const sig = s => JSON.stringify([s.tx.length, s.tx.reduce((x, t) => x + stamp(t), 0), s.savedAt || 0]);
+
+// ---------- GitHub ----------
+export class GitHubStore {
+  constructor({ owner, repo, token, path = 'finanzas.cifrado.json' }, fetchFn = globalThis.fetch.bind(globalThis)) {
+    Object.assign(this, { owner, repo, token, path, f: fetchFn });
+  }
+  url(p) { return `https://api.github.com/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}/${p}`; }
+  async req(p, opts = {}) {
+    const r = await this.f(this.url(p), { cache: 'no-store', ...opts, headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${this.token}`, 'X-GitHub-Api-Version': '2022-11-28', ...(opts.headers || {}) } });
+    if (r.status === 401) throw Object.assign(new Error('Tu llave de GitHub no es válida o ya expiró.'), { code: 'auth' });
+    if (r.status === 403) throw Object.assign(new Error('Tu llave no tiene permiso de escritura en el repositorio.'), { code: 'auth' });
+    return r;
+  }
+  async check() {
+    const r = await this.req('');
+    if (r.status === 404) throw Object.assign(new Error('No encontré el repositorio. Revisa el nombre y que la llave tenga acceso a él.'), { code: 'repo' });
+    const j = await r.json();
+    if (!j.private) throw Object.assign(new Error('El repositorio debe ser privado.'), { code: 'public' });
+    return j;
+  }
+  async get() {
+    const r = await this.req('contents/' + this.path);
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error('GitHub respondió ' + r.status);
+    const j = await r.json();
+    let content = j.content;
+    if (j.encoding !== 'base64' || !content) {
+      const b = await this.req('git/blobs/' + j.sha);
+      content = (await b.json()).content;
+    }
+    return { sha: j.sha, text: dec.decode(unb64(content)) };
+  }
+  async put(text, sha) {
+    const r = await this.req('contents/' + this.path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Actualizar datos cifrados', content: b64(enc.encode(text)), ...(sha ? { sha } : {}) }) });
+    if (r.status === 409 || r.status === 422) return { conflict: true };
+    if (!r.ok) throw new Error('GitHub respondió ' + r.status);
+    return { sha: (await r.json()).content.sha };
+  }
+}
+
+// Ciclo completo: bajar, fusionar, subir. Reintenta si otro dispositivo subió en medio.
+export async function syncOnce(store, local, keyB64, salt) {
+  for (let i = 0; i < 3; i++) {
+    const remote = await store.get();
+    let merged = local, remoteState = null;
+    if (remote) { remoteState = await open(remote.text, keyB64); merged = merge(local, remoteState); }
+    if (remote && sig(merged) === sig(remoteState) && JSON.stringify(merged) === JSON.stringify(remoteState)) return { state: merged, pushed: false };
+    const res = await store.put(await seal(merged, keyB64, salt), remote?.sha);
+    if (!res.conflict) return { state: merged, pushed: true };
+    local = merged;
+  }
+  throw new Error('Otro dispositivo está guardando al mismo tiempo. Intenta de nuevo.');
+}

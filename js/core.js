@@ -16,6 +16,9 @@ export const prevMonth = ym => { const [y, m] = ym.split('-').map(Number); const
 export const nextMonth = ym => { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
 export const diffDays = (a, b) => Math.round((parseD(b) - parseD(a)) / 864e5);
 export const r2 = n => Math.round(n * 100) / 100;
+let _last = 0;
+// Reloj estrictamente creciente: ordena cambios aunque ocurran en el mismo milisegundo
+export const now = () => (_last = Math.max(Date.now(), _last + 1));
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 // ---------- Catálogos ----------
@@ -423,10 +426,10 @@ export function isDuplicate(s, t) {
 
 // ---------- Operaciones con historial ----------
 export function addTx(s, t) {
-  const now = Date.now();
-  const x = { id: uid(), ts: now, ...t, amt: r2(t.amt) };
+  const at = now();
+  const x = { id: uid(), ts: at, ...t, amt: r2(t.amt) };
   s.tx.push(x);
-  s.log.push({ at: now, op: 'alta', id: x.id });
+  s.log.push({ at, op: 'alta', id: x.id });
   return x;
 }
 
@@ -434,15 +437,16 @@ export function updateTx(s, id, patch) {
   const t = s.tx.find(x => x.id === id);
   if (!t) return null;
   const before = { ...t }; delete before.hist;
-  t.hist = [...(t.hist || []), { at: Date.now(), before }];
-  Object.assign(t, patch, { upd: Date.now() });
+  const at = now();
+  t.hist = [...(t.hist || []), { at, before }];
+  Object.assign(t, patch, { upd: at });
   if ('amt' in patch) t.amt = r2(t.amt);
   s.log.push({ at: Date.now(), op: 'edición', id });
   return t;
 }
 
-export function deleteTx(s, id) { const t = s.tx.find(x => x.id === id); if (t) { t.del = Date.now(); s.log.push({ at: Date.now(), op: 'baja', id }); } return t; }
-export function restoreTx(s, id) { const t = s.tx.find(x => x.id === id); if (t) { delete t.del; s.log.push({ at: Date.now(), op: 'restaurar', id }); } return t; }
+export function deleteTx(s, id) { const t = s.tx.find(x => x.id === id); if (t) { t.del = now(); t.upd = t.del; s.log.push({ at: Date.now(), op: 'baja', id }); } return t; }
+export function restoreTx(s, id) { const t = s.tx.find(x => x.id === id); if (t) { delete t.del; t.upd = now(); s.log.push({ at: Date.now(), op: 'restaurar', id }); } return t; }
 
 // Conciliación: deja el saldo registrado igual al real con un ajuste transparente.
 export function reconcile(s, accId, realBalance, date = todayStr()) {

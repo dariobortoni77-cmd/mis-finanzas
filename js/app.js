@@ -1,5 +1,6 @@
 import * as C from './core.js';
 import { parse, learn } from './parser.js';
+import * as Sync from './sync.js';
 import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer } from './insights.js';
 
 const { todayStr, monthOf, parseD, r2, uid, BLOCKS, ACC_TYPES, TRANSFER_SUBS, KIND_LABEL, INCOME_CATS } = C;
@@ -13,10 +14,99 @@ function load() {
 }
 function migrate(s) { const e = C.emptyState(); return { ...e, ...s, settings: { ...e.settings, ...(s.settings || {}) }, catClass: { ...e.catClass, ...(s.catClass || {}) } }; }
 let saveT;
-function save() {
+function save(fromSync = false) {
+  if (!fromSync) S.savedAt = Date.now();
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar. Haz un respaldo desde Plan.'); }
   clearTimeout(saveT); saveT = setTimeout(snapshot, 1500);
+  if (!fromSync) scheduleSync();
 }
+
+// ================= Sincronización =================
+const SKEY = 'mf-sync-v1';
+const syncCfg = () => { try { return JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) { return null; } };
+const setSyncCfg = c => { try { c ? localStorage.setItem(SKEY, JSON.stringify(c)) : localStorage.removeItem(SKEY); } catch (e) { /* sin espacio */ } };
+let syncT, syncing = false, renderAfterSheet = false;
+function scheduleSync(ms = 2500) { if (!syncCfg()) return; clearTimeout(syncT); syncT = setTimeout(syncNow, ms); }
+async function syncNow() {
+  const c = syncCfg();
+  if (!c || syncing || !navigator.onLine) return;
+  syncing = true;
+  try {
+    const store = new Sync.GitHubStore(c);
+    const r = await Sync.syncOnce(store, S, c.key, c.salt);
+    const changed = JSON.stringify(r.state) !== JSON.stringify(S);
+    if (changed) { S = migrate(r.state); save(true); if ($('#sheetWrap').hidden) render(); else renderAfterSheet = true; }
+    setSyncCfg({ ...c, last: Date.now(), err: null });
+  } catch (e) {
+    setSyncCfg({ ...c, err: e.message });
+    if (e.code === 'auth' || e.code === 'pass') toast(e.code === 'pass' ? 'La contraseña de sincronización ya no coincide.' : e.message);
+  } finally { syncing = false; }
+}
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { clearTimeout(syncT); syncNow(); } else scheduleSync(300); });
+addEventListener('online', () => scheduleSync(500));
+const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; };
+
+function syncSheet() {
+  const c = syncCfg();
+  if (c) return openSheet('Sincronización', `
+    <p class="lbl">Tus datos se guardan cifrados en tu repositorio privado <b>${esc(c.owner)}/${esc(c.repo)}</b> y se mantienen al día entre tus dispositivos.</p>
+    <div class="kv" style="margin-top:14px"><span>Estado</span><span>${c.err ? `<span class="neg">${esc(c.err)}</span>` : c.last ? 'Sincronizado ' + esc(ago(c.last)) : 'Pendiente'}</span></div>
+    <div class="btns" style="margin-top:16px"><button class="btn" id="sn">Sincronizar ahora</button><button class="btn sec2" id="sk">Cambiar llave de GitHub</button><button class="btn danger" id="sx">Desconectar este dispositivo</button></div>
+    <p class="small" style="margin-top:10px">Desconectar no borra nada: tus datos se quedan aquí y en GitHub.</p>`, sh => {
+    $('#sn', sh).onclick = async () => { $('#sn', sh).disabled = true; $('#sn', sh).textContent = 'Sincronizando…'; await syncNow(); closeSheet(); toast(syncCfg()?.err ? 'No se pudo sincronizar' : 'Sincronizado'); rerenderQuiet(); };
+    $('#sk', sh).onclick = () => tokenSheet(c);
+    $('#sx', sh).onclick = () => { setSyncCfg(null); closeSheet(); rerenderQuiet(); toast('Este dispositivo ya no se sincroniza'); };
+  });
+  const owner = /\.github\.io$/.test(location.hostname) ? location.hostname.split('.')[0] : '';
+  openSheet('Sincronizar dispositivos', `
+    <p class="lbl" style="margin-bottom:14px">Usa la app en tu iPhone y en tu computadora con los mismos datos. Se guardan <b>cifrados</b> en un repositorio privado de tu GitHub: sin tu contraseña nadie puede leerlos.</p>
+    <details class="more" ${S.setupDone ? 'open' : ''}><summary>Cómo obtener tu llave de GitHub (una sola vez)</summary>
+      <ol class="small" style="padding-left:18px;line-height:1.6;margin:0 0 12px">
+        <li>Ten un repositorio <b>privado</b> llamado <b>mis-finanzas-datos</b>.</li>
+        <li>Abre <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a>.</li>
+        <li>Nombre: "Mis finanzas". Expiración: la más larga que permita.</li>
+        <li>Repository access: <b>Only select repositories</b> → mis-finanzas-datos.</li>
+        <li>Permissions → Repository permissions → <b>Contents: Read and write</b>.</li>
+        <li>Toca <b>Generate token</b>, cópialo y pégalo abajo.</li>
+      </ol></details>
+    <div class="row2"><label class="field"><span>Usuario de GitHub</span><input id="so" value="${esc(owner)}" autocapitalize="none" autocorrect="off"></label><label class="field"><span>Repositorio</span><input id="sr" value="mis-finanzas-datos" autocapitalize="none" autocorrect="off"></label></div>
+    <label class="field"><span>Llave de GitHub</span><input id="st" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+    <label class="field"><span>Contraseña de cifrado</span><input id="sp" type="password" autocomplete="new-password" placeholder="Mínimo 8 caracteres"></label>
+    <p class="small" style="margin:-6px 0 14px">Usa la misma en todos tus dispositivos. Si la olvidas no se puede recuperar; tus datos de este dispositivo seguirán aquí.</p>
+    <p class="err" id="se"></p>
+    <div class="btns"><button class="btn" id="sgo">Conectar</button></div>`, sh => {
+    $('#sgo', sh).onclick = async () => {
+      const cfg = { owner: $('#so', sh).value.trim(), repo: $('#sr', sh).value.trim(), token: $('#st', sh).value.trim() };
+      const pass = $('#sp', sh).value;
+      const err = m => { $('#se', sh).textContent = m; b.disabled = false; b.textContent = 'Conectar'; };
+      const b = $('#sgo', sh);
+      if (!cfg.owner || !cfg.repo || !cfg.token) return err('Completa usuario, repositorio y llave.');
+      if (pass.length < 8) return err('La contraseña debe tener al menos 8 caracteres.');
+      b.disabled = true; b.textContent = 'Conectando…';
+      try {
+        const store = new Sync.GitHubStore(cfg);
+        await store.check();
+        const remote = await store.get();
+        if (!remote && !S.setupDone) return err('Ese repositorio todavía no tiene datos. Conecta primero el dispositivo donde ya usas la app.');
+        const salt = remote ? Sync.saltOf(remote.text) : Sync.newSalt();
+        const key = await Sync.deriveKey(pass, salt);
+        if (remote) await Sync.open(remote.text, key);
+        setSyncCfg({ ...cfg, key, salt, last: null, err: null });
+        await syncNow();
+        const c2 = syncCfg();
+        if (c2?.err) { setSyncCfg(null); return err(c2.err); }
+        closeSheet(); if (S.setupDone && location.hash !== '#plan') location.hash = 'inicio'; render();
+        toast(remote ? 'Conectado: datos sincronizados' : 'Conectado: tus datos ya están respaldados');
+      } catch (e) { err(e.code === 'pass' ? 'La contraseña no coincide con la que usaste en tu otro dispositivo.' : e.message || 'No se pudo conectar. Revisa tu internet.'); }
+    };
+  });
+}
+function tokenSheet(c) {
+  openSheet('Nueva llave de GitHub', `<label class="field"><span>Llave de GitHub</span><input id="nt" type="password" autocomplete="off"></label><p class="err" id="ne"></p><div class="btns"><button class="btn" id="ns">Guardar</button></div>`, sh => {
+    $('#ns', sh).onclick = async () => { const t = $('#nt', sh).value.trim(); if (!t) return; try { await new Sync.GitHubStore({ ...c, token: t }).check(); setSyncCfg({ ...c, token: t, err: null }); closeSheet(); syncNow(); toast('Llave actualizada'); } catch (e) { $('#ne', sh).textContent = e.message; } };
+  });
+}
+function rerenderQuiet() { render(); }
 // Copias automáticas diarias (últimos 5 días) dentro del dispositivo
 function snapshot() {
   try {
@@ -62,7 +152,7 @@ function openSheet(title, html, mount, opts = {}) {
   sheetClose = opts.onClose || null;
   mount && mount(sh);
 }
-function closeSheet() { $('#sheetWrap').hidden = true; document.body.style.overflow = ''; $('#sheet').innerHTML = ''; const f = sheetClose; sheetClose = null; f && f(); }
+function closeSheet() { $('#sheetWrap').hidden = true; document.body.style.overflow = ''; $('#sheet').innerHTML = ''; const f = sheetClose; sheetClose = null; f && f(); if (renderAfterSheet) { renderAfterSheet = false; render(); } }
 $('#scrim').onclick = closeSheet;
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheetWrap').hidden) closeSheet(); });
 
@@ -734,7 +824,7 @@ function etfSheet() {
 // ================= PLAN =================
 function vPlan() {
   const tot = C.blockTotals(S);
-  const goals = S.goals;
+  const goals = S.goals.filter(g => !g.del);
   const assigned = goals.reduce((x, g) => x + (g.saved || 0), 0);
   const free = r2(tot.ahorro - assigned);
   const pr = S.settings.proj || { monthly: 3000, ret: 8, infl: 4 };
@@ -768,7 +858,8 @@ function vPlan() {
   </div>
 
   <div class="sec"><h2>Tus datos</h2>
-    <p class="lbl" style="margin-bottom:12px">Tus datos viven solo en este dispositivo. Haz un respaldo de vez en cuando y guárdalo en iCloud Drive o Archivos.</p>
+    ${(() => { const c = syncCfg(); return `<button class="item" id="syncB"><span class="tx"><b>Sincronización entre dispositivos</b><span>${c ? (c.err ? '<span class="neg">' + esc(c.err) + '</span>' : c.last ? 'Activa · ' + esc(ago(c.last)) : 'Activa') : 'Desactivada · usa la app también en tu compu'}</span></span><span class="chev"></span></button>`; })()}
+    <p class="lbl" style="margin:14px 0 12px">${syncCfg() ? 'Además de la sincronización, puedes guardar un respaldo en un archivo.' : 'Sin sincronización, tus datos viven solo en este dispositivo. Haz un respaldo de vez en cuando y guárdalo en iCloud Drive.'}</p>
     <div class="btns"><button class="btn" id="bk">Crear respaldo</button><label class="btn sec2" style="display:grid;place-items:center">Restaurar respaldo<input type="file" id="rs" accept=".json,application/json" hidden></label>
     <button class="btn sec2" id="csv2">Exportar movimientos (CSV)</button></div>
     <p class="small" style="margin-top:10px">${S.settings.lastBackup ? `Último respaldo: ${esc(dShort(S.settings.lastBackup))}.` : 'Aún no haces ningún respaldo.'}</p>
@@ -805,6 +896,7 @@ function bPlan(v) {
   $('#bk', v).onclick = async () => { await shareFile(`respaldo-finanzas-${todayStr()}.json`, 'application/json', JSON.stringify(S)); S.settings.lastBackup = todayStr(); rerender(); };
   $('#rs', v).onchange = e => { const f = e.target.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { try { const d = JSON.parse(rd.result); if (!d || !Array.isArray(d.tx) || !Array.isArray(d.accounts)) throw 0; openSheet('Restaurar respaldo', `<p>El respaldo tiene ${d.tx.filter(t => !t.del).length} movimientos y ${d.accounts.length} cuentas. Reemplazará todo lo que hay ahora en la app.</p><div class="btns"><button class="btn" id="ok">Restaurar</button></div>`, sh => { $('#ok', sh).onclick = () => { const prev = S; S = migrate(d); closeSheet(); rerender(); toast('Respaldo restaurado', () => { S = prev; rerender(); }); }; }); } catch (err) { toast('Ese archivo no es un respaldo válido.'); } }; rd.readAsText(f); };
   $('#csv2', v).onclick = exportCSV;
+  $('#syncB', v).onclick = syncSheet;
   $('#age', v).onchange = e => { S.settings.age = num(e.target.value) || 21; rerender(); };
   $('#defA', v).onchange = e => { S.settings.defaultAcc = e.target.value; save(); };
   $('#small', v).onchange = e => { S.settings.smallTicket = num(e.target.value) || 200; save(); };
@@ -813,7 +905,7 @@ function bPlan(v) {
 function goalSheet(g) {
   const isNew = !g;
   const tot = C.blockTotals(S);
-  const free = r2(tot.ahorro - S.goals.reduce((x, y) => x + (y.saved || 0), 0));
+  const free = r2(tot.ahorro - S.goals.filter(y => !y.del).reduce((x, y) => x + (y.saved || 0), 0));
   g = g ? { ...g } : { name: '', cost: '', date: C.addDays(todayStr(), 180), saved: 0 };
   openSheet(isNew ? 'Nueva meta' : g.name, `
     <label class="field"><span>Meta</span><input id="gn" value="${esc(g.name)}" placeholder="Ej. Ironman Cozumel"></label>
@@ -826,15 +918,15 @@ function goalSheet(g) {
     $('#gs', sh).onclick = () => {
       const x = { name: $('#gn', sh).value.trim(), cost: num($('#gc', sh).value), date: $('#gd', sh).value };
       if (!x.name || !(x.cost > 0) || !x.date) return $('#ge', sh).textContent = 'Completa nombre, costo y fecha.';
-      if (isNew) S.goals.push({ ...x, id: uid(), saved: 0, created: todayStr() });
+      if (isNew) S.goals.push({ ...x, id: uid(), saved: 0, created: todayStr(), upd: Date.now() });
       else {
-        const t = S.goals.find(y => y.id === g.id); Object.assign(t, x);
+        const t = S.goals.find(y => y.id === g.id); Object.assign(t, x, { upd: Date.now() });
         const a = num($('#ga', sh).value);
         if (a) { if (a > free + 0.01) return $('#ge', sh).textContent = `Solo tienes ${fmt(free)} sin asignar.`; t.saved = Math.max(0, r2((t.saved || 0) + a)); }
       }
       closeSheet(); rerender();
     };
-    const d = $('#gx', sh); if (d) d.onclick = () => { S.goals = S.goals.filter(y => y.id !== g.id); closeSheet(); rerender(); };
+    const d = $('#gx', sh); if (d) d.onclick = () => { const t = S.goals.find(y => y.id === g.id); t.del = true; t.upd = Date.now(); closeSheet(); rerender(); };
   });
 }
 
@@ -910,8 +1002,9 @@ function stWelcome() {
   <div class="blocks"><div><b>Dinero cotidiano</b><span class="lbl">Tu sueldo y el apoyo de tu mamá. Es lo que usas para vivir.</span></div>
   <div><b>Ahorro personal</b><span class="lbl">Lo que apartas para viajes, Ironman, equipo e imprevistos.</span></div>
   <div><b>Capital patrimonial</b><span class="lbl">Tu Cajita Nu y GBM. Existe para generar más dinero y nunca cuenta para tus gastos.</span></div></div>
-  <p class="small">Tus datos se guardan solo en este dispositivo. No pido contraseñas bancarias ni me conecto a tus bancos.</p>
-  ${nav('Empezar')}`;
+  <p class="small">No pido contraseñas bancarias ni me conecto a tus bancos.</p>
+  ${nav('Empezar')}
+  <button class="btn sec2" id="haveSync" style="margin-top:-4px">Ya uso la app en otro dispositivo</button>`;
 }
 function stAccounts() {
   return stepHead(1, 'Tus cuentas', 'Escribe el saldo exacto que ves hoy en cada app. Si no lo tienes a la mano, déjalo vacío.') +
@@ -969,6 +1062,7 @@ function readSetup(v) {
 function bindSetup(v) {
   $$('[data-on]', v).forEach(c => c.onchange = () => { readSetup(v); W.accs[c.dataset.on].on = c.checked; renderSetup(); });
   $$('[data-fon]', v).forEach(c => c.onchange = () => { readSetup(v); W.fixed[c.dataset.fon].on = c.checked; renderSetup(); });
+  const hs = $('#haveSync', v); if (hs) hs.onclick = syncSheet;
   const ap = $('#addPos', v); if (ap) ap.onclick = () => { readSetup(v); W.pos.push({ tk: '', cls: 'accion', qty: '', avg: '', price: '' }); renderSetup(); };
   const af = $('#addFix', v); if (af) af.onclick = () => { readSetup(v); W.fixed.push({ name: '', cat: 'Suscripciones', amt: '', day: '', on: true }); renderSetup(); };
   const sf = $('#salF', v); if (sf) { const u = () => { $('#salDW', v).hidden = sf.value === 'biweekly'; $('#salH', v).textContent = sf.value === 'biweekly' ? 'Se espera el día 15 y el último de cada mes.' : ''; }; sf.onchange = u; u(); }
@@ -1019,4 +1113,5 @@ function finishSetup() {
 // ================= Arranque =================
 load();
 route();
+scheduleSync(200);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

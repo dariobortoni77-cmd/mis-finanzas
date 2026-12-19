@@ -10,7 +10,9 @@ App personal de finanzas e inversiones. Se instala en el iPhone desde Safari y f
 3. Ábrela siempre desde el ícono: sus datos son distintos de los de Safari.
 
 ## Privacidad
-- Tus datos se guardan **solo en tu dispositivo**. Este repositorio contiene únicamente el código.
+- Este repositorio contiene únicamente el código; tus datos nunca se guardan aquí.
+- **Sin sincronización**, tus datos viven solo en tu dispositivo.
+- **Con sincronización** (Plan → Tus datos), se guardan **cifrados** (AES-256, con una llave que sale de tu contraseña) en un repositorio **privado** aparte, `mis-finanzas-datos`. GitHub solo ve texto cifrado.
 - No pide contraseñas bancarias ni se conecta a bancos.
 - Haz respaldos en **Plan → Tus datos → Crear respaldo** y guárdalos en iCloud Drive.
 
@@ -26,6 +28,7 @@ App personal de finanzas e inversiones. Se instala en el iPhone desde Safari y f
 - Plan: "¿Me lo puedo comprar?", metas, patrimonio neto y proyección a los 25, 30, 35 y 40 años.
 - Asistente sin IA: responde con tus números y registra movimientos.
 - Modo privacidad, respaldo y restauración.
+- Sincronización cifrada entre iPhone y computadora: junta los cambios de ambos sin perder movimientos.
 
 ## Siguientes etapas
 - **Etapa 2:** ahorro sugerido según tus hábitos, cierre mensual y resumen semanal guardados, simulador de decisiones, calendario a 90 días, salud financiera, alertas configurables y reportes en PDF.
@@ -42,5 +45,6 @@ App personal de finanzas e inversiones. Se instala en el iPhone desde Safari y f
 ## Pruebas
 ```bash
 node tests/ledger.test.mjs
+node tests/sync.test.mjs
 ```
 Cubren los escenarios contables del documento: tarjeta sin doble conteo, meses con 5 depósitos, Cajita, rendimientos, compra y venta de acciones, FuelNow, duplicados, deshacer y respaldo.
