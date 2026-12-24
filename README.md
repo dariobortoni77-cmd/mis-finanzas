@@ -13,7 +13,7 @@ App de finanzas personales e inversiones. Se instala en el iPhone desde Safari y
 - **Bloqueo automático** configurable. La contraseña de recuperación siempre funciona.
 - **Respaldos cifrados** con contraseña y verificación de integridad. Una restauración que falla nunca reemplaza tus datos.
 - **Sincronización cifrada** en un repositorio **privado** aparte. GitHub solo ve texto cifrado.
-- **Atajo de iPhone:** usa una llave aparte que solo puede dejar frases en la bandeja (comentarios de un issue privado). La app las registra y las borra al sincronizar. Hasta entonces esperan sin cifrar en el repositorio privado.
+- **Registro desde Atajos de iPhone:** desactivado por ahora. La sincronización solo usa el permiso Contents del repositorio privado.
 - **Conexiones:** solo a `api.github.com` (política de seguridad en `index.html` y lista en `js/net.js`).
 - No pide contraseñas bancarias ni se conecta a bancos.
 

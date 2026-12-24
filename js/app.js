@@ -58,6 +58,9 @@ const syncCfg = () => CFG;
 const setSyncCfg = c => { if (!DEK) return; CFG = c || null; persist(VSYNC, 'sync', CFG); };
 let syncT, syncing = false, renderAfterSheet = false, lastInbox = 0;
 function scheduleSync(ms = 2500) { if (!syncCfg()) return; clearTimeout(syncT); syncT = setTimeout(syncNow, ms); }
+// Registro desde Atajos: desactivado hasta decidir su diseño definitivo. La sincronización
+// principal no lo necesita ni pide permisos de Issues.
+const ATAJO_ON = false;
 async function syncNow() {
   const c = syncCfg();
   if (!c || syncing || !navigator.onLine) return;
@@ -65,7 +68,7 @@ async function syncNow() {
   try {
     const store = new Sync.GitHubStore(c);
     let inbox = { files: [], comments: [] };
-    try { inbox = await pullInbox(store, c); } catch (e) { /* la bandeja no debe frenar la sincronización */ }
+    if (ATAJO_ON) try { inbox = await pullInbox(store, c); } catch (e) { /* la bandeja no debe frenar la sincronización */ }
     const r = await Sync.syncOnce(store, S, c.key, c.salt);
     if (!DEK) return; // se bloqueó mientras sincronizaba: no se toca nada
     // Solo se borra de la bandeja lo que ya quedó guardado y sincronizado
@@ -1134,7 +1137,7 @@ function vPlan() {
   <div class="sec"><h2>Tus datos</h2>
     <button class="item" id="secB"><span class="tx"><b>Seguridad y bloqueo</b><span>${V.hasWrap(VAULT, 'prf') ? 'Face ID' : V.hasWrap(VAULT, 'pin') ? 'PIN' : 'Contraseña'} · se bloquea ${lockLabel(VAULT?.lockAfter)}</span></span><span class="chev"></span></button>
     ${(() => { const c = syncCfg(); return `<button class="item" id="syncB"><span class="tx"><b>Sincronización entre dispositivos</b><span>${c ? (c.err ? '<span class="neg">' + esc(c.err) + '</span>' : c.last ? 'Activa · ' + esc(ago(c.last)) : 'Activa') : 'Desactivada · usa la app también en tu compu'}</span></span><span class="chev"></span></button>`; })()}
-    ${syncCfg() ? `<button class="item" id="atajoB"><span class="tx"><b>Registro rápido desde Atajos</b><span>Registra sin abrir la app: widget, Siri o botón de acción</span></span><span class="chev"></span></button>` : ''}
+    ${ATAJO_ON && syncCfg() ? `<button class="item" id="atajoB"><span class="tx"><b>Registro rápido desde Atajos</b><span>Registra sin abrir la app: widget, Siri o botón de acción</span></span><span class="chev"></span></button>` : ''}
     <p class="lbl" style="margin:14px 0 12px">${syncCfg() ? 'Además de la sincronización, puedes guardar un respaldo en un archivo.' : 'Sin sincronización, tus datos viven solo en este dispositivo. Haz un respaldo de vez en cuando y guárdalo en iCloud Drive.'}</p>
     <div class="btns"><button class="btn" id="bk">Crear respaldo</button><label class="btn sec2" style="display:grid;place-items:center">Restaurar respaldo<input type="file" id="rs" accept=".json,application/json" hidden></label>
     <button class="btn sec2" id="csv2">Exportar movimientos (CSV)</button></div>
@@ -1425,7 +1428,7 @@ function finishSetup() {
 // ================= Bloqueo y cifrado =================
 const LOCK_OPTS = [[0, 'al salir de la app'], [1, 'tras 1 minuto'], [5, 'tras 5 minutos'], [15, 'tras 15 minutos'], [60, 'tras 1 hora']];
 const bizName = () => S?.accounts.find(a => a.type === 'negocio' && !a.archived)?.name || 'tu negocio';
-const lockLabel = m => (LOCK_OPTS.find(o => o[0] === m) || LOCK_OPTS[2])[1];
+const lockLabel = m => (LOCK_OPTS.find(o => o[0] === m) || LOCK_OPTS[1])[1];
 const gateShell = html => { closeSheet(); $('#tabs').hidden = true; $('#fab').hidden = true; document.body.classList.remove('priv'); $('#view').innerHTML = `<div class="gate">${html}</div>`; return $('#view'); };
 function showGate() { VAULT = readVault(); return VAULT ? showLock() : showProtect(); }
 
@@ -1642,11 +1645,11 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); document.body.classList.add('shield'); }
   else {
     document.body.classList.remove('shield');
-    if (DEK && hiddenAt && Date.now() - hiddenAt >= (VAULT?.lockAfter ?? 5) * 60000) lock(true);
+    if (DEK && hiddenAt && Date.now() - hiddenAt >= (VAULT?.lockAfter ?? 1) * 60000) lock(true);
     hiddenAt = 0; lastAct = Date.now();
   }
 });
-setInterval(() => { if (DEK && (VAULT?.lockAfter ?? 5) > 0 && Date.now() - lastAct >= VAULT.lockAfter * 60000) lock(); }, 10000);
+setInterval(() => { if (DEK && (VAULT?.lockAfter ?? 1) > 0 && Date.now() - lastAct >= VAULT.lockAfter * 60000) lock(); }, 10000);
 
 // ================= Arranque =================
 // Nunca dentro de un marco de otro sitio

@@ -37,7 +37,7 @@ export class BadSecret extends Error { constructor(m = 'Contraseña incorrecta.'
 
 export async function createVault(password) {
   const dek = rand(32);
-  const vault = { v: 1, created: Date.now(), lockAfter: 5, wraps: [] };
+  const vault = { v: 1, created: Date.now(), lockAfter: 1, wraps: [] };
   await addPasswordWrap(vault, dek, password, 'pass');
   return { vault, dek };
 }
