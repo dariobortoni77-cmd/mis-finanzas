@@ -48,7 +48,7 @@ export function spendingInsights(s, ym = monthOf(todayStr()), date = todayStr())
   }
   // Comercio donde más gastas
   const byDesc = {};
-  for (const t of txs) { const k = (t.merch || t.desc || '').toLowerCase().replace(/\d+|\$|pesos|gaste|pague|compre|en |con nu|con /g, '').trim(); if (k.length > 2) (byDesc[k] ||= { n: 0, v: 0, label: t.merch || t.desc }).n++, byDesc[k].v += t.amt; }
+  for (const t of txs) { const k = (t.merch || t.desc || '').toLowerCase().replace(/\d+|\$|pesos|gaste|pague|compre|en |con /g, '').trim(); if (k.length > 2) (byDesc[k] ||= { n: 0, v: 0, label: t.merch || t.desc }).n++, byDesc[k].v += t.amt; }
   const topM = Object.entries(byDesc).filter(([, x]) => x.n >= 3).sort((a, b) => b[1].v - a[1].v)[0];
   if (topM && topM[1].v >= 600) out.push({ id: 'merch', sev: 1, title: `${fmt(topM[1].v)} en "${topM[1].label}"`, body: `${topM[1].n} compras este mes. Es el concepto que más se repite.`, filter: { kind: 'gasto', q: topM[0] } });
   // Retiros del ahorro personal
@@ -126,10 +126,10 @@ export function recommendations(s, date = todayStr()) {
   if (day >= daysInMonth(ym) - 5 && st.income > 0 && av.projected > st.income * 0.15) recs.push({ score: 35, kind: 'info', title: `Te sobrarían unos ${fmt(av.projected)} este mes`, why: target ? 'Ya separaste tu ahorro planeado y aún queda dinero.' : 'Aún no defines un monto de ahorro mensual.', action: 'Decide qué parte pasa a ahorro, a tus metas o a inversión antes de que se gaste sin darte cuenta.', to: 'plan' });
   // Configuración pendiente útil
   const caj = s.accounts.find(a => a.type === 'ahorro' && a.block === 'patrimonio' && !a.archived);
-  if (caj && !caj.rate) recs.push({ score: 10, kind: 'info', title: `Falta la tasa de ${caj.name}`, why: 'Sin ella no puedo estimar cuánto te genera al día ni compararla con otras opciones.', action: 'Agrégala desde Inversiones (está en la app de Nu, en tu Cajita).', to: 'inv' });
+  if (caj && !caj.rate) recs.push({ score: 10, kind: 'info', title: `Falta la tasa de ${caj.name}`, why: 'Sin ella no puedo estimar cuánto te genera al día ni compararla con otras opciones.', action: 'Agrégala desde Inversiones (la ves en la app de tu banco).', to: 'inv' });
   const h = Object.values(holdings(s)).filter(p => p.qty > 0);
   const stale = h.filter(p => !p.priceDate || diffDays(p.priceDate, date) > 14);
-  if (stale.length) recs.push({ score: 9, kind: 'info', title: stale.some(p => !p.priceDate) ? 'Faltan precios de tus inversiones' : 'Los precios de tus inversiones tienen más de 2 semanas', why: 'El valor de tu patrimonio usa el último precio que registraste.', action: 'Actualízalos desde Inversiones con el precio que ves en GBM.', to: 'inv' });
+  if (stale.length) recs.push({ score: 9, kind: 'info', title: stale.some(p => !p.priceDate) ? 'Faltan precios de tus inversiones' : 'Los precios de tus inversiones tienen más de 2 semanas', why: 'El valor de tu patrimonio usa el último precio que registraste.', action: 'Actualízalos desde Inversiones con el precio que ves en tu casa de bolsa.', to: 'inv' });
   return recs.sort((a, b) => b.score - a.score).slice(0, 3);
 }
 

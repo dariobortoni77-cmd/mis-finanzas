@@ -2,9 +2,12 @@
 <html lang="es-MX">
 <head>
 <meta charset="utf-8">
+<!-- Solo código propio; la única conexión permitida es la API de GitHub (ver js/net.js) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; font-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Mis finanzas</title>
-<meta name="description" content="Finanzas personales: dinero disponible, gastos, ahorro, inversiones y patrimonio. Tus datos se guardan solo en tu dispositivo.">
+<meta name="description" content="Finanzas personales: dinero disponible, gastos, ahorro, inversiones y patrimonio. Tus datos se guardan cifrados en tu dispositivo.">
 <meta name="theme-color" content="#ffffff">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">

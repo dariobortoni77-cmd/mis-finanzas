@@ -221,7 +221,7 @@ await test('Capital patrimonial y FuelNow nunca entran al disponible', () => {
   const s = setup();
   C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'caj', amt: 300000, date: '2026-12-01' });
   C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'gbm', amt: 50000, date: '2026-12-01' });
-  C.addTx(s, { kind: 'transfer', sub: 'fuelnow_prest', amt: 2000, acc: 'deb', to: 'fuel', date: D });
+  C.addTx(s, { kind: 'transfer', sub: 'negocio_prest', amt: 2000, acc: 'deb', to: 'fuel', date: D });
   assert.equal(av(s), 8000);
   const t = C.blockTotals(s, D);
   assert.equal(t.patrimonio, 350000); assert.equal(t.negocio, 2000);
@@ -385,7 +385,7 @@ await test('Capital de Cajita desconocido: rendimiento histórico desconocido', 
 });
 await test('FuelNow fuera del patrimonio neto; vista consolidada a costo aparte', () => {
   const s = setup();
-  C.addTx(s, { kind: 'transfer', sub: 'fuelnow_aport', amt: 3000, acc: 'deb', to: 'fuel', date: D });
+  C.addTx(s, { kind: 'transfer', sub: 'negocio_aport', amt: 3000, acc: 'deb', to: 'fuel', date: D });
   const t = C.blockTotals(s, D);
   assert.equal(t.neto, 7000); assert.equal(t.netoConNegocio, 10000); assert.equal(t.negocio, 3000);
   assert.equal(C.patrimony(s, D).value, 0);

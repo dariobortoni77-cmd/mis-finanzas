@@ -194,3 +194,8 @@ details.more[open] summary::after{transform:rotate(-135deg);margin-top:3px}
 .step{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--sep);font-size:15px;line-height:1.4}
 .step>span{flex:0 0 24px;height:24px;border-radius:12px;background:var(--fill);display:grid;place-items:center;font-size:13px;font-weight:600}
 .step p{margin:0;flex:1}
+
+/* Bloqueo */
+.gate{max-width:460px;margin:0 auto;padding:8px 4px 40px}
+.gate .btns{margin-top:14px}
+body.shield #view,body.shield #sheet{filter:blur(24px)}

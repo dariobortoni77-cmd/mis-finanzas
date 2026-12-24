@@ -26,14 +26,14 @@ export const BLOCKS = {
   cotidiano: 'Dinero cotidiano',
   ahorro: 'Ahorro personal',
   patrimonio: 'Capital patrimonial',
-  negocio: 'FuelNow (negocio)'   // separado: no es capital patrimonial ni dinero personal
+  negocio: 'Negocio propio'   // separado: no es capital patrimonial ni dinero personal
 };
 
 export const ACC_TYPES = {
   debito: 'Cuenta de débito',
   credito: 'Tarjeta de crédito',
   efectivo: 'Efectivo',
-  ahorro: 'Ahorro / Cajita',
+  ahorro: 'Ahorro / inversión con rendimiento',
   inversion: 'Casa de bolsa',
   negocio: 'Participación en negocio',
   otro: 'Otro activo'
@@ -47,7 +47,7 @@ export const EXPENSE_CATS = [
   ['Viajes', 'd'], ['Suscripciones', 'd'], ['Celular', 'n'], ['Compras personales', 'd'],
   ['Entretenimiento', 'd'], ['Salud', 'n'], ['Educación', 'n'], ['Regalos', 'd'], ['Otros gastos', 'd']
 ];
-export const INCOME_CATS = ['Sueldo', 'Apoyo familiar', 'FuelNow – sueldo', 'FuelNow – utilidades', 'Otros ingresos'];
+export const INCOME_CATS = ['Sueldo', 'Apoyo familiar', 'Negocio – sueldo', 'Negocio – utilidades', 'Otros ingresos'];
 
 // Subtipos de transferencia (no son ingreso ni gasto)
 export const TRANSFER_SUBS = {
@@ -58,9 +58,9 @@ export const TRANSFER_SUBS = {
   inversion: 'Aportación a inversión',
   retiro_rend: 'Retiro de rendimientos',
   retiro_capital: 'Retiro de capital',
-  fuelnow_aport: 'Aportación de capital a FuelNow',
-  fuelnow_prest: 'Préstamo a FuelNow',
-  fuelnow_dev: 'Devolución de FuelNow'
+  negocio_aport: 'Aportación de capital al negocio',
+  negocio_prest: 'Préstamo al negocio',
+  negocio_dev: 'Devolución del negocio'
 };
 
 export const KIND_LABEL = {
@@ -194,7 +194,7 @@ export function blockTotals(s, upTo = null) {
     if (x.estimated) tot.estimated = true;
   }
   tot.neto = r2(tot.cotidiano + tot.ahorro + tot.patrimonio - tot.deuda);
-  tot.netoConNegocio = r2(tot.neto + tot.negocio); // vista consolidada: FuelNow a costo
+  tot.netoConNegocio = r2(tot.neto + tot.negocio); // vista consolidada: negocio a costo
   return tot;
 }
 
@@ -321,7 +321,7 @@ export function monthStats(s, ym, uptoDay = null) {
     if (t.date < from || t.date > to) continue;
     const bA = blockOf(s, t.acc), bT = t.to ? blockOf(s, t.to) : null;
     if (t.kind === 'ingreso' && bA !== 'patrimonio') { st.income += t.amt; st.incByCat[t.cat] = (st.incByCat[t.cat] || 0) + t.amt; }
-    if (t.kind === 'ingreso' && bA === 'patrimonio' && /^FuelNow|Sueldo|Apoyo/.test(t.cat || '')) { st.income += t.amt; st.incByCat[t.cat] = (st.incByCat[t.cat] || 0) + t.amt; }
+    if (t.kind === 'ingreso' && bA === 'patrimonio' && /^Negocio|Sueldo|Apoyo/.test(t.cat || '')) { st.income += t.amt; st.incByCat[t.cat] = (st.incByCat[t.cat] || 0) + t.amt; }
     if (t.kind === 'gasto') { st.expense += t.amt; st.byCat[t.cat] = (st.byCat[t.cat] || 0) + t.amt; st.txs.push(t); if (bA === 'patrimonio') st.fromPatrimony += t.amt; if (bA === 'ahorro') st.fromSavings += t.amt; }
     if (t.kind === 'reembolso') { st.expense -= t.amt; st.refunds += t.amt; st.byCat[t.cat] = (st.byCat[t.cat] || 0) - t.amt; }
     if (t.kind === 'transfer') {
@@ -489,9 +489,9 @@ export function exposure(s) {
   return { total: r2(total), direct, real };
 }
 
-// ---------- Interés de Cajita ----------
+// ---------- Interés de cuentas de ahorro ----------
 // Estimación con tasa anual capitalizable diariamente (sin impuestos).
-export function cajitaYield(balance, annualPct) {
+export function savingsYield(balance, annualPct) {
   if (!annualPct || balance <= 0) return null;
   const rd = annualPct / 100 / 365;
   return { daily: r2(balance * rd), monthly: r2(balance * (Math.pow(1 + rd, 30) - 1)), yearly: r2(balance * (Math.pow(1 + rd, 365) - 1)) };

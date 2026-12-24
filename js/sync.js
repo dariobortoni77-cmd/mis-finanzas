@@ -1,3 +1,4 @@
+import { guardedFetch } from './net.js';
 // Sincronización cifrada entre dispositivos usando un repositorio PRIVADO de GitHub.
 // Los datos se cifran en el dispositivo (AES-GCM 256, llave derivada de tu
 // contraseña con PBKDF2) antes de salir. GitHub solo guarda texto cifrado.
@@ -97,7 +98,7 @@ export const sig = s => JSON.stringify([s.tx.length, s.tx.reduce((x, t) => x + s
 
 // ---------- GitHub ----------
 export class GitHubStore {
-  constructor({ owner, repo, token, path = 'finanzas.cifrado.json' }, fetchFn = globalThis.fetch.bind(globalThis)) {
+  constructor({ owner, repo, token, path = 'finanzas.cifrado.json' }, fetchFn = guardedFetch) {
     const clean = v => String(v || '').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
     Object.assign(this, { owner: clean(owner), repo: clean(repo).split('/').pop(), token: String(token || '').replace(/[\s\u200B-\u200D\uFEFF"'`]/g, ''), path, f: fetchFn });
   }
@@ -138,6 +139,23 @@ export class GitHubStore {
   }
   async remove(path, sha) {
     const r = await this.req('contents/' + path, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Procesar bandeja', sha }) });
+    return r.ok || r.status === 404;
+  }
+  // ---- Bandeja segura del atajo: comentarios de un issue del repositorio privado ----
+  // Los comentarios se borran al procesarlos (a diferencia de los archivos, no quedan en el historial de git).
+  async createInbox() {
+    const r = await this.req('issues', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Bandeja', body: 'Registros temporales del atajo. La app los procesa y los borra.' }) });
+    if (!r.ok) throw Object.assign(new Error(r.status === 410 ? 'Activa "Issues" en la configuración del repositorio privado.' : 'GitHub respondió ' + r.status), { code: 'issues' });
+    return (await r.json()).number;
+  }
+  async inboxComments(issue) {
+    const r = await this.req(`issues/${+issue}/comments?per_page=50`);
+    if (r.status === 404 || r.status === 410) return [];
+    if (!r.ok) throw new Error('GitHub respondió ' + r.status);
+    return (await r.json()).map(c => ({ id: c.id, text: String(c.body || ''), at: Date.parse(c.created_at) || Date.now() }));
+  }
+  async deleteComment(id) {
+    const r = await this.req(`issues/comments/${+id}`, { method: 'DELETE' });
     return r.ok || r.status === 404;
   }
   async put(text, sha) {

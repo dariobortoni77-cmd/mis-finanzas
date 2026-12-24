@@ -11,9 +11,9 @@ import { parse } from './parser.js';
 
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 const RE = {
-  cardPay: /pago (de |a |con )?(tu |la )?(tarjeta|tdc|credito)|pago tdc|abono a tarjeta|pago recibido|pago nu|gracias por tu pago|su pago/,
+  cardPay: /pago (de |a |con )?(tu |la )?(tarjeta|tdc|credito)|pago tdc|abono a tarjeta|pago recibido|gracias por tu pago|su pago/,
   refund: /reembolso|devoluc|bonificac|cashback|reverso|cancelac/,
-  transfer: /spei|transf|traspaso|envio de dinero|enviaste|recibiste de|deposito a cajita|retiro de cajita|cajita/,
+  transfer: /spei|transf|traspaso|envio de dinero|enviaste|recibiste de|deposito a |retiro de /,
   salary: /nomina|sueldo|salario|pago de nomina/,
   interest: /rendimiento|interes(es)? (ganado|generado|pagado)|intereses/,
   atm: /cajero|atm|retiro en efectivo|retiro sin tarjeta/

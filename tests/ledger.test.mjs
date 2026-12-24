@@ -126,11 +126,11 @@ test('Pérdida de inversión con precio de mercado', () => {
 
 test('Aportación a FuelNow y devolución de capital', () => {
   const s = setup();
-  C.addTx(s, { kind: 'transfer', sub: 'fuelnow_aport', amt: 4000, acc: 'deb', to: 'fuel', date: '2026-11-04' });
+  C.addTx(s, { kind: 'transfer', sub: 'negocio_aport', amt: 4000, acc: 'deb', to: 'fuel', date: '2026-11-04' });
   let m = C.monthStats(s, '2026-11');
   assert.equal(m.expense, 0); assert.equal(m.invested, 4000);
   assert.equal(C.patrimony(s, '2026-11-04').netContrib, 354000);
-  C.addTx(s, { kind: 'transfer', sub: 'fuelnow_dev', amt: 4000, acc: 'fuel', to: 'deb', date: '2026-11-25' });
+  C.addTx(s, { kind: 'transfer', sub: 'negocio_dev', amt: 4000, acc: 'fuel', to: 'deb', date: '2026-11-25' });
   assert.equal(C.balances(s)['fuel'], 0);
   assert.equal(C.monthStats(s, '2026-11').income, 0, 'una devolución de capital no es ingreso');
 });
@@ -227,7 +227,7 @@ test('Parser: frases del documento', () => {
     ['Pasé 10,000 a mi Cajita', { kind: 'transfer', amt: 10000 }],
     ['Compré 3,000 pesos de NVIDIA', { kind: 'compra', ticker: 'NVDA', amt: 3000 }],
     ['Pagué mi tarjeta', { kind: 'transfer', sub: 'pago_tarjeta', to: 'tdc' }],
-    ['Le metí 4,000 a FuelNow', { kind: 'transfer', sub: 'fuelnow_aport', amt: 4000, to: 'fuel' }],
+    ['Le metí 4,000 a FuelNow', { kind: 'transfer', sub: 'negocio_aport', amt: 4000, to: 'fuel' }],
     ['Retiré 2,000 de rendimientos para una inscripción', { kind: 'transfer', sub: 'retiro_rend', amt: 2000, acc: 'caj' }],
     ['Pagué el gimnasio', { kind: 'gasto', cat: 'Gimnasio', amt: 800 }]
   ];

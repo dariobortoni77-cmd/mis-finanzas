@@ -3,37 +3,59 @@ import { parse, learn } from './parser.js';
 import * as Sync from './sync.js';
 import * as Inbox from './inbox.js';
 import * as Importer from './importer.js';
+import * as V from './vault.js';
 import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer } from './insights.js';
 
 const { todayStr, monthOf, parseD, r2, uid, BLOCKS, ACC_TYPES, TRANSFER_SUBS, KIND_LABEL, INCOME_CATS } = C;
 
 // ================= Almacenamiento =================
-export const VERSION = '1.6';
-const KEY = 'mf-state-v1', SNAP = 'mf-snaps-v1';
-let S, prevJSON = null;
-function load() {
-  try { const raw = localStorage.getItem(KEY); S = raw ? migrate(JSON.parse(raw)) : C.emptyState(); prevJSON = raw; }
-  catch (e) { S = C.emptyState(); }
+export const VERSION = '1.7';
+// Datos SIN cifrar de versiones anteriores: solo se leen una vez para migrarlos
+const KEY = 'mf-state-v1', SNAP = 'mf-snaps-v1', SKEY = 'mf-sync-v1';
+// Bóveda: metadatos (llaves envueltas, sin datos) y bloques cifrados con AES-GCM
+const VKEY = 'mf-vault-v1', VDATA = 'mf-vdata-v1', VSYNC = 'mf-vsync-v1', VSNAP = 'mf-vsnap-v1';
+let S = null, prevJSON = null, VAULT = null, DEK = null, CFG = null, SNAPS = [];
+let wq = Promise.resolve();
+// Guarda cifrado. Las escrituras van en fila para que nunca se pisen en desorden.
+function persist(key, name, value) {
+  const dek = DEK; if (!dek) return wq;
+  const j = value == null ? null : JSON.stringify(value);
+  wq = wq.then(async () => {
+    try { if (j == null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(await V.encryptJSON(dek, j, name))); }
+    catch (e) { toast('No se pudo guardar. Haz un respaldo desde Plan.'); }
+  });
+  return wq;
 }
+const readVault = () => { try { return JSON.parse(localStorage.getItem(VKEY) || 'null'); } catch (e) { return null; } };
+const saveVault = () => localStorage.setItem(VKEY, JSON.stringify(VAULT));
+async function readBox(dek, key, name) { const raw = localStorage.getItem(key); return raw ? V.decryptJSON(dek, JSON.parse(raw), name) : null; }
+const hasLegacy = () => [KEY, SKEY, SNAP].some(k => localStorage.getItem(k) != null);
 function migrate(s) {
   const e = C.emptyState();
   const out = { ...e, ...s, settings: { ...e.settings, ...(s.settings || {}) }, catClass: { ...e.catClass, ...(s.catClass || {}) }, stamps: { ...(s.stamps || {}) } };
-  // FuelNow va en su propio bloque: no es capital patrimonial ni dinero personal
+  // El negocio va en su propio bloque: no es capital patrimonial ni dinero personal
   out.accounts = (out.accounts || []).map(a => a.type === 'negocio' && a.block !== 'negocio' ? { ...a, block: 'negocio' } : a);
+  // Nombres internos genéricos (versiones anteriores usaban el nombre del negocio)
+  const SUBS = { negocio_aport: 'negocio_aport', negocio_prest: 'negocio_prest', negocio_dev: 'negocio_dev' };
+  const CATS = { 'Negocio – sueldo': 'Negocio – sueldo', 'Negocio – utilidades': 'Negocio – utilidades' };
+  if ((out.tx || []).some(t => SUBS[t.sub] || CATS[t.cat])) out.tx = out.tx.map(t => SUBS[t.sub] || CATS[t.cat] ? { ...t, ...(SUBS[t.sub] ? { sub: SUBS[t.sub] } : {}), ...(CATS[t.cat] ? { cat: CATS[t.cat] } : {}) } : t);
+  if ((out.recurring || []).some(r => CATS[r.cat])) out.recurring = out.recurring.map(r => CATS[r.cat] ? { ...r, cat: CATS[r.cat] } : r);
   return out;
 }
 let saveT;
 function save(fromSync = false) {
+  if (!S || !DEK) return;
   if (!fromSync) { try { C.stampChanges(prevJSON ? JSON.parse(prevJSON) : null, S); } catch (e) { /* sin versión previa */ } S.savedAt = Date.now(); }
-  try { const j = JSON.stringify(S); localStorage.setItem(KEY, j); prevJSON = j; } catch (e) { toast('No se pudo guardar. Haz un respaldo desde Plan.'); }
+  prevJSON = JSON.stringify(S);
+  persist(VDATA, 'state', S);
   clearTimeout(saveT); saveT = setTimeout(snapshot, 1500);
   if (!fromSync) scheduleSync();
 }
 
 // ================= Sincronización =================
-const SKEY = 'mf-sync-v1';
-const syncCfg = () => { try { return JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) { return null; } };
-const setSyncCfg = c => { try { c ? localStorage.setItem(SKEY, JSON.stringify(c)) : localStorage.removeItem(SKEY); } catch (e) { /* sin espacio */ } };
+// La configuración (incluida la llave de GitHub) vive cifrada en la bóveda
+const syncCfg = () => CFG;
+const setSyncCfg = c => { if (!DEK) return; CFG = c || null; persist(VSYNC, 'sync', CFG); };
 let syncT, syncing = false, renderAfterSheet = false, lastInbox = 0;
 function scheduleSync(ms = 2500) { if (!syncCfg()) return; clearTimeout(syncT); syncT = setTimeout(syncNow, ms); }
 async function syncNow() {
@@ -42,25 +64,33 @@ async function syncNow() {
   syncing = true;
   try {
     const store = new Sync.GitHubStore(c);
-    let inboxFiles = [];
-    try { inboxFiles = await pullInbox(store); } catch (e) { /* la bandeja no debe frenar la sincronización */ }
+    let inbox = { files: [], comments: [] };
+    try { inbox = await pullInbox(store, c); } catch (e) { /* la bandeja no debe frenar la sincronización */ }
     const r = await Sync.syncOnce(store, S, c.key, c.salt);
-    for (const f of inboxFiles) await store.remove(f.path, f.sha).catch(() => {});
+    if (!DEK) return; // se bloqueó mientras sincronizaba: no se toca nada
+    // Solo se borra de la bandeja lo que ya quedó guardado y sincronizado
+    for (const f of inbox.files) await store.remove(f.path, f.sha).catch(() => {});
+    for (const id of inbox.comments) await store.deleteComment(id).catch(() => {});
     const changed = JSON.stringify(r.state) !== JSON.stringify(S);
     if (changed && (r.state.resetAt || 0) > (S.resetAt || 0) && S.setupDone) snapshot('Antes de recibir un borrado o restauración de otro dispositivo');
     if (changed) { S = migrate(r.state); save(true); if ($('#sheetWrap').hidden) render(); else renderAfterSheet = true; }
-    setSyncCfg({ ...c, last: Date.now(), err: null });
+    setSyncCfg({ ...CFG, last: Date.now(), err: null });
   } catch (e) {
-    setSyncCfg({ ...c, err: e.message });
+    if (DEK && CFG) setSyncCfg({ ...CFG, err: e.message });
     if (e.code === 'auth' || e.code === 'pass') toast(e.code === 'pass' ? 'La contraseña de sincronización ya no coincide.' : e.message);
   } finally { syncing = false; }
 }
 // Frases que mandó el atajo de iPhone
-async function pullInbox(store) {
-  const files = (await store.list(Inbox.INBOX_DIR)).filter(f => /\.txt$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 30);
-  if (!files.length || !S.setupDone) return [];
-  lastInbox = files.length;
-  const items = [];
+const pad2 = n => String(n).padStart(2, '0');
+const stampName = t => { const d = new Date(t); return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`; };
+async function pullInbox(store, c) {
+  if (!S.setupDone) return { files: [], comments: [] };
+  // Bandeja segura (comentarios del issue) y, por compatibilidad, la carpeta anterior
+  const comments = c.inboxIssue ? (await store.inboxComments(c.inboxIssue)).slice(0, 30) : [];
+  const files = (await store.list(Inbox.INBOX_DIR).catch(() => [])).filter(f => /\.txt$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 30);
+  lastInbox = files.length + comments.length;
+  if (!lastInbox) return { files: [], comments: [] };
+  const items = comments.map(x => ({ name: `${stampName(x.at)}-c${x.id}`, text: x.text }));
   for (const f of files) { const r = await store.read(f.path); items.push({ name: f.name, text: r?.text || '' }); }
   const res = Inbox.ingest(S, items);
   if (res.added.length || res.review.length) {
@@ -70,7 +100,7 @@ async function pullInbox(store) {
     const msg = [n ? `Registré ${n} movimiento${n > 1 ? 's' : ''} de tu atajo` : '', m ? `${m} por revisar en Inicio` : ''].filter(Boolean).join(' · ');
     toast(msg, n ? () => { res.added.forEach(t => C.deleteTx(S, t.id)); rerender(); } : null);
   }
-  return files;
+  return { files, comments: comments.map(x => x.id) };
 }
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { clearTimeout(syncT); syncNow(); } else scheduleSync(300); });
 addEventListener('online', () => scheduleSync(500));
@@ -146,25 +176,34 @@ async function copyText(text, btn) {
 function atajoSheet() {
   const c = syncCfg(); if (!c) return syncSheet();
   const st = new Sync.GitHubStore(c);
-  const url = `https://api.github.com/repos/${st.owner}/${st.repo}/contents/${Inbox.INBOX_DIR}/`;
   const step = (n, html) => `<div class="step"><span>${n}</span><p>${html}</p></div>`;
+  if (!c.inboxIssue) return openSheet('Registrar con Atajos', `
+    <p class="lbl">Con un atajo dictas o escribes "gasté 350 en comida con débito" desde un widget o con Siri, sin abrir la app.</p>
+    <p class="lbl" style="margin-top:10px">Primero activa la <b>bandeja segura</b>: un tablero privado en tu repositorio de datos donde el atajo deja cada frase. La app la registra y la borra al sincronizar, sin dejar copias en el historial.</p>
+    <p class="small" style="margin-top:10px">Tu llave de la app necesita el permiso <b>Issues: Read and write</b> además de <b>Contents</b>. Si falta, edítala en GitHub (Settings → Developer settings → Fine-grained tokens) y agrégalo.</p>
+    <p class="err" id="ae1"></p><div class="btns"><button class="btn" id="aon">Activar bandeja segura</button></div>`, sh => {
+    $('#aon', sh).onclick = async () => {
+      $('#aon', sh).disabled = true;
+      try { const n = await st.createInbox(); setSyncCfg({ ...syncCfg(), inboxIssue: n }); closeSheet(); atajoSheet(); }
+      catch (e) { $('#aon', sh).disabled = false; $('#ae1', sh).textContent = e.code === 'auth' ? 'Tu llave no tiene el permiso Issues: Read and write. Agrégalo en GitHub y vuelve a intentar.' : e.message; }
+    };
+  });
+  const url = `https://api.github.com/repos/${st.owner}/${st.repo}/issues/${c.inboxIssue}/comments`;
   openSheet('Registrar con Atajos', `
-    <p class="lbl">Arma una sola vez un atajo en la app <b>Atajos</b> de tu iPhone. Después dictas o escribes "gasté 350 en comida con Nu" desde un widget o con Siri, sin abrir esta app. Cuando la abras, aquí o en tu compu, se registra con la fecha en que lo dictaste.</p>
-    <div class="btns" style="margin:14px 0 6px"><button class="btn sec2" id="cpU">Copiar dirección</button><button class="btn sec2" id="cpK">Copiar llave</button></div>
-    ${step(1, 'En Atajos toca <b>+</b> y ponle de nombre <b>Registrar gasto</b>.')}
-    ${step(2, 'Agrega <b>Solicitar entrada</b>. Pregunta: <i>¿Qué registras?</i>')}
-    ${step(3, 'Agrega <b>Codificar en base64</b> (búscala escribiendo "base64"). Si muestra <i>Saltos de línea</i>, elige <b>Ninguno</b>.')}
-    ${step(4, 'Agrega <b>Formatear fecha</b> con <b>Fecha actual</b>. Formato de fecha: <b>Personalizado</b>, y escribe <b>yyyyMMdd-HHmmss</b>.')}
-    ${step(5, 'Agrega <b>Obtener contenido de URL</b>. En la URL pega la <b>dirección</b>; justo después agrega la variable <i>Fecha formateada</i> y escribe <b>.txt</b>.')}
-    ${step(6, 'Abre las opciones de esa acción. Método: <b>PUT</b>. En <b>Encabezados</b> agrega uno: clave <b>Authorization</b>, valor: pega la <b>llave</b>.')}
-    ${step(7, 'En <b>Cuerpo de la solicitud</b> elige <b>JSON</b> y agrega dos campos de texto: <b>message</b> con <i>Registro desde atajo</i>, y <b>content</b> con la variable <i>Texto codificado en base64</i>.')}
-    ${step(8, 'Agrega <b>Mostrar notificación</b> con <i>Registrado ✓</i>.')}
-    <p class="small" style="margin-top:12px">Widget: mantén presionada tu pantalla de inicio, toca <b>Editar → Agregar widget → Atajos</b> y elige <b>Registrar gasto</b>. Con Siri: "Oye Siri, registrar gasto".</p>
-    <p class="small" style="margin-top:8px">La llave es la misma de la sincronización: no la compartas con nadie. Las frases esperan sin cifrar en tu repositorio privado hasta que abres la app, y después se borran.</p>
+    <p class="lbl">Arma una sola vez el atajo. Usa una <b>llave aparte</b> que solo puede dejar frases en la bandeja: no puede leer ni cambiar tus datos.</p>
+    <div class="btns" style="margin:14px 0 6px"><button class="btn sec2" id="cpU">Copiar dirección</button></div>
+    ${step(1, 'En GitHub crea una llave nueva: <b>Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token</b>. Nombre: <i>Atajo finanzas</i>. Vencimiento: 1 año. <b>Only select repositories</b> → tu repositorio de datos. En permisos elige solo <b>Issues: Read and write</b>. Cópiala: va directo al atajo, no la pegues aquí ni en ningún chat.')}
+    ${step(2, 'En Atajos toca <b>+</b> y ponle de nombre <b>Registrar gasto</b>.')}
+    ${step(3, 'Agrega <b>Solicitar entrada</b>. Pregunta: <i>¿Qué registras?</i>')}
+    ${step(4, 'Agrega <b>Obtener contenido de URL</b> y pega la <b>dirección</b>. Método: <b>POST</b>.')}
+    ${step(5, 'En <b>Encabezados</b> agrega: <b>Authorization</b> con <i>Bearer</i>, un espacio y la llave del atajo; y <b>Accept</b> con <i>application/vnd.github+json</i>.')}
+    ${step(6, 'En <b>Cuerpo de la solicitud</b> elige <b>JSON</b> y agrega un campo de texto <b>body</b> con la variable <i>Entrada proporcionada</i>.')}
+    ${step(7, 'Agrega <b>Mostrar notificación</b> con <i>Registrado ✓</i>.')}
+    <p class="small" style="margin-top:12px">Widget: mantén presionada la pantalla de inicio → <b>Editar → Agregar widget → Atajos</b>. Con Siri: "Oye Siri, registrar gasto".</p>
+    <p class="small" style="margin-top:8px">Cada frase espera en tu repositorio privado (sin cifrar) solo hasta la siguiente sincronización y después se borra. Si tenías el atajo anterior (que guardaba archivos), cámbialo por este: aquel deja copias en el historial.</p>
     <div class="btns" style="margin-top:14px"><button class="btn" id="chk">Revisar bandeja ahora</button></div>
     <p class="small" id="chkR" style="margin-top:8px;text-align:center"></p>`, sh => {
     $('#cpU', sh).onclick = e => copyText(url, e.currentTarget);
-    $('#cpK', sh).onclick = e => copyText('Bearer ' + st.token, e.currentTarget);
     $('#chk', sh).onclick = async e => {
       const b = e.currentTarget; b.disabled = true; b.textContent = 'Revisando…'; lastInbox = 0;
       await syncNow();
@@ -183,15 +222,16 @@ function rerenderQuiet() { render(); }
 // Copias automáticas diarias (últimos 5 días) dentro del dispositivo
 // Copias automáticas: una diaria (5 días) y hasta 5 antes de operaciones delicadas.
 // Viven aparte del estado principal; borrar los datos no las borra.
-const snapList = () => { try { return JSON.parse(localStorage.getItem(SNAP) || '[]'); } catch (e) { return []; } };
+const snapList = () => SNAPS;
 function snapshot(reason = '') {
-  if (!S || !S.setupDone) return;
+  if (!S || !S.setupDone || !DEK) return;
   try {
     let list = snapList().map(x => ({ at: x.at || Date.parse(x.date + 'T12:00:00'), reason: x.reason || '', ...x }));
     if (!reason) list = list.filter(x => x.reason || x.date !== todayStr());
     list.unshift({ at: Date.now(), date: todayStr(), reason, data: JSON.parse(JSON.stringify(S)) });
     const daily = list.filter(x => !x.reason).slice(0, 5), special = list.filter(x => x.reason).slice(0, 5);
-    localStorage.setItem(SNAP, JSON.stringify([...daily, ...special].sort((a, b) => b.at - a.at)));
+    SNAPS = [...daily, ...special].sort((a, b) => b.at - a.at);
+    persist(VSNAP, 'snaps', SNAPS);
   } catch (e) { /* sin espacio: se conserva el estado principal */ }
 }
 // Reemplaza todos los datos (restaurar copia o respaldo, borrar). Marca un reinicio para
@@ -270,6 +310,7 @@ function route() {
 addEventListener('hashchange', route);
 
 function render() {
+  if (!DEK || !S) return showGate();
   document.body.classList.toggle('priv', !!S.settings.privacy);
   const setup = !S.setupDone;
   $('#tabs').hidden = setup; $('#fab').hidden = setup || tab === 'asistente';
@@ -356,7 +397,7 @@ function vHome() {
     <div class="kv"><span>Capital patrimonial</span>${M(tot.patrimonio)}</div>
     ${tot.deuda ? `<div class="kv"><span>Tarjetas por pagar</span>${M(-tot.deuda)}</div>` : ''}
     <div class="kv total"><span>Patrimonio neto</span>${M(tot.neto)}</div>
-    ${tot.negocio ? `<details class="more"><summary>Vista consolidada con FuelNow</summary><div class="kv"><span>FuelNow (lo que aportaste, a costo)</span>${M(tot.negocio)}</div><div class="kv total"><span>Patrimonio con FuelNow</span>${M(tot.netoConNegocio)}</div><p class="small">FuelNow se muestra a costo, no a valor de mercado, y nunca cuenta como dinero disponible.</p></details>` : ''}
+    ${tot.negocio ? `<details class="more"><summary>Vista consolidada con ${esc(bizName())}</summary><div class="kv"><span>${esc(bizName())} (lo que aportaste, a costo)</span>${M(tot.negocio)}</div><div class="kv total"><span>Patrimonio con ${esc(bizName())}</span>${M(tot.netoConNegocio)}</div><p class="small">El negocio se muestra a costo, no a valor de mercado, y nunca cuenta como dinero disponible.</p></details>` : ''}
   </div>
   </div></div>`;
 }
@@ -396,7 +437,7 @@ function dispSheet() {
     <div class="kv"><span>Recomendado esta semana</span>${M(av.week)}</div></div>
     ${av.pend.length ? `<div class="sec" style="margin-top:20px"><h2 style="font-size:17px">Pendientes de este mes</h2>${av.pend.map(p => `<div class="kv"><span>${esc(p.r.name)} · ${esc(dShort(p.date))}</span>${p.r.kind === 'ingreso' ? SM(p.amt) : M(-p.amt)}</div>`).join('')}</div>` : ''}
     ${av.msiLater ? `<p class="small" style="margin-top:8px">No se restan hoy ${M(av.msiLater)} de mensualidades a meses sin intereses que se cobran después del próximo corte.</p>` : ''}
-    <p class="edu">Las compras con tarjeta ya se cuentan como gasto al hacerlas, por eso la deuda se resta una sola vez. Pagar la tarjeta no cambia tu disponible. Tu capital patrimonial y FuelNow nunca se suman aquí. "Esta semana" reparte lo del resto del mes entre los días que faltan.</p>
+    <p class="edu">Las compras con tarjeta ya se cuentan como gasto al hacerlas, por eso la deuda se resta una sola vez. Pagar la tarjeta no cambia tu disponible. Tu capital patrimonial y tu negocio nunca se suman aquí. "Esta semana" reparte lo del resto del mes entre los días que faltan.</p>
     ${S.settings.savingsTarget ? '' : '<p class="note">Aún no defines cuánto ahorrar al mes. Puedes hacerlo en Movimientos → Presupuesto.</p>'}`);
 }
 
@@ -585,7 +626,7 @@ function movAccounts() {
   const archived = S.accounts.filter(a => a.archived);
   return blocks.map(b => { const list = S.accounts.filter(a => a.block === b && show(a)); const tot = list.reduce((x, a) => x + vals[a.id].value, 0); return `<div class="sec" style="margin-top:${b === 'cotidiano' ? 0 : 32}px"><h2>${BLOCKS[b]}<span class="lbl m">${esc(fmt(tot))}</span></h2><div class="list">${list.map(line).join('') || '<p class="note">Sin cuentas.</p>'}</div></div>`; }).join('')
     + `<div class="btns" style="margin-top:20px"><button class="btn sec2" id="addAcc">Agregar cuenta</button></div>
-    <p class="small" style="margin-top:12px">Tu cuenta BBVA de FuelNow queda fuera a propósito: aquí solo se registra lo que entra o sale entre tú y el negocio.</p>
+    <p class="small" style="margin-top:12px">Las cuentas bancarias de tu negocio quedan fuera a propósito: aquí solo se registra lo que entra o sale entre tú y el negocio.</p>
     ${archived.length ? `<details class="more"><summary>Archivadas (${archived.length})</summary><div class="list">${archived.map(line).join('')}</div></details>` : ''}`;
 }
 // Estado de la tarjeta: corte, pago para no generar intereses y meses sin intereses
@@ -630,12 +671,12 @@ function accSheet(a) {
   a = a ? { ...a } : { name: '', inst: '', type: 'debito', block: 'cotidiano' };
   const bal = isNew ? 0 : C.balances(S)[a.id];
   openSheet(isNew ? 'Nueva cuenta' : a.name, `
-    <label class="field"><span>Nombre</span><input id="an" value="${esc(a.name)}" placeholder="Ej. Cajita viajes"></label>
-    <div class="row2"><label class="field"><span>Institución</span><input id="ai" value="${esc(a.inst || '')}" placeholder="Nu, GBM…"></label>
+    <label class="field"><span>Nombre</span><input id="an" value="${esc(a.name)}" placeholder="Ej. Ahorro viajes"></label>
+    <div class="row2"><label class="field"><span>Institución</span><input id="ai" value="${esc(a.inst || '')}" placeholder="Banco o casa de bolsa"></label>
     <label class="field"><span>Tipo</span><select id="at">${Object.entries(ACC_TYPES).map(([k, l]) => `<option value="${k}" ${a.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <label class="field"><span>Bloque de dinero</span><select id="ab">${Object.entries(BLOCKS).map(([k, l]) => `<option value="${k}" ${a.block === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <div id="acred" class="row2"><label class="field"><span>Día de corte</span><input id="acut" inputmode="numeric" value="${a.cutDay || ''}"></label><label class="field"><span>Día límite de pago</span><input id="apay" inputmode="numeric" value="${a.payDay || ''}"></label></div>
-    <label class="field" id="astmtw"><span>Pago para no generar intereses de tu último estado de cuenta (si aún no lo pagas)</span><input id="astmt" inputmode="decimal" value="${a.stmt && a.cutDay && a.stmt.cut === C.lastCut(a, todayStr()) ? a.stmt.amt : ''}" placeholder="Lo ves en tu app de Nu"></label>
+    <label class="field" id="astmtw"><span>Pago para no generar intereses de tu último estado de cuenta (si aún no lo pagas)</span><input id="astmt" inputmode="decimal" value="${a.stmt && a.cutDay && a.stmt.cut === C.lastCut(a, todayStr()) ? a.stmt.amt : ''}" placeholder="Lo ves en la app de tu banco"></label>
     <div id="arate"><label class="field"><span>Tasa anual (%)</span><input id="ar" inputmode="decimal" value="${a.rate || ''}" placeholder="La ves en la app de tu banco"></label></div>
     ${!isNew && a.type === 'credito' ? cardBlock(a) : ''}
     ${isNew ? `<label class="field"><span id="ablbl">Saldo actual</span><input id="aopen" inputmode="decimal" placeholder="0"></label>
@@ -716,7 +757,7 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
   let f = t ? { ...t } : { kind: 'gasto', amt: null, acc: S.settings.defaultAcc || S.accounts.find(a => a.type === 'debito')?.id, cat: 'Comida', date: todayStr(), desc: '', ...(preset || {}) };
   let usedText = false, dupOk = false;
   openSheet(isNew ? 'Registrar' : KIND_LABEL[f.kind], `
-    ${isNew ? `<label class="field"><input id="nl" placeholder="Ej. gasté 350 en comida con Nu" autocomplete="off" enterkeyhint="done" value="${esc(preText || '')}" aria-label="Describe el movimiento"></label><p class="small" id="nlh" style="margin:-6px 0 12px">Escribe como hablas y reviso los campos por ti.</p>` : ''}
+    ${isNew ? `<label class="field"><input id="nl" placeholder="Ej. gasté 350 en comida con débito" autocomplete="off" enterkeyhint="done" value="${esc(preText || '')}" aria-label="Describe el movimiento"></label><p class="small" id="nlh" style="margin:-6px 0 12px">Escribe como hablas y reviso los campos por ti.</p>` : ''}
     <div id="tf"></div>
     <p class="err" id="te"></p>
     <div class="btns"><button class="btn" id="ts">${isNew ? 'Guardar' : 'Guardar cambios'}</button>${isNew ? '' : '<button class="btn danger" id="td">Eliminar movimiento</button>'}</div>
@@ -733,7 +774,7 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
       tf.innerHTML = `
       <div class="seg">${kinds.map(([v, l]) => `<button data-kind="${v}" aria-pressed="${k === v}">${l}</button>`).join('')}
         <select id="kmore" style="flex:1 0 auto;width:auto;min-height:34px;padding:4px 30px 4px 10px;background-color:${more.includes(k) ? '#fff' : 'transparent'};font-size:14px" aria-label="Otro tipo"><option value="">Otro</option>${more.map(v => `<option value="${v}" ${k === v ? 'selected' : ''}>${KIND_LABEL[v]}</option>`).join('')}</select></div>
-      ${inv ? `<div class="row2"><label class="field"><span>Ticker</span><input id="ftk" value="${esc(f.ticker || '')}" placeholder="NVDA" autocapitalize="characters"></label>${k !== 'dividendo' ? `<label class="field"><span>Títulos</span><input id="fq" inputmode="decimal" value="${f.qty ?? ''}"></label>` : ''}</div>` : ''}
+      ${inv ? `<div class="row2"><label class="field"><span>Ticker</span><input id="ftk" value="${esc(f.ticker || '')}" placeholder="Ticker" autocapitalize="characters"></label>${k !== 'dividendo' ? `<label class="field"><span>Títulos</span><input id="fq" inputmode="decimal" value="${f.qty ?? ''}"></label>` : ''}</div>` : ''}
       <label class="field"><span>${k === 'ajuste' ? 'Monto (negativo si baja el saldo)' : k === 'compra' ? 'Total pagado en pesos' : k === 'venta' ? 'Total recibido en pesos' : 'Monto'}</span><input id="fa" class="amount-in" inputmode="decimal" value="${f.amt ?? ''}" placeholder="$0"></label>
       ${k === 'compra' || k === 'venta' ? `<label class="field"><span>Comisión</span><input id="ffee" inputmode="decimal" value="${f.fee ?? ''}" placeholder="0"></label><p class="small" id="fpx" style="margin:-6px 0 12px"></p>` : ''}
       ${k === 'transfer' ? `<div class="row2"><label class="field"><span>Desde</span><select id="facc">${accOptions(f.acc)}</select></label><label class="field"><span>Hacia</span><select id="fto"><option value="">Elige</option>${accOptions(f.to)}</select></label></div>
@@ -801,8 +842,8 @@ function suggestSub(from, to) {
   if (!a || !b) return 'general';
   if (b.type === 'credito') return 'pago_tarjeta';
   if (a.type === 'efectivo') return 'deposito_efectivo';
-  if (b.type === 'negocio') return 'fuelnow_aport';
-  if (a.type === 'negocio') return 'fuelnow_dev';
+  if (b.type === 'negocio') return 'negocio_aport';
+  if (a.type === 'negocio') return 'negocio_dev';
   if (a.block !== 'ahorro' && b.block === 'ahorro') return 'ahorro';
   if (a.block !== 'patrimonio' && b.block === 'patrimonio') return 'inversion';
   if (a.block === 'patrimonio' && b.block !== 'patrimonio') return 'retiro_capital';
@@ -921,8 +962,8 @@ function vInv() {
 
   <div class="sec"><h2>Dónde está</h2><div class="bars">${pAcc.map(a => { const v = vals[a.id].value; return `<div class="bar"><div class="t"><span>${esc(a.name)} <span class="small">· ${esc(liq(a))}</span></span><span>${M(v)} · ${p.value ? Math.round(v / p.value * 100) : 0}%</span></div><div class="tr"><div class="f" style="width:${p.value ? Math.max(0, v / p.value * 100).toFixed(1) : 0}%"></div></div></div>`; }).join('')}</div></div>
 
-  ${savAcc.length ? `<div class="sec"><h2>Cajitas y ahorro</h2>${savAcc.map(a => { const b = C.balances(S)[a.id]; const y = C.cajitaYield(b, a.rate); const real = a.rate && infl ? ((1 + a.rate / 100) / (1 + infl.pct / 100) - 1) * 100 : null; return `<button class="item" data-caj="${esc(a.id)}" style="align-items:flex-start"><span class="tx"><b>${esc(a.name)} <span class="small">${esc(BLOCKS[a.block])}</span></b><span>${a.rate ? `Tasa ${a.rate}% anual · registrada ${esc(dShort(a.rateDate || todayStr()))}` : 'Sin tasa registrada · toca para agregarla'}</span>${y ? `<span>Te genera ~${esc(fmt(y.daily))} al día · ~${esc(fmt(y.monthly))} al mes${real != null ? ` · rendimiento real ${real.toFixed(1)}%` : ''}</span>` : ''}</span><span class="amt">${M(b)}</span></button>`; }).join('')}
-    <p class="small" style="margin-top:10px">Estimaciones antes de impuestos con la tasa que registraste. Verifica la tasa, los límites y la protección de tus depósitos en la app de Nu: pueden cambiar.</p>
+  ${savAcc.length ? `<div class="sec"><h2>Ahorro con rendimiento</h2>${savAcc.map(a => { const b = C.balances(S)[a.id]; const y = C.savingsYield(b, a.rate); const real = a.rate && infl ? ((1 + a.rate / 100) / (1 + infl.pct / 100) - 1) * 100 : null; return `<button class="item" data-caj="${esc(a.id)}" style="align-items:flex-start"><span class="tx"><b>${esc(a.name)} <span class="small">${esc(BLOCKS[a.block])}</span></b><span>${a.rate ? `Tasa ${a.rate}% anual · registrada ${esc(dShort(a.rateDate || todayStr()))}` : 'Sin tasa registrada · toca para agregarla'}</span>${y ? `<span>Te genera ~${esc(fmt(y.daily))} al día · ~${esc(fmt(y.monthly))} al mes${real != null ? ` · rendimiento real ${real.toFixed(1)}%` : ''}</span>` : ''}</span><span class="amt">${M(b)}</span></button>`; }).join('')}
+    <p class="small" style="margin-top:10px">Estimaciones antes de impuestos con la tasa que registraste. Verifica la tasa, los límites y la protección de tus depósitos en la app de tu banco: pueden cambiar.</p>
     <button class="link" id="infl">${infl ? `Inflación anual usada: ${infl.pct}% (${esc(dShort(infl.date))}) · cambiar` : 'Agregar inflación anual para ver tu rendimiento real'}</button></div>` : ''}
 
   <div class="sec"><h2>Portafolio <button id="prices">Actualizar precios</button></h2>
@@ -936,12 +977,12 @@ function vInv() {
     <div class="bars">${Object.entries(ex.real).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([tk, v]) => `<div class="bar"><div class="t"><span>${esc(tk)}${ex.direct[tk] && ex.real[tk] !== ex.direct[tk] ? ' <span class="small">directo + vía ETF</span>' : ''}</span><span>${Math.round(v / ex.total * 100)}%</span></div><div class="tr"><div class="f" style="width:${(v / ex.total * 100).toFixed(1)}%"></div></div></div>`).join('')}</div>
     <p class="edu">${Object.keys(S.etfWeights).length ? 'Incluye lo que tienes de cada empresa a través de tus ETFs, con los pesos que registraste.' : 'Si registras qué porcentaje de tu ETF es, por ejemplo, NVIDIA, verás tu exposición total a esa empresa. El dato lo publica el emisor del ETF.'}</p></div>` : ''}
 
-  ${fuel ? `<div class="sec"><h2>FuelNow</h2>
-    <div class="kv"><span>Aportaciones de capital</span>${M(fsum('fuelnow_aport'))}</div>
-    <div class="kv"><span>Préstamos</span>${M(fsum('fuelnow_prest'))}</div>
-    <div class="kv"><span>Devoluciones recibidas</span>${M(fsum('fuelnow_dev'))}</div>
+  ${fuel ? `<div class="sec"><h2>${esc(bizName())}</h2>
+    <div class="kv"><span>Aportaciones de capital</span>${M(fsum('negocio_aport'))}</div>
+    <div class="kv"><span>Préstamos</span>${M(fsum('negocio_prest'))}</div>
+    <div class="kv"><span>Devoluciones recibidas</span>${M(fsum('negocio_dev'))}</div>
     <div class="kv total"><span>Tu capital en el negocio (a costo)</span>${M(C.balances(S)[fuel.id])}</div>
-    <p class="small">Solo lo que se mueve entre tú y FuelNow. Sueldos y utilidades del negocio cuentan como ingresos personales.</p></div>` : ''}`;
+    <p class="small">Solo lo que se mueve entre tú y el negocio. Sueldos y utilidades del negocio cuentan como ingresos personales.</p></div>` : ''}`;
 }
 const liq = a => a.type === 'ahorro' ? 'disponible al momento' : a.type === 'inversion' ? 'venta en 1 a 3 días' : a.type === 'negocio' ? 'poco líquido' : 'líquido';
 function bInv(v) {
@@ -955,7 +996,7 @@ function bInv(v) {
 }
 function rateSheet(a) {
   openSheet(a.name, `<label class="field"><span>Tasa anual (%)</span><input id="rr" inputmode="decimal" value="${a.rate ?? ''}"></label>
-  <p class="small">La encuentras en la app de Nu, dentro de tu Cajita. Si Nu cambia la tasa, actualízala aquí.</p>
+  <p class="small">La encuentras en la app de tu banco. Si cambia la tasa, actualízala aquí.</p>
   <div class="btns"><button class="btn" id="rs">Guardar</button><button class="btn sec2" id="rint">Registrar intereses recibidos</button></div>`, sh => {
     $('#rs', sh).onclick = () => { const t = S.accounts.find(x => x.id === a.id); t.rate = num($('#rr', sh).value); t.rateDate = todayStr(); closeSheet(); rerender(); };
     $('#rint', sh).onclick = () => { closeSheet(); txSheet(null, null, { kind: 'rendimiento', acc: a.id, desc: 'Intereses' }); };
@@ -965,7 +1006,7 @@ function priceSheet() {
   const h = Object.values(C.holdings(S)).filter(x => x.qty > 0);
   const needFx = h.some(x => (S.prices[x.ticker]?.cur || S.assets[x.ticker]?.cur || 'MXN') === 'USD');
   openSheet('Actualizar precios', `
-    <p class="small" style="margin-bottom:14px">Copia el precio por título que ves en GBM. En GBM las acciones del SIC aparecen en pesos.</p>
+    <p class="small" style="margin-bottom:14px">Copia el precio por título que ves en tu casa de bolsa. En el SIC los precios suelen aparecer en pesos.</p>
     ${h.map(x => `<div class="row2"><label class="field"><span>${esc(x.ticker)}</span><input data-p="${esc(x.ticker)}" inputmode="decimal" value="${S.prices[x.ticker]?.price ?? ''}" placeholder="Precio por título"></label><label class="field"><span>Moneda</span><select data-c="${esc(x.ticker)}"><option ${(S.prices[x.ticker]?.cur || S.assets[x.ticker]?.cur || 'MXN') === 'MXN' ? 'selected' : ''}>MXN</option><option ${(S.prices[x.ticker]?.cur || S.assets[x.ticker]?.cur) === 'USD' ? 'selected' : ''}>USD</option></select></label></div>`).join('')}
     <label class="field" ${needFx ? '' : 'hidden'} id="fxw"><span>Tipo de cambio USD/MXN</span><input id="fx" inputmode="decimal" value="${S.fx.USD?.rate ?? ''}"></label>
     <div class="btns"><button class="btn" id="ps">Guardar precios de hoy</button></div>`, sh => {
@@ -986,7 +1027,7 @@ function posInitSheet(t) {
   const qty = t?.qty ?? '', avg = t?.cost > 0 && t.qty ? r2(t.cost / t.qty) : '';
   openSheet(isNew ? 'Posición que ya tengo' : `Posición inicial · ${tk0}`, `
     <p class="lbl">No descuenta dinero de tus cuentas: solo registra lo que ya tenías. El efectivo sin invertir se captura como saldo de la cuenta.</p>
-    <div class="row2" style="margin-top:12px"><label class="field"><span>Ticker</span><input id="it" value="${esc(tk0)}" autocapitalize="characters" placeholder="VOO"></label><label class="field"><span>Nombre</span><input id="in" value="${esc(info.name || '')}" placeholder="Vanguard S&P 500"></label></div>
+    <div class="row2" style="margin-top:12px"><label class="field"><span>Ticker</span><input id="it" value="${esc(tk0)}" autocapitalize="characters" placeholder="Ticker"></label><label class="field"><span>Nombre</span><input id="in" value="${esc(info.name || '')}" placeholder="Vanguard S&P 500"></label></div>
     <div class="row2"><label class="field"><span>Mercado</span><select id="im">${['SIC', 'BMV', 'EE.UU.', 'Otro'].map(m => `<option ${(info.market || 'SIC') === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label><label class="field"><span>Tipo</span><select id="ic"><option value="etf" ${info.cls === 'etf' ? 'selected' : ''}>ETF</option><option value="accion" ${info.cls !== 'etf' ? 'selected' : ''}>Acción</option></select></label></div>
     <div class="row2"><label class="field"><span>Títulos (acepta fracciones)</span><input id="iq" inputmode="decimal" value="${qty}"></label><label class="field"><span>Cuenta</span><select id="ia">${invs.map(a => `<option value="${esc(a.id)}" ${t?.acc === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label></div>
     <div class="row2"><label class="field"><span>Costo promedio por título (MXN)</span><input id="iavg" inputmode="decimal" value="${avg}" placeholder="Si no lo sabes, déjalo vacío"></label><label class="field"><span>Fecha de compra</span><input id="iad" type="date" value="${esc(t?.acqDate || '')}"></label></div>
@@ -1046,7 +1087,7 @@ function etfSheet() {
   const etfs = h.filter(x => S.assets[x.ticker]?.cls === 'etf');
   const stocks = h.filter(x => S.assets[x.ticker]?.cls !== 'etf');
   openSheet('Pesos dentro de tus ETFs', etfs.length && stocks.length ? `
-    <p class="small" style="margin-bottom:14px">Escribe qué porcentaje del ETF ocupa cada empresa que también tienes por separado. Lo encuentras en la página del emisor del ETF (por ejemplo, Vanguard para VOO).</p>
+    <p class="small" style="margin-bottom:14px">Escribe qué porcentaje del ETF ocupa cada empresa que también tienes por separado. Lo encuentras en la página del emisor del ETF (lo publica el emisor del ETF).</p>
     ${etfs.map(e => stocks.map(st => `<label class="field"><span>% de ${esc(st.ticker)} dentro de ${esc(e.ticker)}</span><input data-w="${esc(e.ticker)}|${esc(st.ticker)}" inputmode="decimal" value="${S.etfWeights[e.ticker]?.[st.ticker]?.pct ?? ''}"></label>`).join('')).join('')}
     <div class="btns"><button class="btn" id="ws">Guardar</button></div>` : `<p class="note">Marca primero cuáles de tus posiciones son ETF (toca la posición y cambia el tipo).</p>`, sh => {
     const b = $('#ws', sh); if (b) b.onclick = () => { $$('[data-w]', sh).forEach(i => { const [e, t] = i.dataset.w.split('|'); const n = num(i.value); (S.etfWeights[e] ||= {})[t] = n ? { pct: n, date: todayStr() } : undefined; if (!n) delete S.etfWeights[e][t]; }); closeSheet(); rerender(); };
@@ -1060,7 +1101,7 @@ function vPlan() {
   const assigned = goals.reduce((x, g) => x + (g.saved || 0), 0);
   const free = r2(tot.ahorro - assigned);
   const pr = S.settings.proj || { monthly: 3000, ret: 8, infl: 4 };
-  const age = S.settings.age || 21;
+  const age = S.settings.age || 30;
   const pts = C.project({ start: tot.patrimonio, monthly: pr.monthly, annualPct: pr.ret, inflPct: pr.infl, years: 40 - age });
   const at = y => pts.find(p => p.y === y - age);
   return `<div class="top"><span></span>${privBtn()}</div><h1 class="title">Plan</h1>
@@ -1071,7 +1112,7 @@ function vPlan() {
   <div class="sec"><h2>Metas <button id="addG">Nueva</button></h2>
     <p class="lbl" style="margin-bottom:10px">Ahorro personal: ${M(tot.ahorro)} · sin asignar: ${M(free)}</p>
     ${goals.length ? `<div class="bars">${goals.map(g => { const st = goalStatus(g); return `<button class="bar" data-goal="${esc(g.id)}" style="padding:6px 0"><div class="t"><span><b>${esc(g.name)}</b></span><span>${M(g.saved || 0)} de ${M(g.cost)}</span></div><div class="tr"><div class="f" style="width:${Math.min(100, (g.saved || 0) / g.cost * 100).toFixed(1)}%"></div><div class="mk" style="left:${(st.expected * 100).toFixed(1)}%"></div></div><div class="small">${esc(st.text)}</div></button>`; }).join('')}</div>`
-      : `<p class="note" style="margin-top:0">Crea metas como un Ironman, una bici o un viaje. Te digo cuánto separar al mes y si vas a tiempo.</p>`}
+      : `<p class="note" style="margin-top:0">Crea metas como un viaje, un equipo o un fondo de emergencia. Te digo cuánto separar al mes y si vas a tiempo.</p>`}
   </div>
 
   <div class="sec"><h2>Patrimonio neto</h2>
@@ -1080,7 +1121,7 @@ function vPlan() {
     <div class="kv"><span>Capital patrimonial</span>${M(tot.patrimonio)}</div>
     <div class="kv"><span>Deudas de tarjetas</span>${M(-tot.deuda)}</div>
     <div class="kv total"><span>Total</span>${M(tot.neto)}</div>
-    ${tot.negocio ? `<details class="more"><summary>Vista consolidada con FuelNow</summary><div class="kv"><span>FuelNow (lo que aportaste, a costo)</span>${M(tot.negocio)}</div><div class="kv total"><span>Total con FuelNow</span>${M(tot.netoConNegocio)}</div></details>` : ''}
+    ${tot.negocio ? `<details class="more"><summary>Vista consolidada con ${esc(bizName())}</summary><div class="kv"><span>${esc(bizName())} (lo que aportaste, a costo)</span>${M(tot.negocio)}</div><div class="kv total"><span>Total con ${esc(bizName())}</span>${M(tot.netoConNegocio)}</div></details>` : ''}
   </div>
 
   <div class="sec"><h2>Proyección de tu capital</h2>
@@ -1091,6 +1132,7 @@ function vPlan() {
   </div>
 
   <div class="sec"><h2>Tus datos</h2>
+    <button class="item" id="secB"><span class="tx"><b>Seguridad y bloqueo</b><span>${V.hasWrap(VAULT, 'prf') ? 'Face ID' : V.hasWrap(VAULT, 'pin') ? 'PIN' : 'Contraseña'} · se bloquea ${lockLabel(VAULT?.lockAfter)}</span></span><span class="chev"></span></button>
     ${(() => { const c = syncCfg(); return `<button class="item" id="syncB"><span class="tx"><b>Sincronización entre dispositivos</b><span>${c ? (c.err ? '<span class="neg">' + esc(c.err) + '</span>' : c.last ? 'Activa · ' + esc(ago(c.last)) : 'Activa') : 'Desactivada · usa la app también en tu compu'}</span></span><span class="chev"></span></button>`; })()}
     ${syncCfg() ? `<button class="item" id="atajoB"><span class="tx"><b>Registro rápido desde Atajos</b><span>Registra sin abrir la app: widget, Siri o botón de acción</span></span><span class="chev"></span></button>` : ''}
     <p class="lbl" style="margin:14px 0 12px">${syncCfg() ? 'Además de la sincronización, puedes guardar un respaldo en un archivo.' : 'Sin sincronización, tus datos viven solo en este dispositivo. Haz un respaldo de vez en cuando y guárdalo en iCloud Drive.'}</p>
@@ -1129,13 +1171,14 @@ function bPlan(v) {
   $$('[data-goal]', v).forEach(b => b.onclick = () => goalSheet(S.goals.find(g => g.id === b.dataset.goal)));
   const pj = () => { S.settings.proj = { monthly: num($('#pjm', v).value) || 0, ret: num($('#pjr', v).value) || 0, infl: num($('#pji', v).value) || 0 }; rerender(); };
   ['#pjm', '#pjr', '#pji'].forEach(s => $(s, v).onchange = pj);
-  $('#bk', v).onclick = async () => { await shareFile(`respaldo-finanzas-${todayStr()}.json`, 'application/json', JSON.stringify(S)); S.settings.lastBackup = todayStr(); rerender(); };
-  $('#rs', v).onchange = e => { const f = e.target.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { try { const d = JSON.parse(rd.result); if (!d || !Array.isArray(d.tx) || !Array.isArray(d.accounts)) throw 0; openSheet('Restaurar respaldo', `<p>El respaldo tiene ${d.tx.filter(t => !t.del).length} movimientos y ${d.accounts.length} cuentas. Reemplazará todo lo que hay ahora${syncCfg() ? ' en todos tus dispositivos' : ''}. Antes se guarda una copia automática de lo actual.</p><div class="btns"><button class="btn" id="ok">Restaurar</button></div>`, sh => { $('#ok', sh).onclick = () => { replaceState(d, 'Antes de restaurar un respaldo'); closeSheet(); render(); toast('Respaldo restaurado. Si te equivocaste, ve a Copias automáticas.'); }; }); } catch (err) { toast('Ese archivo no es un respaldo válido.'); } }; rd.readAsText(f); };
+  $('#bk', v).onclick = backupSheet;
+  $('#rs', v).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const rd = new FileReader(); rd.onload = () => restoreFlow(String(rd.result || '')); rd.onerror = () => toast('No se pudo leer el archivo.'); rd.readAsText(f); };
   $('#snaps', v).onclick = snapsSheet;
+  $('#secB', v).onclick = secSheet;
   $('#csv2', v).onclick = exportCSV;
   $('#syncB', v).onclick = syncSheet;
   const ab = $('#atajoB', v); if (ab) ab.onclick = atajoSheet;
-  $('#age', v).onchange = e => { S.settings.age = num(e.target.value) || 21; rerender(); };
+  $('#age', v).onchange = e => { S.settings.age = num(e.target.value) || null; rerender(); };
   $('#defA', v).onchange = e => { S.settings.defaultAcc = e.target.value; save(); };
   $('#small', v).onchange = e => { S.settings.smallTicket = num(e.target.value) || 200; save(); };
   $('#wipe', v).onclick = () => {
@@ -1150,7 +1193,7 @@ function bPlan(v) {
         if ($('#wc', sh).value.trim().toUpperCase() !== 'BORRAR') return;
         if (sync && !$('#wall', sh).checked) { snapshot('Antes de borrar'); setSyncCfg(null); S = C.emptyState(); save(); }
         else replaceState(C.emptyState(), 'Antes de borrar');
-        if ($('#wdef', sh).checked) localStorage.removeItem(SNAP);
+        if ($('#wdef', sh).checked) { SNAPS = []; persist(VSNAP, 'snaps', null); }
         closeSheet(); location.hash = ''; render();
       };
     });
@@ -1162,7 +1205,7 @@ function goalSheet(g) {
   const free = r2(tot.ahorro - S.goals.filter(y => !y.del).reduce((x, y) => x + (y.saved || 0), 0));
   g = g ? { ...g } : { name: '', cost: '', date: C.addDays(todayStr(), 180), saved: 0 };
   openSheet(isNew ? 'Nueva meta' : g.name, `
-    <label class="field"><span>Meta</span><input id="gn" value="${esc(g.name)}" placeholder="Ej. Ironman Cozumel"></label>
+    <label class="field"><span>Meta</span><input id="gn" value="${esc(g.name)}" placeholder="Ej. Viaje"></label>
     <div class="row2"><label class="field"><span>Costo estimado</span><input id="gc" inputmode="decimal" value="${g.cost}"></label><label class="field"><span>Fecha</span><input id="gd" type="date" value="${esc(g.date)}"></label></div>
     ${isNew ? '' : `<div class="kv"><span>Apartado</span>${M(g.saved || 0)}</div>
     <label class="field" style="margin-top:14px"><span>Apartar de tu ahorro personal (sin asignar: ${esc(fmt(free))})</span><input id="ga" inputmode="decimal" placeholder="Monto, negativo para liberar"></label>`}
@@ -1226,17 +1269,17 @@ function bAsk(v) {
 const W = {
   step: 0,
   accs: [
-    { key: 'deb', name: 'Nu débito', inst: 'Nu', type: 'debito', block: 'cotidiano', on: true, bal: '', hint: 'Tu cuenta principal para el día a día.' },
-    { key: 'tdc', name: 'Nu crédito', inst: 'Nu', type: 'credito', block: 'cotidiano', on: true, bal: '', cutDay: '', payDay: '', hint: 'Escribe lo que debes hoy (compras sin pagar).' },
-    { key: 'caj', name: 'Cajita Nu', inst: 'Nu', type: 'ahorro', block: 'patrimonio', on: true, bal: '', cap: '', rate: '', hint: 'Tu capital patrimonial. Tasa: la ves en la app de Nu.' },
-    { key: 'gbm', name: 'GBM', inst: 'GBM', type: 'inversion', block: 'patrimonio', on: true, bal: '', hint: 'Solo el efectivo sin invertir. Tus acciones van en el paso 3.' },
-    { key: 'aho', name: 'Ahorro personal', inst: 'Nu', type: 'ahorro', block: 'ahorro', on: false, bal: '', hint: 'Una Cajita aparte para viajes, Ironman y compras grandes.' },
+    { key: 'deb', name: 'Cuenta de débito', inst: '', type: 'debito', block: 'cotidiano', on: true, bal: '', hint: 'Tu cuenta principal para el día a día.' },
+    { key: 'tdc', name: 'Tarjeta de crédito', inst: '', type: 'credito', block: 'cotidiano', on: true, bal: '', cutDay: '', payDay: '', hint: 'Escribe lo que debes hoy (compras sin pagar).' },
+    { key: 'caj', name: 'Ahorro con rendimiento', inst: '', type: 'ahorro', block: 'patrimonio', on: true, bal: '', cap: '', rate: '', hint: 'Capital patrimonial con rendimiento diario. La tasa la ves en la app de tu banco.' },
+    { key: 'inv', name: 'Casa de bolsa', inst: '', type: 'inversion', block: 'patrimonio', on: true, bal: '', hint: 'Solo el efectivo sin invertir. Tus acciones van en el paso 3.' },
+    { key: 'aho', name: 'Ahorro personal', inst: '', type: 'ahorro', block: 'ahorro', on: false, bal: '', hint: 'Para metas, viajes y compras grandes.' },
     { key: 'efe', name: 'Efectivo', inst: '', type: 'efectivo', block: 'cotidiano', on: true, bal: '', hint: '' },
-    { key: 'ban', name: 'Banorte', inst: 'Banorte', type: 'debito', block: 'cotidiano', on: true, bal: '', hidden: true, hint: 'Casi inactiva: quedará oculta.' },
-    { key: 'fuel', name: 'FuelNow', inst: '', type: 'negocio', block: 'negocio', on: true, bal: '', hint: 'Lo que has aportado o prestado al negocio hasta hoy (opcional). Queda aparte de tu capital.' }
+    { key: 'ban', name: 'Otra cuenta bancaria', inst: '', type: 'debito', block: 'cotidiano', on: false, bal: '', hint: 'Opcional.' },
+    { key: 'fuel', name: 'Negocio propio', inst: '', type: 'negocio', block: 'negocio', on: false, bal: '', hint: 'Lo que has aportado o prestado a tu negocio (opcional). Queda aparte de tu capital.' }
   ],
   inc: { sal: '', salFreq: 'monthly', salDay: '', mom: '', momDay: '', acc: 'deb' },
-  pos: [{ tk: 'VOO', name: 'Vanguard S&P 500 ETF', cls: 'etf', qty: '', avg: '', price: '' }, { tk: 'NVDA', name: 'NVIDIA', cls: 'accion', qty: '', avg: '', price: '' }],
+  pos: [{ tk: '', name: '', cls: 'etf', qty: '', avg: '', price: '' }],
   fixed: [{ name: 'Gimnasio', cat: 'Gimnasio', amt: '', day: '', on: true }, { name: 'Celular', cat: 'Celular', amt: '', day: '', on: false }],
   defAcc: 'tdc', target: ''
 };
@@ -1253,9 +1296,9 @@ function stWelcome() {
   return `<h1 class="title" style="font-size:40px;margin-top:24px">Tus finanzas,<br>claras.</h1>
   <p class="lead">Vamos a configurar lo básico en unos minutos. Lo que no sepas ahora lo puedes completar después.</p>
   <p class="lead" style="margin-bottom:6px">Tu dinero se organiza en tres bloques:</p>
-  <div class="blocks"><div><b>Dinero cotidiano</b><span class="lbl">Tu sueldo y el apoyo de tu mamá. Es lo que usas para vivir.</span></div>
-  <div><b>Ahorro personal</b><span class="lbl">Lo que apartas para viajes, Ironman, equipo e imprevistos.</span></div>
-  <div><b>Capital patrimonial</b><span class="lbl">Tu Cajita Nu y GBM. Existe para generar más dinero y nunca cuenta para tus gastos.</span></div></div>
+  <div class="blocks"><div><b>Dinero cotidiano</b><span class="lbl">Tus ingresos del día a día. Es lo que usas para vivir.</span></div>
+  <div><b>Ahorro personal</b><span class="lbl">Lo que apartas para metas e imprevistos.</span></div>
+  <div><b>Capital patrimonial</b><span class="lbl">Tus inversiones y ahorro de largo plazo. Existe para generar más dinero y nunca cuenta para tus gastos.</span></div></div>
   <p class="small">No pido contraseñas bancarias ni me conecto a tus bancos.</p>
   ${nav('Empezar')}
   <button class="btn sec2" id="haveSync" style="margin-top:-4px">Ya uso la app en otro dispositivo</button>
@@ -1265,11 +1308,12 @@ function stAccounts() {
   return stepHead(1, 'Tus cuentas', 'Escribe el saldo exacto que ves hoy en cada app. Si no lo tienes a la mano, déjalo vacío.') +
     W.accs.map((a, i) => `<div class="acc-set"><div class="hd"><div><b>${esc(a.name)}</b><span>${esc(BLOCKS[a.block])}${a.hint ? ' · ' + esc(a.hint) : ''}</span></div><input type="checkbox" class="sw" data-on="${i}" ${a.on ? 'checked' : ''} aria-label="Usar ${esc(a.name)}"></div>
     <div ${a.on ? '' : 'hidden'}>
+      <input data-nm="${i}" value="${esc(a.name)}" placeholder="Nombre de la cuenta" aria-label="Nombre de ${esc(a.name)}" style="margin-bottom:10px">
       <input data-bal="${i}" inputmode="decimal" placeholder="${a.type === 'credito' ? 'Saldo por pagar' : a.type === 'negocio' ? 'Capital aportado' : 'Saldo'}" value="${esc(a.bal)}" aria-label="Saldo de ${esc(a.name)}">
       ${a.type === 'credito' ? `<div class="row2" style="margin-top:10px"><input data-cut="${i}" inputmode="numeric" placeholder="Día de corte" value="${esc(a.cutDay)}"><input data-pay="${i}" inputmode="numeric" placeholder="Día límite de pago" value="${esc(a.payDay)}"></div>` : ''}
       ${a.key === 'caj' ? `<input data-cap="${i}" inputmode="decimal" placeholder="De ese saldo, capital que aportaste (si lo sabes)" value="${esc(a.cap)}" style="margin-top:10px"><input data-rate="${i}" inputmode="decimal" placeholder="Tasa anual %" value="${esc(a.rate)}" style="margin-top:10px">` : ''}
     </div></div>`).join('') +
-    `<p class="small" style="margin-top:12px">Tu cuenta BBVA de FuelNow no se agrega: el negocio lleva sus finanzas aparte.</p>` + nav('Continuar', false);
+    `<p class="small" style="margin-top:12px">Las cuentas bancarias de tu negocio no se agregan: el negocio lleva sus finanzas aparte.</p>` + nav('Continuar', false);
 }
 function stIncome() {
   const i = W.inc;
@@ -1278,17 +1322,17 @@ function stIncome() {
     <div class="row2"><label class="field"><span>Monto</span><input id="sal" inputmode="decimal" value="${esc(i.sal)}"></label><label class="field"><span>Frecuencia</span><select id="salF"><option value="monthly" ${i.salFreq === 'monthly' ? 'selected' : ''}>Mensual</option><option value="biweekly" ${i.salFreq === 'biweekly' ? 'selected' : ''}>Quincenal</option></select></label></div>
     <label class="field" id="salDW"><span>¿Qué día te llega?</span><input id="salD" inputmode="numeric" placeholder="Ej. 30" value="${esc(i.salDay)}"></label>
     <p class="small" id="salH"></p></div>
-  <div class="acc-set"><div class="hd"><div><b>Apoyo de tu mamá</b></div></div>
+  <div class="acc-set"><div class="hd"><div><b>Apoyo familiar</b></div></div>
     <div class="row2"><label class="field"><span>Cada semana</span><input id="mom" inputmode="decimal" value="${esc(i.mom)}"></label><label class="field"><span>¿Qué día?</span><select id="momD"><option value="">Elige</option>${DAYS.map((d, k) => `<option value="${k}" ${String(i.momDay) === String(k) ? 'selected' : ''}>${d}</option>`).join('')}</select></label></div></div>
   <label class="field"><span>Cuenta donde los recibes</span><select id="incA">${W.accs.filter(a => a.on && a.type === 'debito').map(a => `<option value="${a.key}" ${i.acc === a.key ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
   ${nav()}`;
 }
 function stPositions() {
-  return stepHead(3, 'Tus inversiones en GBM', 'Copia lo que ves en GBM por cada posición. En el SIC los precios aparecen en pesos. Confirma si tu ETF es VOO u otro.') +
+  return stepHead(3, 'Tus inversiones', 'Copia lo que ves en tu casa de bolsa por cada posición. En el SIC los precios suelen aparecer en pesos.') +
     W.pos.map((p, i) => `<div class="acc-set"><div class="row2"><label class="field"><span>Ticker</span><input data-ptk="${i}" value="${esc(p.tk)}" autocapitalize="characters"></label><label class="field"><span>Títulos</span><input data-pq="${i}" inputmode="decimal" value="${esc(p.qty)}"></label></div>
     <div class="row2"><label class="field"><span>Costo promedio por título (si lo sabes)</span><input data-pa="${i}" inputmode="decimal" value="${esc(p.avg)}" placeholder="MXN"></label><label class="field"><span>Precio actual</span><input data-pp="${i}" inputmode="decimal" value="${esc(p.price)}" placeholder="MXN"></label></div></div>`).join('') +
     `<button class="link" id="addPos">Agregar otra posición</button>
-    <p class="small">Estas posiciones no descuentan dinero de GBM: el efectivo sin invertir se captura aparte en el paso 1. Si no sabes el costo promedio, déjalo vacío: tu rendimiento histórico quedará pendiente y podrás agregarlo después en Inversiones.</p>` + nav();
+    <p class="small">Estas posiciones no descuentan dinero de tu casa de bolsa: el efectivo sin invertir se captura aparte en el paso 1. Si no sabes el costo promedio, déjalo vacío: tu rendimiento histórico quedará pendiente y podrás agregarlo después en Inversiones.</p>` + nav();
 }
 function stFixed() {
   return stepHead(4, 'Gastos fijos', 'Lo que pagas cada mes sin falta. Así el disponible ya los descuenta antes de que lleguen.') +
@@ -1308,6 +1352,7 @@ function readSetup(v) {
   $$('[data-cut]', v).forEach(i => W.accs[i.dataset.cut].cutDay = i.value);
   $$('[data-pay]', v).forEach(i => W.accs[i.dataset.pay].payDay = i.value);
   $$('[data-rate]', v).forEach(i => W.accs[i.dataset.rate].rate = i.value);
+  $$('[data-nm]', v).forEach(i => { if (i.value.trim()) W.accs[i.dataset.nm].name = i.value.trim().slice(0, 40); });
   $$('[data-cap]', v).forEach(i => W.accs[i.dataset.cap].cap = i.value);
   if ($('#sal', v)) Object.assign(W.inc, { sal: $('#sal', v).value, salFreq: $('#salF', v).value, salDay: $('#salD', v).value, mom: $('#mom', v).value, momDay: $('#momD', v).value, acc: $('#incA', v)?.value || W.inc.acc });
   $$('[data-ptk]', v).forEach(i => { const k = +i.dataset.ptk; Object.assign(W.pos[k], { tk: i.value.trim().toUpperCase(), qty: $(`[data-pq="${k}"]`, v).value, avg: $(`[data-pa="${k}"]`, v).value, price: $(`[data-pp="${k}"]`, v).value }); });
@@ -1339,24 +1384,24 @@ function finishSetup() {
     if (a.key === 'caj' && num(a.rate)) { x.rate = num(a.rate); x.rateDate = d; }
     s.accounts.push(x);
     let b = num(a.bal);
-    const hasPos = a.key === 'gbm' && W.pos.some(p => num(p.qty) > 0);
+    const hasPos = a.key === 'inv' && W.pos.some(p => num(p.qty) > 0);
     if (b == null && !hasPos) { if (a.type !== 'negocio') x.needsBal = true; continue; }
     b = b || 0;
     if (a.type === 'credito') b = -Math.abs(b);
     const cap = a.key === 'caj' ? num(a.cap) : null;
     if (cap != null && cap >= 0 && cap < b) {
-      // Saldo de la Cajita = capital aportado + rendimientos acumulados (ninguno es ingreso del mes)
+      // Saldo de la cuenta de ahorro = capital aportado + rendimientos acumulados (ninguno es ingreso del mes)
       if (cap) C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: id, amt: cap, date: d, desc: 'Saldo inicial (capital)' });
       C.addTx(s, { kind: 'ajuste', sub: 'inicial_rend', acc: id, amt: r2(b - cap), date: d, desc: 'Rendimientos acumulados antes de usar la app' });
     } else {
-      if (b) C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: id, amt: b, date: d, desc: a.key === 'gbm' ? 'Efectivo disponible inicial' : 'Saldo inicial' });
+      if (b) C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: id, amt: b, date: d, desc: a.key === 'inv' ? 'Efectivo disponible inicial' : 'Saldo inicial' });
       if (a.key === 'caj' && b) x.capUnknown = true;
     }
   }
-  if (ids.gbm) for (const p of W.pos) {
+  if (ids.inv) for (const p of W.pos) {
     const q = num(p.qty), avg = num(p.avg), price = num(p.price);
     if (!(q > 0) || !p.tk || !(avg > 0 || price > 0)) continue;
-    const x = { kind: 'posicion', ticker: p.tk, qty: q, amt: 0, acc: ids.gbm, date: d, desc: 'Posición inicial' };
+    const x = { kind: 'posicion', ticker: p.tk, qty: q, amt: 0, acc: ids.inv, date: d, desc: 'Posición inicial' };
     if (avg > 0) x.cost = r2(q * avg);
     if (price > 0) x.valIni = r2(q * price);
     C.addTx(s, x);
@@ -1365,11 +1410,10 @@ function finishSetup() {
   }
   const incAcc = ids[W.inc.acc] || ids.deb;
   if (num(W.inc.sal) > 0 && (W.inc.salFreq === 'biweekly' || num(W.inc.salDay))) s.recurring.push({ id: uid(), name: 'Sueldo', kind: 'ingreso', cat: 'Sueldo', amt: W.inc.salFreq === 'biweekly' ? r2(num(W.inc.sal) / 2) : num(W.inc.sal), acc: incAcc, freq: W.inc.salFreq, day: num(W.inc.salDay) || 15, active: true, start: d });
-  if (num(W.inc.mom) > 0 && W.inc.momDay !== '') s.recurring.push({ id: uid(), name: 'Apoyo de mamá', kind: 'ingreso', cat: 'Apoyo familiar', amt: num(W.inc.mom), acc: incAcc, freq: 'weekly', day: +W.inc.momDay, active: true, start: d });
+  if (num(W.inc.mom) > 0 && W.inc.momDay !== '') s.recurring.push({ id: uid(), name: 'Apoyo familiar', kind: 'ingreso', cat: 'Apoyo familiar', amt: num(W.inc.mom), acc: incAcc, freq: 'weekly', day: +W.inc.momDay, active: true, start: d });
   for (const f of W.fixed.filter(f => f.on && num(f.amt) > 0 && f.name)) s.recurring.push({ id: uid(), name: f.name, kind: 'gasto', cat: f.cat, amt: num(f.amt), acc: ids[W.defAcc] || ids.tdc || ids.deb, freq: 'monthly', day: num(f.day) || 1, active: true, start: d });
   s.settings.defaultAcc = ids[W.defAcc] || ids.deb;
   s.settings.savingsTarget = num(W.target) > 0 ? num(W.target) : null;
-  s.settings.age = 21;
   s.setupDone = true;
   s.resetAt = S?.resetAt || 0; // conserva la marca de un borrado previo para que la nueva configuración no se pierda al sincronizar
   S = s; save();
@@ -1378,8 +1422,234 @@ function finishSetup() {
   toast('Todo listo');
 }
 
+// ================= Bloqueo y cifrado =================
+const LOCK_OPTS = [[0, 'al salir de la app'], [1, 'tras 1 minuto'], [5, 'tras 5 minutos'], [15, 'tras 15 minutos'], [60, 'tras 1 hora']];
+const bizName = () => S?.accounts.find(a => a.type === 'negocio' && !a.archived)?.name || 'tu negocio';
+const lockLabel = m => (LOCK_OPTS.find(o => o[0] === m) || LOCK_OPTS[2])[1];
+const gateShell = html => { closeSheet(); $('#tabs').hidden = true; $('#fab').hidden = true; document.body.classList.remove('priv'); $('#view').innerHTML = `<div class="gate">${html}</div>`; return $('#view'); };
+function showGate() { VAULT = readVault(); return VAULT ? showLock() : showProtect(); }
+
+// Primera vez (o datos de una versión anterior): crear contraseña y cifrar
+function showProtect() {
+  const legacy = hasLegacy();
+  const v = gateShell(`<h1 class="title" style="font-size:34px;margin-top:24px">Protege tus datos</h1>
+    <p class="lead">${legacy ? 'Vamos a cifrar la información que ya tienes en este dispositivo. Antes de borrar la versión sin cifrar comprobaré que se pueda leer.' : 'Crea una contraseña para cifrar tu información en este dispositivo.'} Después podrás abrir la app con Face ID.</p>
+    <label class="field"><span>Contraseña (mínimo 10 caracteres)</span><input id="gp" type="password" autocomplete="new-password"></label>
+    <label class="field"><span>Repítela</span><input id="gp2" type="password" autocomplete="new-password"></label>
+    <p class="note warn">Si olvidas la contraseña y no tienes Face ID, ni respaldo, ni sincronización, tus datos de este dispositivo no se pueden recuperar. Nadie, ni yo, puede abrirlos sin ella. Guárdala en tu gestor de contraseñas.</p>
+    <p class="err" id="ge"></p>
+    <div class="btns"><button class="btn" id="gok">Cifrar y continuar</button></div>`);
+  $('#gok', v).onclick = async () => {
+    const pw = $('#gp', v).value, pw2 = $('#gp2', v).value, er = $('#ge', v);
+    if (pw.length < 10) return er.textContent = 'Usa al menos 10 caracteres.';
+    if (pw !== pw2) return er.textContent = 'Las contraseñas no coinciden.';
+    $('#gok', v).disabled = true; $('#gok', v).textContent = 'Cifrando…';
+    try { await migrateToVault(pw); } catch (e) { $('#gok', v).disabled = false; $('#gok', v).textContent = 'Cifrar y continuar'; return er.textContent = 'No se pudo cifrar: ' + e.message + ' Tus datos siguen intactos.'; }
+    toast(legacy ? 'Listo: tus datos están cifrados' : 'Contraseña creada');
+    if (window.PublicKeyCredential) setTimeout(() => secSheet(true), 400);
+  };
+}
+// Migración segura: cifra, vuelve a leer y compara; solo entonces borra lo que estaba sin cifrar
+async function migrateToVault(pw) {
+  const raw = { state: localStorage.getItem(KEY), sync: localStorage.getItem(SKEY), snaps: localStorage.getItem(SNAP) };
+  const state = raw.state ? migrate(JSON.parse(raw.state)) : C.emptyState();
+  const cfg = raw.sync ? JSON.parse(raw.sync) : null;
+  const snaps = raw.snaps ? JSON.parse(raw.snaps) : [];
+  const { vault, dek } = await V.createVault(pw);
+  const boxes = [[VDATA, 'state', state], [VSYNC, 'sync', cfg], [VSNAP, 'snaps', snaps]];
+  try {
+    for (const [k, n, val] of boxes) localStorage.setItem(k, JSON.stringify(await V.encryptJSON(dek, JSON.stringify(val), n)));
+    localStorage.setItem(VKEY, JSON.stringify(vault));
+    // Verificación desde cero: leer la bóveda guardada, desbloquear con la contraseña y comparar
+    const dek2 = await V.unlockWithSecret(JSON.parse(localStorage.getItem(VKEY)), pw);
+    for (const [k, n, val] of boxes) if (JSON.stringify(await readBox(dek2, k, n)) !== JSON.stringify(val)) throw new Error('La verificación no coincidió.');
+  } catch (e) { [VKEY, VDATA, VSYNC, VSNAP].forEach(k => localStorage.removeItem(k)); throw e; }
+  [KEY, SKEY, SNAP].forEach(k => localStorage.removeItem(k));
+  VAULT = vault;
+  await openVault(dek);
+}
+async function openVault(dek) {
+  const st = await readBox(dek, VDATA, 'state');
+  CFG = await readBox(dek, VSYNC, 'sync');
+  SNAPS = (await readBox(dek, VSNAP, 'snaps')) || [];
+  DEK = dek;
+  S = migrate(st || C.emptyState()); prevJSON = JSON.stringify(S);
+  lastAct = Date.now(); hiddenAt = 0;
+  route(); scheduleSync(200);
+}
+function lock(autoFace = false) {
+  if (!DEK) return;
+  clearTimeout(syncT); clearTimeout(saveT);
+  // Las escrituras pendientes terminan solas: ya llevan su llave
+  DEK = null; S = null; CFG = null; SNAPS = []; prevJSON = null;
+  showLock(autoFace); // Face ID solo se ofrece solo al volver a la app, no por inactividad
+}
+
+// Pantalla de bloqueo: Face ID si está configurado, contraseña siempre disponible
+function showLock(auto = true) {
+  const prf = V.hasWrap(VAULT, 'prf'), pin = V.hasWrap(VAULT, 'pin');
+  const v = gateShell(`<h1 class="title" style="font-size:34px;margin-top:40px">Mis finanzas</h1>
+    <p class="lead">Tus datos están cifrados en este dispositivo.</p>
+    ${prf ? '<div class="btns"><button class="btn" id="lf">Desbloquear con Face ID</button></div>' : ''}
+    ${pin ? `<label class="field"><span>PIN</span><input id="lpin" type="password" inputmode="numeric" autocomplete="off"></label>` : ''}
+    <details class="more" ${prf || pin ? '' : 'open'}><summary>Usar contraseña</summary>
+      <label class="field"><span>Contraseña</span><input id="lp" type="password" autocomplete="current-password"></label>
+      <div class="btns"><button class="btn ${prf || pin ? 'sec2' : ''}" id="lok">Desbloquear</button></div></details>
+    <p class="err" id="le"></p>
+    <details class="more"><summary>¿Olvidaste tu contraseña?</summary>
+      <p class="small">Sin la contraseña o Face ID no se pueden leer los datos de este dispositivo. Opciones: restaurar un respaldo cifrado (necesitas su contraseña) o, si usas sincronización, empezar de cero aquí y conectarte de nuevo con tu contraseña de sincronización: tus datos regresan desde GitHub.</p>
+      <div class="btns"><button class="btn danger" id="lreset">Empezar de cero en este dispositivo</button></div></details>`);
+  const er = $('#le', v);
+  const go = async (fn, btn) => { if (btn) btn.disabled = true; er.textContent = ''; try { await openVault(await fn()); } catch (e) { er.textContent = e.code === 'bad' || e.name === 'NotAllowedError' ? (e.name === 'NotAllowedError' ? 'Face ID se canceló o no está disponible. Usa tu contraseña.' : e.message) : 'No se pudo desbloquear: ' + e.message; if (btn) btn.disabled = false; } };
+  const lok = $('#lok', v);
+  lok.onclick = () => go(() => V.unlockWithSecret(VAULT, $('#lp', v).value, 'pass'), lok);
+  $('#lp', v).onkeydown = e => { if (e.key === 'Enter') lok.click(); };
+  const lp = $('#lpin', v);
+  if (lp) lp.onkeydown = e => { if (e.key !== 'Enter') return; go(async () => {
+    try { const d = await V.unlockWithSecret(VAULT, lp.value, 'pin'); VAULT.pinFails = 0; saveVault(); return d; }
+    catch (x) { VAULT.pinFails = (VAULT.pinFails || 0) + 1; if (VAULT.pinFails >= 5) { V.removeWrap(VAULT, 'pin'); VAULT.pinFails = 0; saveVault(); setTimeout(() => showLock(false), 50); throw new V.BadSecret('Demasiados intentos: el PIN se desactivó. Usa tu contraseña.'); } saveVault(); throw new V.BadSecret(`PIN incorrecto (${5 - VAULT.pinFails} intentos restantes).`); }
+  }); };
+  const lf = $('#lf', v);
+  if (lf) { lf.onclick = () => go(faceUnlock, lf); if (auto) setTimeout(() => lf.click(), 250); }
+  $('#lreset', v).onclick = () => openSheet('Empezar de cero', `<p>Se borrarán los datos cifrados de <b>este dispositivo</b>. No se borra nada en GitHub ni en tus respaldos. Escribe <b>BORRAR</b> para confirmar.</p><label class="field" style="margin-top:12px"><input id="rc" autocomplete="off"></label><div class="btns"><button class="btn danger" id="rk">Borrar este dispositivo</button></div>`, sh => {
+    $('#rk', sh).onclick = () => { if ($('#rc', sh).value.trim().toUpperCase() !== 'BORRAR') return; [VKEY, VDATA, VSYNC, VSNAP].forEach(k => localStorage.removeItem(k)); VAULT = null; closeSheet(); showProtect(); };
+  });
+}
+
+// ---- Face ID (passkey con extensión PRF) ----
+const prfOf = a => { const r = a?.getClientExtensionResults?.()?.prf?.results?.first; return r ? new Uint8Array(r) : null; };
+async function prfGet(credId, prfSalt) {
+  const a = await navigator.credentials.get({ publicKey: { challenge: V.rand(32), rpId: location.hostname, allowCredentials: [{ type: 'public-key', id: V.unb64(credId) }], userVerification: 'required', timeout: 60000, extensions: { prf: { eval: { first: V.unb64(prfSalt) } } } } });
+  const sec = prfOf(a);
+  if (!sec) throw Object.assign(new Error('Este dispositivo no entregó la llave de Face ID.'), { code: 'unsupported' });
+  return sec;
+}
+async function faceUnlock() { const w = VAULT.wraps.find(x => x.type === 'prf'); return V.unlockWithPrf(VAULT, await prfGet(w.credId, w.prfSalt)); }
+async function enableFaceId() {
+  if (!window.PublicKeyCredential || !navigator.credentials?.create) throw Object.assign(new Error('Este navegador no permite passkeys.'), { code: 'unsupported' });
+  const prfSalt = V.rand(32);
+  const cred = await navigator.credentials.create({ publicKey: {
+    rp: { name: 'Mis finanzas', id: location.hostname }, user: { id: V.rand(16), name: 'Mis finanzas', displayName: 'Mis finanzas' },
+    challenge: V.rand(32), pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'preferred', userVerification: 'required' }, timeout: 60000,
+    extensions: { prf: { eval: { first: prfSalt } } } } });
+  const ext = cred.getClientExtensionResults?.() || {};
+  if (!ext.prf || ext.prf.enabled === false) throw Object.assign(new Error('Tu dispositivo creó la passkey pero no permite usarla para descifrar (falta soporte PRF).'), { code: 'unsupported' });
+  const credId = V.b64(cred.rawId);
+  const sec = prfOf(cred) || await prfGet(credId, V.b64(prfSalt));
+  await V.addPrfWrap(VAULT, DEK, sec, credId, V.b64(prfSalt));
+  saveVault();
+}
+
+function secSheet(first = false) {
+  const prf = V.hasWrap(VAULT, 'prf'), pin = V.hasWrap(VAULT, 'pin');
+  openSheet('Seguridad y bloqueo', `
+    ${first ? '<p class="lbl">Tus datos ya están cifrados. Activa Face ID para no escribir la contraseña cada vez.</p>' : ''}
+    <div class="kv"><span>Cifrado en este dispositivo</span><b>AES-256 activo</b></div>
+    <div class="sec" style="margin-top:10px"><h2 style="font-size:17px">Face ID</h2>
+      <p class="small">${prf ? 'Activo. La contraseña sigue funcionando si Face ID falla.' : 'Usa una passkey de tu iPhone. Requiere iOS 18 o posterior. Si tu equipo no lo permite, te lo diré y puedes usar un PIN.'}</p>
+      <div class="btns"><button class="btn ${prf ? 'sec2' : ''}" id="sfid">${prf ? 'Desactivar Face ID' : 'Activar Face ID'}</button></div><p class="small" id="sfr"></p></div>
+    <label class="field"><span>Bloquear automáticamente</span><select id="slk">${LOCK_OPTS.map(([m, l]) => `<option value="${m}" ${VAULT.lockAfter === m ? 'selected' : ''}>${l[0].toUpperCase() + l.slice(1)}</option>`).join('')}</select></label>
+    <div class="btns"><button class="btn" id="snow">Bloquear ahora</button></div>
+    <details class="more"><summary>PIN (alternativa si no hay Face ID)</summary>
+      <p class="small">Un PIN es más cómodo pero más débil: alguien que copie los datos cifrados de tu dispositivo podría adivinarlo con tiempo. Úsalo solo si Face ID no funciona en tu equipo. Tras 5 intentos fallidos se desactiva.</p>
+      ${pin ? '<div class="btns"><button class="btn sec2" id="spinx">Quitar PIN</button></div>' : `<label class="field"><span>PIN nuevo (6 dígitos o más)</span><input id="spin" type="password" inputmode="numeric" autocomplete="off"></label><div class="btns"><button class="btn sec2" id="spinok">Guardar PIN</button></div>`}</details>
+    <details class="more"><summary>Cambiar contraseña</summary>
+      <label class="field"><span>Contraseña actual</span><input id="sp0" type="password" autocomplete="current-password"></label>
+      <label class="field"><span>Nueva (mínimo 10)</span><input id="sp1" type="password" autocomplete="new-password"></label>
+      <label class="field"><span>Repítela</span><input id="sp2" type="password" autocomplete="new-password"></label>
+      <div class="btns"><button class="btn sec2" id="spok">Cambiar contraseña</button></div></details>
+    <details class="more"><summary>Quitar el cifrado (solo para regresar a la versión anterior)</summary>
+      <p class="small">Vuelve a guardar tus datos sin cifrar en este dispositivo, para poder usar la versión 1.6. No lo hagas si no vas a regresar de versión.</p>
+      <label class="field"><span>Contraseña</span><input id="sx0" type="password" autocomplete="current-password"></label>
+      <div class="btns"><button class="btn danger" id="sxok">Quitar el cifrado</button></div></details>
+    <p class="err" id="se2"></p>`, sh => {
+    const er = $('#se2', sh), done = m => { closeSheet(); toast(m); rerenderQuiet(); };
+    $('#sfid', sh).onclick = async () => {
+      if (prf) { V.removeWrap(VAULT, 'prf'); saveVault(); return done('Face ID desactivado'); }
+      $('#sfid', sh).disabled = true; $('#sfr', sh).textContent = 'Sigue las instrucciones de tu iPhone…';
+      try { await enableFaceId(); done('Face ID activado'); }
+      catch (e) { $('#sfid', sh).disabled = false; $('#sfr', sh).innerHTML = `<span class="neg">${esc(e.name === 'NotAllowedError' ? 'Se canceló o no se permitió.' : e.message)}</span>${e.code === 'unsupported' ? ' Puedes usar un PIN (abajo) o la contraseña.' : ''}`; }
+    };
+    $('#slk', sh).onchange = e => { VAULT.lockAfter = +e.target.value; saveVault(); toast('Se bloqueará ' + lockLabel(VAULT.lockAfter)); };
+    $('#snow', sh).onclick = () => lock(false);
+    const pok = $('#spinok', sh); if (pok) pok.onclick = async () => { const p = $('#spin', sh).value; if (!/^\d{6,}$/.test(p)) return er.textContent = 'El PIN debe tener 6 dígitos o más.'; await V.addPasswordWrap(VAULT, DEK, p, 'pin'); VAULT.pinFails = 0; saveVault(); done('PIN guardado'); };
+    const px = $('#spinx', sh); if (px) px.onclick = () => { V.removeWrap(VAULT, 'pin'); saveVault(); done('PIN quitado'); };
+    $('#spok', sh).onclick = async () => {
+      const a = $('#sp0', sh).value, b = $('#sp1', sh).value;
+      if (b.length < 10) return er.textContent = 'La nueva contraseña debe tener al menos 10 caracteres.';
+      if (b !== $('#sp2', sh).value) return er.textContent = 'Las contraseñas nuevas no coinciden.';
+      try { await V.unlockWithSecret(VAULT, a); } catch (e) { return er.textContent = e.message; }
+      await V.addPasswordWrap(VAULT, DEK, b, 'pass'); saveVault(); done('Contraseña cambiada');
+    };
+    $('#sxok', sh).onclick = async () => {
+      try { await V.unlockWithSecret(VAULT, $('#sx0', sh).value); } catch (e) { return er.textContent = e.message; }
+      await wq;
+      const plain = [[KEY, S], [SKEY, CFG], [SNAP, SNAPS]];
+      for (const [k, val] of plain) val == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(val));
+      if (plain.some(([k, val]) => val != null && localStorage.getItem(k) !== JSON.stringify(val))) { plain.forEach(([k]) => localStorage.removeItem(k)); return er.textContent = 'No se pudo verificar la copia sin cifrar. No cambié nada.'; }
+      [VKEY, VDATA, VSYNC, VSNAP].forEach(k => localStorage.removeItem(k));
+      DEK = null; S = null; VAULT = null; closeSheet();
+      gateShell('<h1 class="title" style="font-size:30px;margin-top:40px">Cifrado quitado</h1><p class="lead">Tus datos quedaron sin cifrar en este dispositivo. Si abres esta versión otra vez, te pedirá crear una contraseña.</p>');
+    };
+  });
+}
+
+// ---- Respaldos cifrados ----
+function backupSheet() {
+  openSheet('Crear respaldo cifrado', `
+    <p class="lbl">El archivo queda cifrado (AES-256) con la contraseña que elijas. Puede ser la misma de la app.</p>
+    <label class="field"><span>Contraseña del respaldo (mínimo 10)</span><input id="bp" type="password" autocomplete="new-password"></label>
+    <label class="field"><span>Repítela</span><input id="bp2" type="password" autocomplete="new-password"></label>
+    <p class="note warn">Sin esta contraseña el respaldo no se puede abrir. Nadie puede recuperarla.</p>
+    <p class="err" id="be"></p><div class="btns"><button class="btn" id="bok">Crear respaldo</button></div>`, sh => {
+    $('#bok', sh).onclick = async () => {
+      const a = $('#bp', sh).value;
+      if (a.length < 10) return $('#be', sh).textContent = 'Usa al menos 10 caracteres.';
+      if (a !== $('#bp2', sh).value) return $('#be', sh).textContent = 'Las contraseñas no coinciden.';
+      $('#bok', sh).disabled = true;
+      const txt = await V.makeBackup(S, a);
+      // Comprobación antes de entregarlo: el archivo se puede abrir con esa contraseña
+      const back = await V.readBackup(txt, a).catch(() => null);
+      if (!back || back.tx.length !== S.tx.length) { $('#bok', sh).disabled = false; return $('#be', sh).textContent = 'No se pudo verificar el respaldo. Intenta de nuevo.'; }
+      closeSheet();
+      await shareFile(`respaldo-finanzas-${todayStr()}.cifrado.json`, 'application/json', txt);
+      S.settings.lastBackup = todayStr(); rerender();
+    };
+  });
+}
+// Restaurar: valida todo ANTES de tocar tus datos; si algo falla, no se cambia nada
+function restoreFlow(text) {
+  let info;
+  try { info = V.inspectBackup(text); } catch (e) { return toast(e.message); }
+  const confirmReplace = d => openSheet('Restaurar respaldo', `<p>El respaldo tiene ${d.tx.filter(t => !t.del).length} movimientos y ${d.accounts.length} cuentas. Reemplazará lo que hay ahora${syncCfg() ? ' en todos tus dispositivos' : ''}. Antes se guarda una copia automática de lo actual.</p>${info.kind === 'legacy' ? '<p class="note warn" style="margin-top:10px">Este respaldo es de una versión anterior y está sin cifrar. Después de restaurarlo, crea uno cifrado y borra el archivo viejo.</p>' : ''}<div class="btns"><button class="btn" id="ok">Restaurar</button></div>`, sh => {
+    $('#ok', sh).onclick = () => { replaceState(d, 'Antes de restaurar un respaldo'); closeSheet(); render(); toast('Respaldo restaurado. Si te equivocaste, ve a Copias automáticas.'); };
+  });
+  if (info.kind === 'legacy') return confirmReplace(info.data);
+  openSheet('Abrir respaldo cifrado', `<label class="field"><span>Contraseña del respaldo</span><input id="rp" type="password" autocomplete="current-password"></label><p class="err" id="re"></p><div class="btns"><button class="btn" id="rok">Abrir</button></div>`, sh => {
+    $('#rok', sh).onclick = async () => {
+      $('#rok', sh).disabled = true;
+      try { const d = await V.readBackup(text, $('#rp', sh).value); confirmReplace(d); }
+      catch (e) { $('#rok', sh).disabled = false; $('#re', sh).textContent = e.message; }
+    };
+  });
+}
+
+// ---- Bloqueo automático ----
+let lastAct = Date.now(), hiddenAt = 0;
+['pointerdown', 'keydown', 'touchstart'].forEach(ev => addEventListener(ev, () => { lastAct = Date.now(); }, { passive: true, capture: true }));
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); document.body.classList.add('shield'); }
+  else {
+    document.body.classList.remove('shield');
+    if (DEK && hiddenAt && Date.now() - hiddenAt >= (VAULT?.lockAfter ?? 5) * 60000) lock(true);
+    hiddenAt = 0; lastAct = Date.now();
+  }
+});
+setInterval(() => { if (DEK && (VAULT?.lockAfter ?? 5) > 0 && Date.now() - lastAct >= VAULT.lockAfter * 60000) lock(); }, 10000);
+
 // ================= Arranque =================
-load();
-route();
-scheduleSync(200);
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+// Nunca dentro de un marco de otro sitio
+if (window.top !== window.self) { document.body.innerHTML = ''; throw new Error('framed'); }
+showGate();
+if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
