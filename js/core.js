@@ -193,7 +193,8 @@ export function blockTotals(s, upTo = null) {
     tot[a.block] = r2(tot[a.block] + x.value);
     if (x.estimated) tot.estimated = true;
   }
-  tot.neto = r2(tot.cotidiano + tot.ahorro + tot.patrimonio + tot.negocio - tot.deuda);
+  tot.neto = r2(tot.cotidiano + tot.ahorro + tot.patrimonio - tot.deuda);
+  tot.netoConNegocio = r2(tot.neto + tot.negocio); // vista consolidada: FuelNow a costo
   return tot;
 }
 
@@ -241,7 +242,10 @@ export function patrimony(s, asOf = todayStr()) {
   const h = holdings(s, asOf);
   let unreal = 0, realized = 0;
   for (const p of Object.values(h)) { if (blockOf(s, p.acc) === 'patrimonio') { unreal += p.unrealized || 0; realized += p.realized; } }
-  return { value, netContrib, returns, withdrawable, flows: f, unrealized: r2(unreal), realized: r2(realized), estimated: tot.estimated };
+  // Si no se sabe el capital original de alguna cuenta o el costo de alguna posición, el rendimiento
+  // solo es confiable desde que usas la app: el histórico es desconocido
+  const histUnknown = s.accounts.some(a => a.block === 'patrimonio' && a.capUnknown && !a.archived) || Object.values(h).some(p => p.costPending && p.qty > 0 && blockOf(s, p.acc) === 'patrimonio');
+  return { value, netContrib, returns, withdrawable, flows: f, unrealized: r2(unreal), realized: r2(realized), estimated: tot.estimated, histUnknown };
 }
 
 // ---------- Recurrentes ----------
@@ -435,6 +439,8 @@ export function cardStatus(s, accId, date = todayStr()) {
     known, debt, cut, payDate: payDateFor(acc, cut), nextCut: nCut, nextPayDate: payDateFor(acc, nCut),
     atCut, paid, toPay, periodCharges, msiPending, msiNext, msiLater,
     nextStatement: r2(Math.max(0, debt - msiLater - toPay)), // estimado del próximo estado de cuenta
+    // Mensualidades MSI comprometidas por corte futuro
+    upcoming: Object.entries(schedule.filter(x => x.cut > date).reduce((m, x) => { m[x.cut] = r2((m[x.cut] || 0) + x.amt); return m; }, {})).sort().map(([cut, amt]) => ({ cut, payDate: payDateFor(acc, cut), amt })),
     plans: [...txs.filter(t => t.kind === 'gasto' && t.acc === accId && t.msi > 1).map(t => ({ desc: t.desc || t.cat, total: t.amt, n: t.msi, left: msiSchedule(acc, t).filter(x => x.cut > date).length, monthly: r2(t.amt / t.msi) })),
       ...(acc.msiPrev || []).map(m => ({ desc: m.desc, total: r2(m.monthly * m.left), n: m.left, left: prevMsiSchedule(acc, m).filter(x => x.cut > date).length, monthly: m.monthly }))].filter(p => p.left > 0)
   };
@@ -563,11 +569,16 @@ export function deleteTx(s, id) { const t = s.tx.find(x => x.id === id); if (t) 
 export function restoreTx(s, id) { const t = s.tx.find(x => x.id === id); if (t) { delete t.del; t.upd = now(); s.log.push({ at: Date.now(), op: 'restaurar', id }); } return t; }
 
 // Conciliación: deja el saldo registrado igual al real con un ajuste transparente.
-export function reconcile(s, accId, realBalance, date = todayStr(), asYield = false) {
+// mode: 'ajuste' (sin clasificar, por omisión) | 'rendimiento' | 'aportacion' | 'retiro'.
+// Aportación y retiro necesitan la otra cuenta (other) y el tipo de transferencia (sub).
+export function reconcile(s, accId, realBalance, date = todayStr(), mode = 'ajuste', other = null, sub = null) {
   const b = balances(s, date)[accId] || 0;
   const diff = r2(realBalance - b);
   if (!diff) return null;
-  if (asYield && diff > 0) return addTx(s, { kind: 'rendimiento', acc: accId, amt: diff, date, desc: 'Rendimientos (cuadre con saldo real)' });
+  if (mode === true) mode = 'rendimiento';
+  if (mode === 'rendimiento' && diff > 0) return addTx(s, { kind: 'rendimiento', acc: accId, amt: diff, date, desc: 'Rendimientos (cuadre con saldo real)' });
+  if (mode === 'aportacion' && diff > 0 && other) return addTx(s, { kind: 'transfer', sub: sub || 'inversion', acc: other, to: accId, amt: diff, date, desc: 'Aportación (cuadre con saldo real)' });
+  if (mode === 'retiro' && diff < 0 && other) return addTx(s, { kind: 'transfer', sub: sub || 'retiro_rend', acc: accId, to: other, amt: -diff, date, desc: 'Retiro (cuadre con saldo real)' });
   return addTx(s, { kind: 'ajuste', sub: 'conciliacion', acc: accId, amt: diff, date, desc: 'Conciliación con saldo real' });
 }
 

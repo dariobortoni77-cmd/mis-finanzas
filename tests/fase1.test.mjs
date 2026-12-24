@@ -343,4 +343,90 @@ await test('Saldos iniciales no generan ingresos ni gastos del mes', () => {
   assert.equal(av(s), 10000 - 4500);
 });
 
+// ---------- Verificaciones previas a publicar la 1.6 ----------
+await test('Disponible: pago al corte + compras nuevas + próxima mensualidad, sin duplicar; pagar no lo cambia', () => {
+  const s = setup();
+  C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'tdc', amt: -1800, date: '2026-12-01' });
+  const a = s.accounts.find(x => x.id === 'tdc'); a.stmt = { amt: 1800, cut: C.lastCut(a, D) };
+  C.addTx(s, { kind: 'gasto', cat: 'Comida', amt: 400, acc: 'tdc', date: D });
+  C.addTx(s, { kind: 'gasto', cat: 'Equipo deportivo', amt: 3000, msi: 3, acc: 'tdc', date: D });
+  const c = C.cardStatus(s, 'tdc', D);
+  assert.equal(c.toPay, 1800); assert.equal(c.periodCharges, 400); assert.equal(c.msiNext, 1000); assert.equal(c.msiLater, 2000);
+  assert.deepEqual(c.upcoming.map(u => u.amt), [1000, 1000, 1000]);
+  assert.equal(c.upcoming[0].payDate, '2027-01-25');
+  const before = av(s);
+  assert.equal(before, 10000 - 1800 - 400 - 1000);
+  C.addTx(s, { kind: 'transfer', sub: 'pago_tarjeta', amt: 1800, acc: 'deb', to: 'tdc', date: D });
+  assert.equal(av(s), before);
+});
+await test('Conciliar Cajita: por omisión es ajuste; aportación y retiro mueven la otra cuenta', () => {
+  const s = setup();
+  C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'caj', amt: 300000, date: '2026-12-01' });
+  let r = C.reconcile(s, 'caj', 300500, D);
+  assert.equal(r.kind, 'ajuste'); assert.equal(r.sub, 'conciliacion');
+  r = C.reconcile(s, 'caj', 302500, D, 'aportacion', 'deb', 'inversion');
+  assert.equal(r.kind, 'transfer'); assert.equal(r.acc, 'deb'); assert.equal(r.to, 'caj');
+  assert.equal(C.balances(s).deb, 8000);
+  r = C.reconcile(s, 'caj', 302000, D, 'retiro', 'deb', 'retiro_rend');
+  assert.equal(r.acc, 'caj'); assert.equal(r.to, 'deb'); assert.equal(r.amt, 500);
+  r = C.reconcile(s, 'caj', 302700, D, 'rendimiento');
+  assert.equal(r.kind, 'rendimiento'); assert.equal(r.amt, 700);
+  assert.equal(C.balances(s).caj, 302700);
+  assert.equal(C.monthStats(s, '2026-12').income, 0);
+});
+await test('Capital de Cajita desconocido: rendimiento histórico desconocido', () => {
+  const s = setup();
+  C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'caj', amt: 304000, date: '2026-12-01' });
+  s.accounts.find(a => a.id === 'caj').capUnknown = true;
+  let p = C.patrimony(s, D);
+  assert.equal(p.histUnknown, true); assert.equal(p.returns, 0);
+  delete s.accounts.find(a => a.id === 'caj').capUnknown;
+  assert.equal(C.patrimony(s, D).histUnknown, false);
+});
+await test('FuelNow fuera del patrimonio neto; vista consolidada a costo aparte', () => {
+  const s = setup();
+  C.addTx(s, { kind: 'transfer', sub: 'fuelnow_aport', amt: 3000, acc: 'deb', to: 'fuel', date: D });
+  const t = C.blockTotals(s, D);
+  assert.equal(t.neto, 7000); assert.equal(t.netoConNegocio, 10000); assert.equal(t.negocio, 3000);
+  assert.equal(C.patrimony(s, D).value, 0);
+});
+await test('Posiciones en USD y MXN: una sola conversión y sin ganancias ficticias', () => {
+  const s = setup();
+  s.fx.USD = { rate: 18, date: D };
+  C.addTx(s, { kind: 'posicion', ticker: 'AAPL', qty: 2, cost: 9000, valIni: 9000, acc: 'gbm', date: D, amt: 0 });  // 2 × 250 USD × 18
+  C.addTx(s, { kind: 'posicion', ticker: 'VOO', qty: 1, cost: 9500, valIni: 9500, acc: 'gbm', date: D, amt: 0 });   // SIC en pesos
+  s.prices.AAPL = { price: 250, cur: 'USD', date: D }; s.prices.VOO = { price: 9500, cur: 'MXN', date: D };
+  let h = C.holdings(s);
+  assert.equal(h.AAPL.value, 9000); assert.equal(h.AAPL.unrealized, 0);
+  assert.equal(h.VOO.value, 9500); assert.equal(h.VOO.unrealized, 0);
+  assert.equal(C.patrimony(s, D).returns, 0);
+  s.fx.USD = { rate: 19, date: D };                                   // solo cambia el tipo de cambio
+  h = C.holdings(s);
+  assert.equal(h.AAPL.value, 9500); assert.equal(h.AAPL.unrealized, 500); assert.equal(h.VOO.value, 9500);
+  // Sin costo conocido en USD: no hay ganancia aunque suba
+  C.addTx(s, { kind: 'posicion', ticker: 'MSFT', qty: 1, valIni: 9000, acc: 'gbm', date: D, amt: 0 });
+  s.prices.MSFT = { price: 600, cur: 'USD', date: D };
+  assert.equal(C.holdings(s).MSFT.unrealized, null);
+});
+await test('Compatibilidad 1.5: datos viejos (GBM con compra inicial, FuelNow en patrimonio) siguen cuadrando', () => {
+  const s = setup();
+  // Así guardaba la 1.5 una posición inicial: ajuste = efectivo + costo y compra que descuenta el costo
+  C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'gbm', amt: 3000 + 18000, date: '2026-12-01' });
+  C.addTx(s, { kind: 'compra', sub: 'inicial', ticker: 'VOO', qty: 2, amt: 18000, fee: 0, acc: 'gbm', date: '2026-12-01' });
+  s.prices.VOO = { price: 9000, cur: 'MXN', date: D };
+  assert.equal(C.balances(s).gbm, 3000);
+  assert.equal(C.accountValues(s).gbm.value, 21000);
+  assert.equal(C.patrimony(s, D).netContrib, 21000);
+  delete s.resetAt; delete s.stamps;                                  // estado sin campos nuevos
+  const m = merge(clone(s), clone(s));
+  assert.equal(C.liveTx(m).length, C.liveTx(s).length);
+});
+await test('Un dispositivo con datos viejos no revive movimientos eliminados', () => {
+  const s = setup(); s.savedAt = 1;
+  const t = C.addTx(s, { kind: 'gasto', cat: 'Comida', amt: 50, acc: 'deb', date: D });
+  const old = clone(s); old.savedAt = 999999;                         // más "reciente" por reloj, pero sin el borrado
+  C.deleteTx(s, t.id); s.savedAt = 2;
+  for (const m of [merge(old, s), merge(s, old)]) assert.equal(C.liveTx(m).some(x => x.id === t.id), false);
+});
+
 console.log(`\n${passed} pruebas pasaron`);

@@ -354,9 +354,9 @@ function vHome() {
     <div class="kv"><span>Dinero cotidiano</span>${M(tot.cotidiano)}</div>
     <div class="kv"><span>Ahorro personal</span>${M(tot.ahorro)}</div>
     <div class="kv"><span>Capital patrimonial</span>${M(tot.patrimonio)}</div>
-    ${tot.negocio ? `<div class="kv"><span>FuelNow (aportado, a costo)</span>${M(tot.negocio)}</div>` : ''}
     ${tot.deuda ? `<div class="kv"><span>Tarjetas por pagar</span>${M(-tot.deuda)}</div>` : ''}
     <div class="kv total"><span>Patrimonio neto</span>${M(tot.neto)}</div>
+    ${tot.negocio ? `<details class="more"><summary>Vista consolidada con FuelNow</summary><div class="kv"><span>FuelNow (lo que aportaste, a costo)</span>${M(tot.negocio)}</div><div class="kv total"><span>Patrimonio con FuelNow</span>${M(tot.netoConNegocio)}</div><p class="small">FuelNow se muestra a costo, no a valor de mercado, y nunca cuenta como dinero disponible.</p></details>` : ''}
   </div>
   </div></div>`;
 }
@@ -601,6 +601,7 @@ function cardBlock(a) {
     <div class="kv"><span>Mensualidades MSI en el próximo corte</span>${M(c.msiNext)}</div>
     <div class="kv"><span>MSI de cortes posteriores</span>${M(c.msiLater)}</div>
     ${c.plans.map(p => `<div class="kv"><span class="small">${esc(p.desc)} · ${M(p.monthly)} × ${p.left} restantes</span><span></span></div>`).join('')}
+    ${c.upcoming.length ? `<details class="more"><summary>Mensualidades futuras comprometidas (${M(c.msiPending)})</summary>${c.upcoming.map(u => `<div class="kv"><span>Corte ${esc(dShort(u.cut))} · pagas antes del ${esc(dShort(u.payDate))}</span>${M(u.amt)}</div>`).join('')}</details>` : ''}
     <button class="link" id="msiAdd">Agregar compras a meses que ya tenías</button>
     <p class="small">Cálculo con lo registrado y sin intereses. Compáralo con tu estado de cuenta.</p></div>`;
 }
@@ -641,11 +642,14 @@ function accSheet(a) {
       <label class="field" id="acapw"><span>De ese saldo, capital que tú aportaste (opcional)</span><input id="acap" inputmode="decimal" placeholder="Si lo dejas vacío, todo cuenta como capital"></label>`
       : `<div class="kv"><span>Saldo registrado</span>${M(bal)}</div>
       <label class="field" style="margin-top:14px"><span>¿El saldo real es distinto? Escríbelo para conciliar</span><input id="arec" inputmode="decimal" placeholder="${a.type === 'credito' ? 'Lo que debes hoy' : 'Saldo que ves en tu banco'}"></label>
-      ${a.type === 'ahorro' ? `<label class="toggle"><span>Si el saldo real es mayor, la diferencia son rendimientos</span><input type="checkbox" class="sw" id="ayld" ${a.rate ? 'checked' : ''}></label>` : ''}`}
+      ${a.type !== 'credito' ? `<div class="row2"><label class="field"><span>La diferencia fue</span><select id="arm"><option value="ajuste">No sé / ajuste</option><option value="rendimiento">Rendimientos</option><option value="aportacion">Aportación</option><option value="retiro">Retiro</option></select></label>
+        <label class="field" id="arow" hidden><span>Desde / hacia</span><select id="aro">${S.accounts.filter(x => x.id !== a.id && !x.archived && x.type !== 'credito').map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label></div>
+        ${a.capUnknown ? `<label class="field"><span>¿Ya sabes cuánto capital aportaste al empezar? Escríbelo y lo demás contará como rendimiento previo</span><input id="acapk" inputmode="decimal"></label>` : ''}` : ''}`}
     ${isNew ? '' : `<label class="toggle"><span>Ocultar en listas</span><input type="checkbox" class="sw" id="ah" ${a.hidden ? 'checked' : ''}></label><label class="toggle"><span>Archivar</span><input type="checkbox" class="sw" id="aa" ${a.archived ? 'checked' : ''}></label>`}
     <p class="err" id="ae"></p>
     <div class="btns"><button class="btn" id="as">Guardar</button>${isNew ? '' : '<button class="btn sec2" id="ahist">Ver movimientos</button>'}</div>`, sh => {
     const msiB = $('#msiAdd', sh); if (msiB) msiB.onclick = () => msiPrevSheet(a.id);
+    const arm = $('#arm', sh); if (arm) arm.onchange = () => { $('#arow', sh).hidden = !['aportacion', 'retiro'].includes(arm.value); };
     const upd = () => { const t = $('#at', sh).value; $('#acred', sh).hidden = t !== 'credito'; const sw = $('#astmtw', sh); if (sw) sw.hidden = t !== 'credito'; $('#arate', sh).hidden = t !== 'ahorro'; const cw = $('#acapw', sh); if (cw) cw.hidden = !(t === 'ahorro' || t === 'inversion'); const l = $('#ablbl', sh); if (l) l.textContent = t === 'credito' ? 'Saldo por pagar hoy' : t === 'negocio' ? 'Capital aportado hasta hoy' : 'Saldo actual'; };
     $('#at', sh).onchange = upd; upd();
     $('#as', sh).onclick = () => {
@@ -677,7 +681,26 @@ function accSheet(a) {
           if (v == null) return $('#ae', sh).textContent = 'Saldo no válido.';
           if (t.type === 'credito') v = -Math.abs(v);
           if (t.needsBal) { C.addTx(S, { kind: 'ajuste', sub: 'inicial', acc: t.id, amt: v - C.balances(S)[t.id], date: S.created, desc: 'Saldo inicial' }); delete t.needsBal; }
-          else { const r = C.reconcile(S, t.id, v, todayStr(), !!$('#ayld', sh)?.checked); if (r) toast(`${r.kind === 'rendimiento' ? 'Rendimiento' : 'Ajuste'} de ${fmt(r.amt)} registrado`); }
+          else {
+            const mode = $('#arm', sh)?.value || 'ajuste', other = $('#aro', sh)?.value || null;
+            const diff = r2(v - C.balances(S)[t.id]);
+            if ((mode === 'rendimiento' || mode === 'aportacion') && diff < 0) return $('#ae', sh).textContent = 'El saldo real es menor: no puede ser rendimiento ni aportación. Elige retiro o ajuste.';
+            if (mode === 'retiro' && diff > 0) return $('#ae', sh).textContent = 'El saldo real es mayor: no puede ser un retiro.';
+            const sub = mode === 'aportacion' ? suggestSub(other, t.id) : mode === 'retiro' ? suggestSub(t.id, other) : null;
+            const r = C.reconcile(S, t.id, v, todayStr(), mode, other, sub);
+            if (r) toast(`${r.kind === 'rendimiento' ? 'Rendimiento' : r.kind === 'transfer' ? (mode === 'retiro' ? 'Retiro' : 'Aportación') : 'Ajuste'} de ${fmt(r.amt)} registrado`);
+          }
+        }
+        const ck = num($('#acapk', sh)?.value);
+        if (ck != null && ck >= 0 && t.capUnknown) {
+          // Capital conocido después: el saldo inicial se divide en capital + rendimientos previos
+          const ini = C.liveTx(S).find(x => x.acc === t.id && x.kind === 'ajuste' && x.sub === 'inicial');
+          if (ini && ck <= ini.amt) {
+            const rest = r2(ini.amt - ck);
+            C.updateTx(S, ini.id, { amt: ck, desc: 'Saldo inicial (capital)' });
+            if (rest) C.addTx(S, { kind: 'ajuste', sub: 'inicial_rend', acc: t.id, amt: rest, date: ini.date, desc: 'Rendimientos acumulados antes de usar la app' });
+            delete t.capUnknown; toast('Capital registrado');
+          } else if (ini) return $('#ae', sh).textContent = 'El capital no puede ser mayor al saldo inicial.';
         }
       }
       closeSheet(); rerender();
@@ -880,8 +903,9 @@ function vInv() {
   <div class="lbl">Capital patrimonial</div><div class="big">${M(p.value)}</div>
   <div class="hero"><div class="row">
     <div><span class="lbl">Aportado</span><b>${M(p.netContrib)}</b></div>
-    <div><span class="lbl">Rendimiento</span><b>${SM(p.returns)} <span class="small">${pctS(retPct)}</span></b></div>
+    <div><span class="lbl">${p.histUnknown ? 'Rendimiento desde que usas la app' : 'Rendimiento'}</span><b>${SM(p.returns)} <span class="small">${p.histUnknown ? '' : pctS(retPct)}</span></b></div>
     <div><span class="lbl">Puedes retirar</span><b>${M(p.withdrawable)}</b></div></div></div>
+  ${p.histUnknown ? `<p class="note warn" style="margin-top:10px">Rendimiento histórico desconocido: falta el capital que aportaste a ${esc(S.accounts.filter(a => a.capUnknown && a.block === 'patrimonio').map(a => a.name).join(', ') || 'alguna cuenta')}${Object.values(C.holdings(S)).some(x => x.costPending && x.qty) ? ' o el costo de alguna posición' : ''}. Lo puedes agregar después en la cuenta o la posición.</p>` : ''}
   <details class="more"><summary>Cómo se compone</summary>
     <div class="kv"><span>Capital original</span>${M(p.flows.original)}</div>
     <div class="kv"><span>Aportaciones nuevas</span>${M(p.flows.aportaciones + p.flows.ingresosDirectos)}</div>
@@ -1054,9 +1078,9 @@ function vPlan() {
     <div class="kv"><span>Dinero cotidiano</span>${M(tot.cotidiano)}</div>
     <div class="kv"><span>Ahorro personal</span>${M(tot.ahorro)}</div>
     <div class="kv"><span>Capital patrimonial</span>${M(tot.patrimonio)}</div>
-    ${tot.negocio ? `<div class="kv"><span>FuelNow (aportado, a costo)</span>${M(tot.negocio)}</div>` : ''}
     <div class="kv"><span>Deudas de tarjetas</span>${M(-tot.deuda)}</div>
     <div class="kv total"><span>Total</span>${M(tot.neto)}</div>
+    ${tot.negocio ? `<details class="more"><summary>Vista consolidada con FuelNow</summary><div class="kv"><span>FuelNow (lo que aportaste, a costo)</span>${M(tot.negocio)}</div><div class="kv total"><span>Total con FuelNow</span>${M(tot.netoConNegocio)}</div></details>` : ''}
   </div>
 
   <div class="sec"><h2>Proyección de tu capital</h2>
@@ -1119,11 +1143,14 @@ function bPlan(v) {
     openSheet('Borrar todo', `<p>Se borrarán tus cuentas, movimientos y metas${sync ? '' : ' de este dispositivo'}. Antes se guarda una copia automática en este dispositivo (Plan → Más opciones → Copias automáticas).</p>
       ${sync ? `<p class="note warn" style="margin-top:10px">Tienes la sincronización activa. Elige si borras en todos tus dispositivos (también la copia cifrada en GitHub) o solo en este, que además se desconectará.</p>
       <label class="toggle"><span>Borrar también en mis otros dispositivos</span><input type="checkbox" class="sw" id="wall" checked></label>` : ''}
+      <label class="toggle"><span>Borrado definitivo: eliminar también las copias automáticas de este dispositivo</span><input type="checkbox" class="sw" id="wdef"></label>
+      <p class="small">Sin esta opción el borrado es recuperable desde Copias automáticas. Con ella no se puede deshacer desde la app${sync ? ' (en GitHub quedan versiones anteriores cifradas en el historial)' : ''}. Te conviene crear antes un respaldo.</p>
       <p style="margin-top:12px">Escribe <b>BORRAR</b> para confirmar.</p><label class="field" style="margin-top:8px"><input id="wc" autocomplete="off"></label><div class="btns"><button class="btn danger" id="wk">Borrar definitivamente</button></div>`, sh => {
       $('#wk', sh).onclick = () => {
         if ($('#wc', sh).value.trim().toUpperCase() !== 'BORRAR') return;
         if (sync && !$('#wall', sh).checked) { snapshot('Antes de borrar'); setSyncCfg(null); S = C.emptyState(); save(); }
         else replaceState(C.emptyState(), 'Antes de borrar');
+        if ($('#wdef', sh).checked) localStorage.removeItem(SNAP);
         closeSheet(); location.hash = ''; render();
       };
     });
