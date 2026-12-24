@@ -4,6 +4,7 @@ import {
   monthStats, available, monthProjection, liveTx, blockOf, patrimony, exposure, holdings,
   balances, pendingRecurring, monthEnd
 } from './core.js';
+import { cardStatus } from './core.js';
 
 export const fmt = n => (n < 0 ? '−' : '') + '$' + Math.abs(n).toLocaleString('es-MX', { maximumFractionDigits: Math.abs(n) >= 1000 ? 0 : 2, minimumFractionDigits: 0 });
 const pct = x => Math.round(x * 100) + '%';
@@ -83,14 +84,19 @@ export function recommendations(s, date = todayStr()) {
   const proj = monthProjection(s, date);
   const b = balances(s, date);
 
-  // Tarjetas: fecha de pago próxima
+  // Tarjetas: pago para no generar intereses
   for (const a of s.accounts.filter(a => a.type === 'credito' && !a.archived && a.payDay)) {
-    const debt = -Math.min(0, b[a.id] || 0);
-    if (debt <= 0) continue;
-    let due = ym + '-' + pad(Math.min(a.payDay, daysInMonth(ym)));
-    if (due < date) { const n = monthOf(addDays(monthEnd(ym), 1)); due = n + '-' + pad(Math.min(a.payDay, daysInMonth(n))); }
+    const c = cardStatus(s, a.id, date);
+    let amt, due;
+    if (c.known) { amt = c.toPay; due = c.payDate; if (due < date) continue; }
+    else {
+      amt = -Math.min(0, b[a.id] || 0);
+      due = ym + '-' + pad(Math.min(a.payDay, daysInMonth(ym)));
+      if (due < date) { const n = monthOf(addDays(monthEnd(ym), 1)); due = n + '-' + pad(Math.min(a.payDay, daysInMonth(n))); }
+    }
+    if (amt <= 0) continue;
     const dd = diffDays(date, due);
-    if (dd <= 6) recs.push({ score: 100 - dd, kind: dd <= 2 ? 'alerta' : 'aviso', title: dd === 0 ? `Hoy vence el pago de ${a.name}` : `El pago de ${a.name} vence en ${dd} día${dd > 1 ? 's' : ''}`, why: `Debes ${fmt(debt)} según lo registrado. Pagarlo completo evita intereses, que en tarjetas suelen ser muy altos.`, action: `Paga ${fmt(debt)} antes del ${parseD(due).getDate()} y regístralo como "pagué mi tarjeta".`, quick: 'pagué mi tarjeta' });
+    if (dd <= 6) recs.push({ score: 100 - dd, kind: dd <= 2 ? 'alerta' : 'aviso', title: dd === 0 ? `Hoy vence el pago de ${a.name}` : `El pago de ${a.name} vence en ${dd} día${dd > 1 ? 's' : ''}`, why: `${c.known ? 'Para no generar intereses te faltan' : 'Debes'} ${fmt(amt)} según lo registrado.`, action: `Paga ${fmt(amt)} antes del ${parseD(due).getDate()} y regístralo como "pagué mi tarjeta".`, quick: 'pagué mi tarjeta' });
   }
   // Déficit / proyección negativa
   if (st.income > 0 && st.expense > st.income) {

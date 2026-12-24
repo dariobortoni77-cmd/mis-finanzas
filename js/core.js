@@ -25,7 +25,8 @@ export const uid = () => Date.now().toString(36) + Math.random().toString(36).sl
 export const BLOCKS = {
   cotidiano: 'Dinero cotidiano',
   ahorro: 'Ahorro personal',
-  patrimonio: 'Capital patrimonial'
+  patrimonio: 'Capital patrimonial',
+  negocio: 'FuelNow (negocio)'   // separado: no es capital patrimonial ni dinero personal
 };
 
 export const ACC_TYPES = {
@@ -65,7 +66,7 @@ export const TRANSFER_SUBS = {
 export const KIND_LABEL = {
   gasto: 'Gasto', ingreso: 'Ingreso', transfer: 'Transferencia', rendimiento: 'Rendimiento',
   reembolso: 'Reembolso', compra: 'Compra de inversión', venta: 'Venta de inversión',
-  dividendo: 'Dividendo', ajuste: 'Ajuste de saldo'
+  dividendo: 'Dividendo', ajuste: 'Ajuste de saldo', posicion: 'Posición inicial'
 };
 
 // ---------- Estado ----------
@@ -73,6 +74,8 @@ export function emptyState() {
   return {
     v: 1,
     setupDone: false,
+    resetAt: 0,          // última vez que se borró o restauró todo: esa versión manda al sincronizar
+    stamps: {},          // hora del último cambio de cada sección de configuración
     created: todayStr(),
     settings: { privacy: false, defaultAcc: null, savingsTarget: null, smallTicket: 200 },
     catClass: Object.fromEntries(EXPENSE_CATS),
@@ -108,6 +111,7 @@ export function txEffects(t) {
     case 'compra': e.push([t.acc, -(t.amt + (t.fee || 0))]); break;
     case 'venta': e.push([t.acc, t.amt - (t.fee || 0)]); break;
     case 'ajuste': e.push([t.acc, t.amt]); break; // amt con signo
+    // 'posicion': inversión que ya tenías; no mueve efectivo
   }
   return e;
 }
@@ -124,13 +128,17 @@ export function balances(s, upTo = null) {
 // ---------- Inversiones (posiciones por costo promedio) ----------
 export function holdings(s, upTo = null) {
   const h = {};
-  const txs = liveTx(s).filter(t => (t.kind === 'compra' || t.kind === 'venta' || t.kind === 'dividendo') && (!upTo || t.date <= upTo))
-    .sort((a, b) => a.date.localeCompare(b.date) || a.ts - b.ts);
+  const txs = liveTx(s).filter(t => (t.kind === 'compra' || t.kind === 'venta' || t.kind === 'dividendo' || t.kind === 'posicion') && (!upTo || t.date <= upTo))
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.kind === 'posicion' ? -1 : 0) - (b.kind === 'posicion' ? -1 : 0) || a.ts - b.ts);
   for (const t of txs) {
     const k = t.ticker;
     const p = h[k] ||= { ticker: k, acc: t.acc, qty: 0, cost: 0, realized: 0, dividends: 0, fees: 0, buys: 0, sells: 0, history: [] };
     p.history.push(t);
-    if (t.kind === 'compra') {
+    if (t.kind === 'posicion') {
+      // Costo conocido: costo histórico. Desconocido: se usa el valor al registrarla y se marca pendiente.
+      p.qty += t.qty; p.cost = r2(p.cost + (t.cost > 0 ? t.cost : (t.valIni || 0)));
+      if (!(t.cost > 0)) p.costPending = true;
+    } else if (t.kind === 'compra') {
       p.qty += t.qty; p.cost = r2(p.cost + t.amt + (t.fee || 0)); p.fees = r2(p.fees + (t.fee || 0)); p.buys++;
     } else if (t.kind === 'venta') {
       const avg = p.qty > 0 ? p.cost / p.qty : 0;
@@ -152,8 +160,8 @@ export function holdings(s, upTo = null) {
     p.priceDate = pr?.date || null;
     p.price = pr?.price ?? null;
     p.value = (pr && fx) ? r2(p.qty * pr.price * fx) : null; // null = sin precio confirmado
-    p.unrealized = p.value == null ? null : r2(p.value - p.cost);
-    p.pct = p.value == null || !p.cost ? null : (p.value - p.cost) / p.cost;
+    p.unrealized = p.value == null || p.costPending ? null : r2(p.value - p.cost);
+    p.pct = p.value == null || !p.cost || p.costPending ? null : (p.value - p.cost) / p.cost;
   }
   return h;
 }
@@ -177,26 +185,31 @@ export function accountValues(s, upTo = null) {
 // ---------- Bloques y patrimonio ----------
 export function blockTotals(s, upTo = null) {
   const v = accountValues(s, upTo);
-  const tot = { cotidiano: 0, ahorro: 0, patrimonio: 0, deuda: 0, estimated: false };
+  const tot = { cotidiano: 0, ahorro: 0, patrimonio: 0, negocio: 0, deuda: 0, estimated: false };
   for (const a of s.accounts) {
     const x = v[a.id];
+    if (!(a.block in tot)) continue;
     if (a.type === 'credito') { tot.deuda = r2(tot.deuda - Math.min(0, x.value)); tot[a.block] = r2(tot[a.block] + Math.max(0, x.value)); continue; }
     tot[a.block] = r2(tot[a.block] + x.value);
     if (x.estimated) tot.estimated = true;
   }
-  tot.neto = r2(tot.cotidiano + tot.ahorro + tot.patrimonio - tot.deuda);
+  tot.neto = r2(tot.cotidiano + tot.ahorro + tot.patrimonio + tot.negocio - tot.deuda);
   return tot;
 }
 
 // Flujo de capital del bloque patrimonial: separa capital original,
 // aportaciones, retiros y rendimientos. Rendimiento = valor − aportaciones netas.
 export function patrimonyFlows(s, from = null, to = null) {
-  const f = { original: 0, aportaciones: 0, retirosRend: 0, retirosCap: 0, intereses: 0, dividendos: 0, gastosPagados: 0, ingresosDirectos: 0 };
+  const f = { original: 0, inicialRend: 0, aportaciones: 0, retirosRend: 0, retirosCap: 0, intereses: 0, dividendos: 0, gastosPagados: 0, ingresosDirectos: 0 };
   for (const t of liveTx(s)) {
     if (from && t.date < from) continue;
     if (to && t.date > to) continue;
     const bA = blockOf(s, t.acc), bT = t.to ? blockOf(s, t.to) : null;
     if (t.kind === 'ajuste' && t.sub === 'inicial' && bA === 'patrimonio') f.original = r2(f.original + t.amt);
+    // Rendimientos que ya traía la cuenta al empezar: no son capital aportado
+    if (t.kind === 'ajuste' && t.sub === 'inicial_rend' && bA === 'patrimonio') f.inicialRend = r2(f.inicialRend + t.amt);
+    // Posiciones que ya tenías: su costo es capital aportado (o su valor al registrarlas si no sabes el costo)
+    if (t.kind === 'posicion' && bA === 'patrimonio') f.original = r2(f.original + (t.cost > 0 ? t.cost : (t.valIni || 0)));
     if (t.kind === 'transfer') {
       if (bT === 'patrimonio' && bA !== 'patrimonio') f.aportaciones = r2(f.aportaciones + t.amt);
       if (bA === 'patrimonio' && bT !== 'patrimonio') {
@@ -253,27 +266,47 @@ export function occurrences(r, from, to) {
   return out;
 }
 
-// Empareja ocurrencias esperadas con movimientos reales (mismo tipo y categoría,
-// cerca de la fecha). Devuelve las ocurrencias aún no cumplidas.
-export function pendingRecurring(s, from, to) {
+// Empareja ocurrencias esperadas con movimientos reales. Cada movimiento cumple
+// UNA sola ocurrencia de UN solo fijo. Primero cuentan los movimientos ligados al fijo
+// (recur = id); sin liga, solo si coinciden tipo, categoría, monto (±20%) y fecha, y
+// ningún otro fijo activo comparte esa categoría salvo que el nombre del fijo aparezca
+// en la descripción. Devuelve pendientes y los ids de movimientos usados.
+const normTxt = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+export function matchRecurring(s, from, to) {
   const txs = liveTx(s);
-  const res = [];
-  for (const r of s.recurring) {
-    if (!r.active) continue;
-    const win = r.freq === 'weekly' ? 3 : 6;
-    const occ = occurrences(r, addDays(from, -win), to);
-    const cands = txs.filter(t => t.kind === r.kind && (t.recur === r.id || (!t.recur && t.cat === r.cat)))
-      .map(t => t.date).sort();
-    const used = new Set();
-    for (const o of occ) {
-      let best = -1, bd = 99;
-      cands.forEach((d, i) => { if (used.has(i)) return; const dd = Math.abs(diffDays(o, d)); if (dd <= win && dd < bd) { bd = dd; best = i; } });
-      if (best >= 0) { used.add(best); continue; }
-      if (o >= from) res.push({ r, date: o, amt: r.amt });
+  const pending = [], used = new Set();
+  const active = s.recurring.filter(r => r.active);
+  const leftOf = new Map();
+  // Fijos con movimientos ligados primero, para que no les "roben" el movimiento
+  for (const pass of ['linked', 'loose']) {
+    for (const r of active) {
+      const win = r.freq === 'weekly' ? 3 : 6;
+      const occ = occurrences(r, addDays(from, -win), to);
+      const shared = active.filter(x => x.kind === r.kind && x.cat === r.cat).length > 1;
+      const words = normTxt(r.name).split(/\s+/).filter(w => w.length > 3);
+      const cands = txs.filter(t => {
+        if (used.has(t.id) || t.kind !== r.kind) return false;
+        if (pass === 'linked') return t.recur === r.id;
+        if (t.recur) return false;
+        if (t.cat !== r.cat) return false;
+        if (Math.abs(t.amt - r.amt) > Math.max(1, r.amt * 0.2)) return false;
+        if (shared && !words.some(w => normTxt(t.desc).includes(w))) return false;
+        return true;
+      }).sort((a, b) => a.date.localeCompare(b.date));
+      const left = pass === 'linked' ? occ : leftOf.get(r.id);
+      const still = [];
+      for (const o of left) {
+        let best = null, bd = 99;
+        for (const t of cands) { if (used.has(t.id)) continue; const dd = Math.abs(diffDays(o, t.date)); if (dd <= win && dd < bd) { bd = dd; best = t; } }
+        if (best) used.add(best.id); else still.push(o);
+      }
+      leftOf.set(r.id, still);
     }
   }
-  return res.sort((a, b) => a.date.localeCompare(b.date));
+  for (const r of active) for (const o of leftOf.get(r.id)) if (o >= from) pending.push({ r, date: o, amt: r.amt });
+  return { pending: pending.sort((a, b) => a.date.localeCompare(b.date)), used };
 }
+export const pendingRecurring = (s, from, to) => matchRecurring(s, from, to).pending;
 
 // ---------- Mes ----------
 export function monthStats(s, ym, uptoDay = null) {
@@ -311,15 +344,20 @@ export function monthStats(s, ym, uptoDay = null) {
 export function available(s, date = todayStr()) {
   const b = balances(s, date);
   const ym = monthOf(date), end = monthEnd(ym);
-  let liquid = 0, cardDebt = 0;
+  let liquid = 0, cardDebt = 0, msiLater = 0;
   const lines = [];
   for (const a of s.accounts) {
-    if (a.block !== 'cotidiano' || a.archived) continue;
-    if (a.type === 'credito') { const d = -Math.min(0, b[a.id]); if (d) { cardDebt += d; } continue; }
+    if (a.archived) continue;
+    if (a.type === 'credito') {
+      // Se resta lo que vas a pagar hasta el próximo corte; las mensualidades MSI posteriores son compromisos futuros
+      const c = cardStatus(s, a.id, date);
+      cardDebt += Math.max(0, r2(c.debt - c.msiLater));
+      msiLater += c.msiLater;
+      continue;
+    }
+    if (a.block !== 'cotidiano') continue;
     if (a.type === 'debito' || a.type === 'efectivo' || a.type === 'ahorro') liquid += b[a.id];
   }
-  // tarjetas de otros bloques también se pagan con dinero cotidiano
-  for (const a of s.accounts) if (a.block !== 'cotidiano' && a.type === 'credito' && !a.archived) cardDebt += -Math.min(0, b[a.id]);
   const pend = pendingRecurring(s, date, end);
   const pendExp = r2(pend.filter(p => p.r.kind === 'gasto').reduce((x, p) => x + p.amt, 0));
   const pendInc = r2(pend.filter(p => p.r.kind === 'ingreso').reduce((x, p) => x + p.amt, 0));
@@ -336,22 +374,84 @@ export function available(s, date = todayStr()) {
   if (cardDebt) lines.push(['Por pagar de tarjetas', -r2(cardDebt)]);
   if (pendExp) lines.push(['Gastos fijos que faltan este mes', -pendExp]);
   if (savePend) lines.push(['Ahorro del mes por separar', -savePend]);
-  return { liquid: r2(liquid), cardDebt: r2(cardDebt), pendExp, pendInc, savePend, now, projected, week, daysLeft, lines, pend };
+  return { liquid: r2(liquid), cardDebt: r2(cardDebt), msiLater: r2(msiLater), pendExp, pendInc, savePend, now, projected, week, daysLeft, lines, pend };
+}
+
+// ---------- Tarjetas de crédito ----------
+// Fecha de corte del mes ym (día ajustado al fin de mes)
+const cutOf = (ym, day) => ym + '-' + pad(Math.min(day, daysInMonth(ym)));
+// Último corte en o antes de date
+export function lastCut(acc, date) {
+  const day = acc.cutDay || 1;
+  let ym = monthOf(date), c = cutOf(ym, day);
+  if (c > date) { ym = prevMonth(ym); c = cutOf(ym, day); }
+  return c;
+}
+export const nextCut = (acc, date) => { const day = acc.cutDay || 1; let ym = monthOf(date), c = cutOf(ym, day); if (c <= date) c = cutOf(nextMonth(ym), day); return c; };
+// Fecha límite de pago del estado de cuenta que cerró en `cut`
+export function payDateFor(acc, cut) {
+  if (!acc.payDay) return addDays(cut, 20);
+  const ym = monthOf(cut);
+  return acc.payDay > (acc.cutDay || 1) ? cutOf(ym, acc.payDay) : cutOf(nextMonth(ym), acc.payDay);
+}
+// Mensualidades MSI: [{cut, amt}] — la k-ésima se cobra en el k-ésimo corte desde la compra (inclusive)
+export function msiSchedule(acc, t) {
+  const n = Math.round(t.msi), out = [];
+  const base = Math.floor(t.amt / n * 100) / 100;
+  let c = lastCut(acc, t.date) === t.date ? t.date : nextCut(acc, t.date);
+  for (let k = 0; k < n; k++) {
+    out.push({ cut: c, amt: k === n - 1 ? r2(t.amt - base * (n - 1)) : base });
+    c = nextCut(acc, c);
+  }
+  return out;
+}
+// MSI que ya traías al empezar: mensualidad y cuántas faltan, a partir del siguiente corte
+function prevMsiSchedule(acc, m) {
+  const out = []; let c = nextCut(acc, m.since || '1900-01-01');
+  for (let k = 0; k < m.left; k++) { out.push({ cut: c, amt: m.monthly }); c = nextCut(acc, c); }
+  return out;
+}
+export function cardStatus(s, accId, date = todayStr()) {
+  const acc = accById(s, accId);
+  const txs = liveTx(s).filter(t => t.acc === accId || t.to === accId);
+  const schedule = [];
+  for (const t of txs) if (t.kind === 'gasto' && t.acc === accId && t.msi > 1) for (const x of msiSchedule(acc, t)) schedule.push({ ...x, t });
+  for (const m of acc.msiPrev || []) if (m.left > 0 && m.monthly > 0) for (const x of prevMsiSchedule(acc, m)) schedule.push({ ...x, prev: m });
+  const debtAt = d => -(balances(s, d)[accId] || 0);
+  const unbilled = d => r2(schedule.filter(x => x.cut > d).reduce((a, x) => a + x.amt, 0));
+  const debt = r2(debtAt(date));
+  const known = !!acc.cutDay;
+  const cut = lastCut(acc, date), nCut = nextCut(acc, date);
+  const msiPending = unbilled(date);
+  const msiNext = r2(schedule.filter(x => x.cut > date && x.cut <= nCut).reduce((a, x) => a + x.amt, 0));
+  const msiLater = r2(msiPending - msiNext);
+  // Estado de cuenta del último corte: deuda a esa fecha sin las mensualidades MSI que aún no se cobraban
+  // Si capturaste el pago de tu último estado de cuenta (por ejemplo, al empezar), ese dato manda
+  const atCut = acc.stmt && acc.stmt.cut === cut ? r2(acc.stmt.amt) : r2(Math.max(0, debtAt(cut) - unbilled(cut)));
+  const paid = r2(txs.filter(t => t.date > cut && t.date <= date && ((t.kind === 'transfer' && t.to === accId) || (t.kind === 'reembolso' && t.acc === accId))).reduce((a, t) => a + t.amt, 0));
+  const toPay = r2(Math.max(0, atCut - paid));
+  const periodCharges = r2(Math.max(0, debt - msiPending - toPay));
+  return {
+    known, debt, cut, payDate: payDateFor(acc, cut), nextCut: nCut, nextPayDate: payDateFor(acc, nCut),
+    atCut, paid, toPay, periodCharges, msiPending, msiNext, msiLater,
+    nextStatement: r2(Math.max(0, debt - msiLater - toPay)), // estimado del próximo estado de cuenta
+    plans: [...txs.filter(t => t.kind === 'gasto' && t.acc === accId && t.msi > 1).map(t => ({ desc: t.desc || t.cat, total: t.amt, n: t.msi, left: msiSchedule(acc, t).filter(x => x.cut > date).length, monthly: r2(t.amt / t.msi) })),
+      ...(acc.msiPrev || []).map(m => ({ desc: m.desc, total: r2(m.monthly * m.left), n: m.left, left: prevMsiSchedule(acc, m).filter(x => x.cut > date).length, monthly: m.monthly }))].filter(p => p.left > 0)
+  };
 }
 
 // ---------- Proyección de cierre de mes ----------
 export function monthProjection(s, date = todayStr()) {
   const ym = monthOf(date), day = parseD(date).getDate(), dim = daysInMonth(ym);
   const st = monthStats(s, ym, day);
-  const recurIds = new Set(s.recurring.map(r => r.cat));
-  const variable = st.txs.filter(t => !t.recur && !(s.recurring.some(r => r.kind === 'gasto' && r.cat === t.cat))).reduce((x, t) => x + t.amt, 0);
+  const fixedUsed = matchRecurring(s, monthStart(ym), date).used;
+  const variable = st.txs.filter(t => !t.recur && !fixedUsed.has(t.id) && !(t.msi > 1)).reduce((x, t) => x + t.amt, 0);
   const pend = pendingRecurring(s, addDays(date, 1), monthEnd(ym));
   const pendExp = pend.filter(p => p.r.kind === 'gasto').reduce((x, p) => x + p.amt, 0);
   const pendInc = pend.filter(p => p.r.kind === 'ingreso').reduce((x, p) => x + p.amt, 0);
   const daily = day > 0 ? variable / day : 0;
   const expense = r2(st.expense + daily * (dim - day) + pendExp);
   const income = r2(st.income + pendInc);
-  void recurIds;
   return { expense, income, net: r2(income - expense), reliable: day >= 7 };
 }
 
@@ -406,6 +506,15 @@ export function project({ start, monthly, annualPct, inflPct = 0, years }) {
 // ---------- Validación de movimientos ----------
 export function validateTx(s, t) {
   const e = [];
+  if (t.kind === 'posicion') {
+    // Inversión que ya tenías: no mueve efectivo
+    if (!t.ticker) e.push('Escribe el ticker.');
+    if (!(t.qty > 0)) e.push('Indica cuántos títulos tienes.');
+    if (!(t.cost > 0) && !(t.valIni > 0)) e.push('Escribe el costo promedio o el precio actual.');
+    if (!t.date || !/^\d{4}-\d\d-\d\d$/.test(t.date)) e.push('Falta la fecha.');
+    if (accById(s, t.acc)?.type !== 'inversion') e.push('Elige la cuenta de inversión.');
+    return e;
+  }
   if (!(t.amt > 0) && t.kind !== 'ajuste') e.push('El monto debe ser mayor a cero.');
   if (t.kind === 'ajuste' && !t.amt) e.push('El ajuste no puede ser cero.');
   if (!t.date || !/^\d{4}-\d\d-\d\d$/.test(t.date)) e.push('Falta la fecha.');
@@ -414,15 +523,19 @@ export function validateTx(s, t) {
   if ((t.kind === 'compra' || t.kind === 'venta') && (!t.ticker || !(t.qty > 0))) e.push('Indica el ticker y cuántos títulos.');
   if (t.kind === 'venta') { const p = holdings(s)[t.ticker]; const have = (p?.qty || 0) + (t.id && s.tx.find(x => x.id === t.id)?.kind === 'venta' ? s.tx.find(x => x.id === t.id).qty : 0); if (t.qty > have + 1e-8) e.push(`Solo tienes ${have} títulos de ${t.ticker}.`); }
   if ((t.kind === 'gasto' || t.kind === 'reembolso' || t.kind === 'ingreso') && !t.cat) e.push('Elige una categoría.');
+  if (t.msi != null && t.msi !== 0) {
+    if (t.kind !== 'gasto' || accById(s, t.acc)?.type !== 'credito') e.push('Los meses sin intereses solo aplican a compras con tarjeta de crédito.');
+    else if (!(Number.isInteger(t.msi) && t.msi >= 2 && t.msi <= 48)) e.push('Los meses sin intereses deben ser entre 2 y 48.');
+  }
   return e;
 }
 
-// Huella para detectar duplicados al importar
+// Huella exacta (se guarda en los movimientos importados)
 export const fingerprint = t => [t.date, t.kind, r2(t.amt), (t.desc || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 24)].join('|');
 
+// Posible duplicado al registrar: misma cuenta (y destino), tipo, monto y día, sin importar la descripción
 export function isDuplicate(s, t) {
-  const fp = fingerprint(t);
-  return liveTx(s).some(x => x.id !== t.id && x.acc === t.acc && fingerprint(x) === fp);
+  return liveTx(s).some(x => x.id !== t.id && x.acc === t.acc && (x.to || null) === (t.to || null) && x.kind === t.kind && r2(x.amt) === r2(t.amt) && x.date === t.date);
 }
 
 // ---------- Operaciones con historial ----------
@@ -450,12 +563,29 @@ export function deleteTx(s, id) { const t = s.tx.find(x => x.id === id); if (t) 
 export function restoreTx(s, id) { const t = s.tx.find(x => x.id === id); if (t) { delete t.del; t.upd = now(); s.log.push({ at: Date.now(), op: 'restaurar', id }); } return t; }
 
 // Conciliación: deja el saldo registrado igual al real con un ajuste transparente.
-export function reconcile(s, accId, realBalance, date = todayStr()) {
+export function reconcile(s, accId, realBalance, date = todayStr(), asYield = false) {
   const b = balances(s, date)[accId] || 0;
   const diff = r2(realBalance - b);
   if (!diff) return null;
+  if (asYield && diff > 0) return addTx(s, { kind: 'rendimiento', acc: accId, amt: diff, date, desc: 'Rendimientos (cuadre con saldo real)' });
   return addTx(s, { kind: 'ajuste', sub: 'conciliacion', acc: accId, amt: diff, date, desc: 'Conciliación con saldo real' });
 }
 
 // Cambios en cierres de meses pasados
 export function monthSignature(s, ym) { const m = monthStats(s, ym); return [m.income, m.expense, m.saved, m.invested].join('/'); }
+
+// ---------- Marcas de cambio (para sincronizar sin perder ediciones) ----------
+export const STAMP_ARRAYS = ['accounts', 'recurring', 'goals', 'review'];
+export const STAMP_MAPS = ['settings', 'budgets', 'catClass', 'customCats', 'prices', 'fx', 'assets', 'etfWeights', 'learn'];
+const sansUpd = x => JSON.stringify({ ...x, upd: 0 });
+// Compara con la última versión guardada y marca la hora en lo que cambió
+export function stampChanges(prev, cur) {
+  if (!prev) return;
+  const t = now();
+  for (const k of STAMP_ARRAYS) {
+    const pm = new Map((prev[k] || []).map(x => [x.id, sansUpd(x)]));
+    for (const x of cur[k] || []) if (pm.get(x.id) !== sansUpd(x)) x.upd = t;
+  }
+  cur.stamps ||= {};
+  for (const k of STAMP_MAPS) if (JSON.stringify(prev[k] ?? null) !== JSON.stringify(cur[k] ?? null)) cur.stamps[k] = t;
+}

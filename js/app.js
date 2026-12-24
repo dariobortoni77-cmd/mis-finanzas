@@ -2,23 +2,30 @@ import * as C from './core.js';
 import { parse, learn } from './parser.js';
 import * as Sync from './sync.js';
 import * as Inbox from './inbox.js';
+import * as Importer from './importer.js';
 import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer } from './insights.js';
 
 const { todayStr, monthOf, parseD, r2, uid, BLOCKS, ACC_TYPES, TRANSFER_SUBS, KIND_LABEL, INCOME_CATS } = C;
 
 // ================= Almacenamiento =================
-export const VERSION = '1.5';
+export const VERSION = '1.6';
 const KEY = 'mf-state-v1', SNAP = 'mf-snaps-v1';
-let S;
+let S, prevJSON = null;
 function load() {
-  try { const raw = localStorage.getItem(KEY); S = raw ? migrate(JSON.parse(raw)) : C.emptyState(); }
+  try { const raw = localStorage.getItem(KEY); S = raw ? migrate(JSON.parse(raw)) : C.emptyState(); prevJSON = raw; }
   catch (e) { S = C.emptyState(); }
 }
-function migrate(s) { const e = C.emptyState(); return { ...e, ...s, settings: { ...e.settings, ...(s.settings || {}) }, catClass: { ...e.catClass, ...(s.catClass || {}) } }; }
+function migrate(s) {
+  const e = C.emptyState();
+  const out = { ...e, ...s, settings: { ...e.settings, ...(s.settings || {}) }, catClass: { ...e.catClass, ...(s.catClass || {}) }, stamps: { ...(s.stamps || {}) } };
+  // FuelNow va en su propio bloque: no es capital patrimonial ni dinero personal
+  out.accounts = (out.accounts || []).map(a => a.type === 'negocio' && a.block !== 'negocio' ? { ...a, block: 'negocio' } : a);
+  return out;
+}
 let saveT;
 function save(fromSync = false) {
-  if (!fromSync) S.savedAt = Date.now();
-  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar. Haz un respaldo desde Plan.'); }
+  if (!fromSync) { try { C.stampChanges(prevJSON ? JSON.parse(prevJSON) : null, S); } catch (e) { /* sin versión previa */ } S.savedAt = Date.now(); }
+  try { const j = JSON.stringify(S); localStorage.setItem(KEY, j); prevJSON = j; } catch (e) { toast('No se pudo guardar. Haz un respaldo desde Plan.'); }
   clearTimeout(saveT); saveT = setTimeout(snapshot, 1500);
   if (!fromSync) scheduleSync();
 }
@@ -40,6 +47,7 @@ async function syncNow() {
     const r = await Sync.syncOnce(store, S, c.key, c.salt);
     for (const f of inboxFiles) await store.remove(f.path, f.sha).catch(() => {});
     const changed = JSON.stringify(r.state) !== JSON.stringify(S);
+    if (changed && (r.state.resetAt || 0) > (S.resetAt || 0) && S.setupDone) snapshot('Antes de recibir un borrado o restauración de otro dispositivo');
     if (changed) { S = migrate(r.state); save(true); if ($('#sheetWrap').hidden) render(); else renderAfterSheet = true; }
     setSyncCfg({ ...c, last: Date.now(), err: null });
   } catch (e) {
@@ -173,12 +181,40 @@ function tokenSheet(c) {
 }
 function rerenderQuiet() { render(); }
 // Copias automáticas diarias (últimos 5 días) dentro del dispositivo
-function snapshot() {
+// Copias automáticas: una diaria (5 días) y hasta 5 antes de operaciones delicadas.
+// Viven aparte del estado principal; borrar los datos no las borra.
+const snapList = () => { try { return JSON.parse(localStorage.getItem(SNAP) || '[]'); } catch (e) { return []; } };
+function snapshot(reason = '') {
+  if (!S || !S.setupDone) return;
   try {
-    const list = JSON.parse(localStorage.getItem(SNAP) || '[]').filter(x => x.date !== todayStr());
-    list.unshift({ date: todayStr(), data: S });
-    localStorage.setItem(SNAP, JSON.stringify(list.slice(0, 5)));
+    let list = snapList().map(x => ({ at: x.at || Date.parse(x.date + 'T12:00:00'), reason: x.reason || '', ...x }));
+    if (!reason) list = list.filter(x => x.reason || x.date !== todayStr());
+    list.unshift({ at: Date.now(), date: todayStr(), reason, data: JSON.parse(JSON.stringify(S)) });
+    const daily = list.filter(x => !x.reason).slice(0, 5), special = list.filter(x => x.reason).slice(0, 5);
+    localStorage.setItem(SNAP, JSON.stringify([...daily, ...special].sort((a, b) => b.at - a.at)));
   } catch (e) { /* sin espacio: se conserva el estado principal */ }
+}
+// Reemplaza todos los datos (restaurar copia o respaldo, borrar). Marca un reinicio para
+// que esta versión mande en todos los dispositivos sincronizados.
+function replaceState(next, reason) {
+  snapshot(reason);
+  S = migrate(next);
+  S.resetAt = C.now();
+  save();
+}
+function snapsSheet() {
+  const list = snapList();
+  openSheet('Copias automáticas', list.length ? `
+    <p class="lbl">Se guardan solas en este dispositivo: una por día y otra antes de restaurar, borrar o recibir cambios grandes. Restaurar reemplaza tus datos actuales en todos tus dispositivos; antes se guarda otra copia.</p>
+    <div class="list" style="margin-top:12px">${list.map((x, i) => `<button class="item" data-snap="${i}"><span class="tx"><b>${esc(new Date(x.at || Date.parse(x.date)).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</b><span>${esc(x.reason || 'Copia diaria')} · ${(x.data.tx || []).filter(t => !t.del).length} movimientos · ${(x.data.accounts || []).length} cuentas</span></span><span class="chev"></span></button>`).join('')}</div>`
+    : '<p class="note">Todavía no hay copias. Se crean solas al usar la app.</p>', sh => {
+    $$('[data-snap]', sh).forEach(b => b.onclick = () => {
+      const x = list[+b.dataset.snap];
+      openSheet('Restaurar copia', `<p>Tus datos actuales se reemplazarán por la copia del ${esc(new Date(x.at || Date.parse(x.date)).toLocaleString('es-MX'))}. Antes se guardará una copia de lo que tienes ahora.</p><div class="btns" style="margin-top:14px"><button class="btn" id="snok">Restaurar esta copia</button></div>`, s2 => {
+        $('#snok', s2).onclick = () => { replaceState(x.data, 'Antes de restaurar una copia'); closeSheet(); location.hash = 'inicio'; render(); toast('Copia restaurada'); };
+      });
+    });
+  });
 }
 
 // ================= Utilidades de interfaz =================
@@ -275,7 +311,8 @@ function vHome() {
   const expDelta = prev.expense > 0 ? (st.expense - prev.expense) / prev.expense : null;
   const dChange = r2(p.value - pStart.value);
   const fm = C.patrimonyFlows(S, C.monthStart(ym), d);
-  const contribM = r2(fm.original + fm.aportaciones + fm.ingresosDirectos - fm.retirosCap);
+  const contribM = r2(fm.original + fm.inicialRend + fm.aportaciones + fm.ingresosDirectos - fm.retirosCap);
+  const startM = firstMonth ? r2(fm.original + fm.inicialRend) : 0;
   const retM = r2(dChange - contribM + fm.retirosRend + fm.gastosPagados);
   return `
   <div class="top"><small>${esc(dLong(d))}</small>${privBtn()}</div>
@@ -309,7 +346,7 @@ function vHome() {
 
   <div class="sec"><h2>Capital patrimonial <button data-go="inv">Ver<span class="chev"></span></button></h2>
     <div class="mid">${M(p.value)}</div>
-    <p class="note" style="margin-top:6px">${dChange === 0 && !contribM ? 'Sin cambios este mes.' : `${firstMonth ? `Empezaste con ${M(fm.original)}. ` : ''}Este mes ${SM(r2(dChange - (firstMonth ? fm.original : 0)))}: ${M(r2(contribM - (firstMonth ? fm.original : 0)))} por aportaciones y ${SM(retM)} por rendimientos.`}${p.estimated ? ' Incluye precios sin actualizar.' : ''}</p>
+    <p class="note" style="margin-top:6px">${dChange === 0 && !contribM ? 'Sin cambios este mes.' : `${firstMonth ? `Empezaste con ${M(startM)}. ` : ''}Este mes ${SM(r2(dChange - startM))}: ${M(r2(contribM - startM))} por aportaciones y ${SM(retM)} por rendimientos.`}${p.estimated ? ' Incluye precios sin actualizar.' : ''}</p>
     ${series.length > 1 ? `<div class="chart" id="pchart"></div>` : `<p class="small" style="margin-top:8px">La gráfica aparecerá conforme pasen los meses.</p>`}
   </div>
 
@@ -317,6 +354,7 @@ function vHome() {
     <div class="kv"><span>Dinero cotidiano</span>${M(tot.cotidiano)}</div>
     <div class="kv"><span>Ahorro personal</span>${M(tot.ahorro)}</div>
     <div class="kv"><span>Capital patrimonial</span>${M(tot.patrimonio)}</div>
+    ${tot.negocio ? `<div class="kv"><span>FuelNow (aportado, a costo)</span>${M(tot.negocio)}</div>` : ''}
     ${tot.deuda ? `<div class="kv"><span>Tarjetas por pagar</span>${M(-tot.deuda)}</div>` : ''}
     <div class="kv total"><span>Patrimonio neto</span>${M(tot.neto)}</div>
   </div>
@@ -324,7 +362,7 @@ function vHome() {
 }
 function bHome(v) {
   const recs = recommendations(S);
-  $$('[data-rv]', v).forEach(b => b.onclick = () => { const r = S.review.find(x => x.id === b.dataset.rv); txSheet(null, r.text, { date: r.date }, { base: r.date, onSaved: () => Inbox.dismissReview(S, r.id) }); });
+  $$('[data-rv]', v).forEach(b => b.onclick = () => { const r = S.review.find(x => x.id === b.dataset.rv); if (r.pre) return txSheet(null, '', { ...r.pre }, { onSaved: () => Inbox.dismissReview(S, r.id) }); txSheet(null, r.text, { date: r.date }, { base: r.date, onSaved: () => Inbox.dismissReview(S, r.id) }); });
   $$('[data-rvx]', v).forEach(b => b.onclick = () => { const id = b.dataset.rvx; Inbox.dismissReview(S, id); rerender(); toast('Descartado', () => { Inbox.restoreReview(S, id); rerender(); }); });
   $$('[data-rec]', v).forEach(b => b.onclick = () => { const r = recs[+b.dataset.rec]; if (r.quick) return txSheet(null, r.quick); if (r.filter) return go('mov', r.filter); if (r.to) go(r.to); });
   const el = $('#pchart', v); if (el) drawChart(el, C.patrimonySeries(S, 12).map(x => ({ x: monthName(x.ym).slice(0, 3), y: x.value, c: x.contrib })));
@@ -357,7 +395,8 @@ function dispSheet() {
     <div class="kv total"><span>Resto del mes</span>${M(av.projected)}</div>
     <div class="kv"><span>Recomendado esta semana</span>${M(av.week)}</div></div>
     ${av.pend.length ? `<div class="sec" style="margin-top:20px"><h2 style="font-size:17px">Pendientes de este mes</h2>${av.pend.map(p => `<div class="kv"><span>${esc(p.r.name)} · ${esc(dShort(p.date))}</span>${p.r.kind === 'ingreso' ? SM(p.amt) : M(-p.amt)}</div>`).join('')}</div>` : ''}
-    <p class="edu">Las compras con tarjeta ya se cuentan como gasto al hacerlas, por eso la deuda se resta una sola vez. Pagar la tarjeta no cambia tu disponible. "Esta semana" reparte lo del resto del mes entre los días que faltan.</p>
+    ${av.msiLater ? `<p class="small" style="margin-top:8px">No se restan hoy ${M(av.msiLater)} de mensualidades a meses sin intereses que se cobran después del próximo corte.</p>` : ''}
+    <p class="edu">Las compras con tarjeta ya se cuentan como gasto al hacerlas, por eso la deuda se resta una sola vez. Pagar la tarjeta no cambia tu disponible. Tu capital patrimonial y FuelNow nunca se suman aquí. "Esta semana" reparte lo del resto del mes entre los días que faltan.</p>
     ${S.settings.savingsTarget ? '' : '<p class="note">Aún no defines cuánto ahorrar al mes. Puedes hacerlo en Movimientos → Presupuesto.</p>'}`);
 }
 
@@ -387,11 +426,12 @@ function filtered() {
     .sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
 }
 function txLine(t) {
+  if (t.kind === 'posicion') return `<button class="item" data-tx="${esc(t.id)}"><span class="ic">${esc(String(t.ticker).slice(0, 4))}</span><span class="tx"><b>Posición inicial · ${esc(t.ticker)}</b><span>${+(+t.qty).toFixed(6)} títulos · ${esc(accName(t.acc))}${t.cost > 0 ? '' : ' · costo pendiente'}</span></span><span class="amt">${M(t.cost > 0 ? t.cost : t.valIni, 'mut')}</span></button>`;
   const out = ['gasto', 'compra'].includes(t.kind);
   const isT = t.kind === 'transfer';
   const amt = t.kind === 'ajuste' ? t.amt : out ? -t.amt - (t.fee || 0) : t.kind === 'venta' ? t.amt - (t.fee || 0) : t.amt;
   const title = t.desc && t.desc.length < 40 && !/^\s*(gast|pagu|compr|me |met|pas)/i.test(t.desc) ? t.desc : (t.kind === 'gasto' || t.kind === 'ingreso' || t.kind === 'reembolso' ? t.cat : isT ? TRANSFER_SUBS[t.sub || 'general'] : t.ticker ? `${KIND_LABEL[t.kind]} · ${t.ticker}` : KIND_LABEL[t.kind]);
-  const sub = isT ? `${accName(t.acc)} → ${accName(t.to)}` : [t.kind === 'gasto' || t.kind === 'ingreso' ? (title === t.cat ? '' : t.cat) : KIND_LABEL[t.kind], accName(t.acc)].filter(Boolean).join(' · ');
+  const sub = isT ? `${accName(t.acc)} → ${accName(t.to)}` : [t.kind === 'gasto' || t.kind === 'ingreso' ? (title === t.cat ? '' : t.cat) : KIND_LABEL[t.kind], accName(t.acc), t.msi > 1 ? `${t.msi} MSI` : ''].filter(Boolean).join(' · ');
   return `<button class="item" data-tx="${esc(t.id)}"><span class="ic">${esc(initials(t.cat || t.ticker || KIND_LABEL[t.kind]))}</span><span class="tx"><b>${esc(title)}</b><span>${esc(sub)}</span></span><span class="amt">${isT ? M(t.amt, 'mut') : out ? M(amt) : SM(amt)}</span></button>`;
 }
 function movList() {
@@ -548,6 +588,39 @@ function movAccounts() {
     <p class="small" style="margin-top:12px">Tu cuenta BBVA de FuelNow queda fuera a propósito: aquí solo se registra lo que entra o sale entre tú y el negocio.</p>
     ${archived.length ? `<details class="more"><summary>Archivadas (${archived.length})</summary><div class="list">${archived.map(line).join('')}</div></details>` : ''}`;
 }
+// Estado de la tarjeta: corte, pago para no generar intereses y meses sin intereses
+function cardBlock(a) {
+  const c = C.cardStatus(S, a.id);
+  if (!c.known) return `<p class="note warn">Agrega el día de corte y el día límite de pago para calcular tu pago para no generar intereses. Deuda total registrada: ${M(c.debt)}.</p>`;
+  return `<div class="sec" style="margin-top:4px"><h2 style="font-size:17px">Tu tarjeta</h2>
+    <div class="kv"><span>Deuda total hoy</span>${M(c.debt)}</div>
+    <div class="kv"><span>Saldo al corte (${esc(dShort(c.cut))})</span>${M(c.atCut)}</div>
+    <div class="kv"><span>Pagos y reembolsos desde el corte</span>${M(c.paid)}</div>
+    <div class="kv total"><span>Falta para no generar intereses · vence ${esc(dShort(c.payDate))}</span>${M(c.toPay)}</div>
+    <div class="kv"><span>Compras después del corte (próximo estado)</span>${M(c.periodCharges)}</div>
+    <div class="kv"><span>Mensualidades MSI en el próximo corte</span>${M(c.msiNext)}</div>
+    <div class="kv"><span>MSI de cortes posteriores</span>${M(c.msiLater)}</div>
+    ${c.plans.map(p => `<div class="kv"><span class="small">${esc(p.desc)} · ${M(p.monthly)} × ${p.left} restantes</span><span></span></div>`).join('')}
+    <button class="link" id="msiAdd">Agregar compras a meses que ya tenías</button>
+    <p class="small">Cálculo con lo registrado y sin intereses. Compáralo con tu estado de cuenta.</p></div>`;
+}
+function msiPrevSheet(accId) {
+  const a = S.accounts.find(x => x.id === accId);
+  const list = a.msiPrev || [];
+  openSheet('Meses sin intereses previos', `
+    <p class="lbl">Compras a meses que ya traías antes de usar la app. Su total ya está dentro del saldo que capturaste; aquí solo indicas cuánto se cobra cada mes.</p>
+    ${list.map((m, i) => `<div class="kv"><span>${esc(m.desc)} · ${M(m.monthly)} × ${m.left}</span><button class="link" data-mx="${i}">Quitar</button></div>`).join('')}
+    <label class="field" style="margin-top:12px"><span>Descripción</span><input id="md" placeholder="Ej. Bicicleta"></label>
+    <div class="row2"><label class="field"><span>Mensualidad</span><input id="mm" inputmode="decimal"></label><label class="field"><span>Mensualidades que faltan</span><input id="ml" inputmode="numeric"></label></div>
+    <p class="err" id="me"></p><div class="btns"><button class="btn" id="ms">Agregar</button></div>`, sh => {
+    $$('[data-mx]', sh).forEach(b => b.onclick = () => { a.msiPrev = list.filter((_, i) => i !== +b.dataset.mx); closeSheet(); rerender(); });
+    $('#ms', sh).onclick = () => {
+      const m = { desc: $('#md', sh).value.trim() || 'Compra a meses', monthly: num($('#mm', sh).value), left: Math.round(num($('#ml', sh).value) || 0), since: todayStr() };
+      if (!(m.monthly > 0) || !(m.left > 0)) return $('#me', sh).textContent = 'Escribe la mensualidad y cuántas faltan.';
+      a.msiPrev = [...list, m]; closeSheet(); rerender(); toast('Mensualidades agregadas');
+    };
+  });
+}
 function accOptions(sel, filter = () => true) {
   return S.accounts.filter(a => !a.archived && filter(a)).map(a => `<option value="${esc(a.id)}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
 }
@@ -561,24 +634,40 @@ function accSheet(a) {
     <label class="field"><span>Tipo</span><select id="at">${Object.entries(ACC_TYPES).map(([k, l]) => `<option value="${k}" ${a.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <label class="field"><span>Bloque de dinero</span><select id="ab">${Object.entries(BLOCKS).map(([k, l]) => `<option value="${k}" ${a.block === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <div id="acred" class="row2"><label class="field"><span>Día de corte</span><input id="acut" inputmode="numeric" value="${a.cutDay || ''}"></label><label class="field"><span>Día límite de pago</span><input id="apay" inputmode="numeric" value="${a.payDay || ''}"></label></div>
+    <label class="field" id="astmtw"><span>Pago para no generar intereses de tu último estado de cuenta (si aún no lo pagas)</span><input id="astmt" inputmode="decimal" value="${a.stmt && a.cutDay && a.stmt.cut === C.lastCut(a, todayStr()) ? a.stmt.amt : ''}" placeholder="Lo ves en tu app de Nu"></label>
     <div id="arate"><label class="field"><span>Tasa anual (%)</span><input id="ar" inputmode="decimal" value="${a.rate || ''}" placeholder="La ves en la app de tu banco"></label></div>
-    ${isNew ? `<label class="field"><span id="ablbl">Saldo actual</span><input id="aopen" inputmode="decimal" placeholder="0"></label>`
+    ${!isNew && a.type === 'credito' ? cardBlock(a) : ''}
+    ${isNew ? `<label class="field"><span id="ablbl">Saldo actual</span><input id="aopen" inputmode="decimal" placeholder="0"></label>
+      <label class="field" id="acapw"><span>De ese saldo, capital que tú aportaste (opcional)</span><input id="acap" inputmode="decimal" placeholder="Si lo dejas vacío, todo cuenta como capital"></label>`
       : `<div class="kv"><span>Saldo registrado</span>${M(bal)}</div>
-      <label class="field" style="margin-top:14px"><span>¿El saldo real es distinto? Escríbelo para conciliar</span><input id="arec" inputmode="decimal" placeholder="${a.type === 'credito' ? 'Lo que debes hoy' : 'Saldo que ves en tu banco'}"></label>`}
+      <label class="field" style="margin-top:14px"><span>¿El saldo real es distinto? Escríbelo para conciliar</span><input id="arec" inputmode="decimal" placeholder="${a.type === 'credito' ? 'Lo que debes hoy' : 'Saldo que ves en tu banco'}"></label>
+      ${a.type === 'ahorro' ? `<label class="toggle"><span>Si el saldo real es mayor, la diferencia son rendimientos</span><input type="checkbox" class="sw" id="ayld" ${a.rate ? 'checked' : ''}></label>` : ''}`}
     ${isNew ? '' : `<label class="toggle"><span>Ocultar en listas</span><input type="checkbox" class="sw" id="ah" ${a.hidden ? 'checked' : ''}></label><label class="toggle"><span>Archivar</span><input type="checkbox" class="sw" id="aa" ${a.archived ? 'checked' : ''}></label>`}
     <p class="err" id="ae"></p>
     <div class="btns"><button class="btn" id="as">Guardar</button>${isNew ? '' : '<button class="btn sec2" id="ahist">Ver movimientos</button>'}</div>`, sh => {
-    const upd = () => { const t = $('#at', sh).value; $('#acred', sh).hidden = t !== 'credito'; $('#arate', sh).hidden = t !== 'ahorro'; const l = $('#ablbl', sh); if (l) l.textContent = t === 'credito' ? 'Saldo por pagar hoy' : t === 'negocio' ? 'Capital aportado hasta hoy' : 'Saldo actual'; };
+    const msiB = $('#msiAdd', sh); if (msiB) msiB.onclick = () => msiPrevSheet(a.id);
+    const upd = () => { const t = $('#at', sh).value; $('#acred', sh).hidden = t !== 'credito'; const sw = $('#astmtw', sh); if (sw) sw.hidden = t !== 'credito'; $('#arate', sh).hidden = t !== 'ahorro'; const cw = $('#acapw', sh); if (cw) cw.hidden = !(t === 'ahorro' || t === 'inversion'); const l = $('#ablbl', sh); if (l) l.textContent = t === 'credito' ? 'Saldo por pagar hoy' : t === 'negocio' ? 'Capital aportado hasta hoy' : 'Saldo actual'; };
     $('#at', sh).onchange = upd; upd();
     $('#as', sh).onclick = () => {
       const x = { name: $('#an', sh).value.trim(), inst: $('#ai', sh).value.trim(), type: $('#at', sh).value, block: $('#ab', sh).value };
       if (!x.name) return $('#ae', sh).textContent = 'Escribe un nombre.';
-      if (x.type === 'credito') { x.cutDay = num($('#acut', sh).value) || null; x.payDay = num($('#apay', sh).value) || null; }
+      if (x.type === 'credito') { x.cutDay = num($('#acut', sh).value) || null; x.payDay = num($('#apay', sh).value) || null; const sv = num($('#astmt', sh)?.value); if (sv > 0 && x.cutDay) x.stmt = { amt: sv, cut: C.lastCut(x, todayStr()) }; else if ($('#astmt', sh)?.value === '') delete x.stmt; }
       if (x.type === 'ahorro') { const r = num($('#ar', sh).value); if (r !== (a.rate ?? null)) { x.rate = r; x.rateDate = todayStr(); } }
       if (isNew) {
         const n = { ...x, id: uid() }; S.accounts.push(n);
         let o = num($('#aopen', sh).value);
-        if (o) { if (x.type === 'credito') o = -Math.abs(o); C.addTx(S, { kind: 'ajuste', sub: 'inicial', acc: n.id, amt: o, date: todayStr(), desc: 'Saldo inicial' }); }
+        if (o) {
+          if (x.type === 'credito') o = -Math.abs(o);
+          const cap = num($('#acap', sh)?.value);
+          if (cap != null && cap >= 0 && cap < o && x.type !== 'credito') {
+            // El saldo trae rendimientos: solo el capital cuenta como aportación; nada es ingreso del mes
+            if (cap) C.addTx(S, { kind: 'ajuste', sub: 'inicial', acc: n.id, amt: cap, date: todayStr(), desc: 'Saldo inicial (capital)' });
+            C.addTx(S, { kind: 'ajuste', sub: 'inicial_rend', acc: n.id, amt: r2(o - cap), date: todayStr(), desc: 'Rendimientos acumulados antes de usar la app' });
+          } else {
+            C.addTx(S, { kind: 'ajuste', sub: 'inicial', acc: n.id, amt: o, date: todayStr(), desc: 'Saldo inicial' });
+            if ((x.type === 'ahorro' || x.type === 'inversion') && x.block === 'patrimonio') n.capUnknown = true;
+          }
+        }
       } else {
         const t = S.accounts.find(y => y.id === a.id);
         Object.assign(t, x, { hidden: $('#ah', sh).checked, archived: $('#aa', sh).checked });
@@ -588,7 +677,7 @@ function accSheet(a) {
           if (v == null) return $('#ae', sh).textContent = 'Saldo no válido.';
           if (t.type === 'credito') v = -Math.abs(v);
           if (t.needsBal) { C.addTx(S, { kind: 'ajuste', sub: 'inicial', acc: t.id, amt: v - C.balances(S)[t.id], date: S.created, desc: 'Saldo inicial' }); delete t.needsBal; }
-          else { const r = C.reconcile(S, t.id, v); if (r) toast(`Ajuste de ${fmt(r.amt)} registrado`); }
+          else { const r = C.reconcile(S, t.id, v, todayStr(), !!$('#ayld', sh)?.checked); if (r) toast(`${r.kind === 'rendimiento' ? 'Rendimiento' : 'Ajuste'} de ${fmt(r.amt)} registrado`); }
         }
       }
       closeSheet(); rerender();
@@ -599,6 +688,7 @@ function accSheet(a) {
 
 // ================= Formulario de movimiento =================
 function txSheet(t, preText = '', preset = null, opts = {}) {
+  if (t?.kind === 'posicion' || preset?.kind === 'posicion') return posInitSheet(t);
   const isNew = !t;
   let f = t ? { ...t } : { kind: 'gasto', amt: null, acc: S.settings.defaultAcc || S.accounts.find(a => a.type === 'debito')?.id, cat: 'Comida', date: todayStr(), desc: '', ...(preset || {}) };
   let usedText = false, dupOk = false;
@@ -626,6 +716,7 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
       ${k === 'transfer' ? `<div class="row2"><label class="field"><span>Desde</span><select id="facc">${accOptions(f.acc)}</select></label><label class="field"><span>Hacia</span><select id="fto"><option value="">Elige</option>${accOptions(f.to)}</select></label></div>
         <label class="field"><span>Tipo de transferencia</span><select id="fsub">${Object.entries(TRANSFER_SUBS).map(([v, l]) => `<option value="${v}" ${(f.sub || autoSub) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label><p class="small" id="fsubh" style="margin:-6px 0 12px"></p>`
       : `<label class="field"><span>${k === 'ingreso' || k === 'rendimiento' || k === 'reembolso' || k === 'dividendo' || k === 'venta' ? 'Cuenta donde entró' : 'Cuenta'}</span><select id="facc">${accOptions(f.acc, a => !inv || a.type === 'inversion')}</select></label>`}
+      ${k === 'gasto' && acc(f.acc)?.type === 'credito' ? `<label class="field"><span>Meses sin intereses</span><select id="fmsi"><option value="">No, de contado</option>${[3, 6, 9, 12, 18, 24].map(n => `<option value="${n}" ${f.msi === n ? 'selected' : ''}>${n} meses</option>`).join('')}</select></label>` : ''}
       ${k === 'gasto' || k === 'ingreso' || k === 'reembolso' ? `<label class="field"><span>Categoría</span><select id="fcat">${cats.map(c => `<option ${c === f.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : ''}
       <div class="row2"><label class="field"><span>Fecha</span><input id="fd" type="date" value="${esc(f.date)}" max="${C.addDays(todayStr(), 366)}"></label><label class="field"><span>Nota</span><input id="fds" value="${esc(f.desc || '')}" placeholder="Opcional"></label></div>`;
       $$('[data-kind]', tf).forEach(b => b.onclick = () => { read(); f.kind = b.dataset.kind; draw(); });
@@ -633,6 +724,7 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
       const px = () => { const el = $('#fpx', tf); if (!el) return; const q = num($('#fq', tf)?.value), a = num($('#fa', tf).value); el.textContent = q > 0 && a > 0 ? `Precio por título: ${fmt(a / q)}` : ''; };
       ['#fq', '#fa'].forEach(s => { const el = $(s, tf); if (el) el.addEventListener('input', px); }); px();
       const sh2 = () => { const el = $('#fsubh', tf); if (!el) return; const s = $('#fsub', tf).value; const p = C.patrimony(S); el.innerHTML = s === 'retiro_rend' ? `Puedes retirar hasta ${M(p.withdrawable)} sin tocar lo que aportaste.` : s === 'pago_tarjeta' ? 'No es un gasto nuevo: tus compras ya se registraron.' : ''; };
+      const fa = $('#facc', tf); if (fa && f.kind === 'gasto') fa.addEventListener('change', () => { read(); draw(); });
       ['#facc', '#fto'].forEach(s => { const el = $(s, tf); if (el && f.kind === 'transfer') el.addEventListener('change', () => { const sub = suggestSub($('#facc', tf).value, $('#fto', tf).value); $('#fsub', tf).value = sub; sh2(); }); });
       const fs = $('#fsub', tf); if (fs) { fs.onchange = sh2; sh2(); }
     };
@@ -640,6 +732,7 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
       const v = id => $(id, tf)?.value;
       f.amt = num(v('#fa')); f.acc = v('#facc') || f.acc; f.date = v('#fd') || f.date; f.desc = (v('#fds') ?? f.desc ?? '').trim();
       if ($('#fcat', tf)) f.cat = v('#fcat');
+      if ($('#fmsi', tf)) { const m = +v('#fmsi'); if (m > 1) f.msi = m; else delete f.msi; } else delete f.msi;
       if (f.kind === 'transfer') { f.to = v('#fto'); f.sub = v('#fsub'); } else { delete f.to; delete f.sub; }
       if ($('#ftk', tf)) f.ticker = (v('#ftk') || '').trim().toUpperCase();
       if ($('#fq', tf)) f.qty = num(v('#fq'));
@@ -727,24 +820,28 @@ function importCSV(file) {
       let v = iAmt >= 0 ? num(r[iAmt]) : (num(r[iAbo]) || 0) - (num(r[iCar]) || 0);
       return date && v ? { date, desc, v } : null;
     }).filter(Boolean);
+    const debits = S.accounts.filter(x => !x.archived && (x.type === 'debito' || x.type === 'efectivo'));
     openSheet('Importar movimientos', `
       <p class="lbl">${parsed.length} movimientos encontrados en el archivo.</p>
       <label class="field" style="margin-top:14px"><span>¿De qué cuenta es?</span><select id="ia">${accOptions(S.settings.defaultAcc)}</select></label>
+      <label class="field" id="ipfw"><span>Los pagos a esta tarjeta los haces desde</span><select id="ipf"><option value="">Preguntarme cada uno</option>${debits.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label>
       <label class="toggle"><span>Los cargos aparecen como positivos</span><input type="checkbox" class="sw" id="ipos"></label>
-      <p class="small" style="margin:10px 0">Los cargos se guardan como gastos y los abonos como ingresos "Otros ingresos". Revísalos después: un abono puede ser una transferencia tuya. Las categorías se asignan con las mismas reglas del registro rápido.</p>
+      <p class="small" style="margin:10px 0">Los pagos de tarjeta y traspasos no se cuentan como ingreso ni gasto. Lo que no sea claro (por ejemplo, un depósito que puede ser una transferencia tuya) queda en Inicio → Por revisar. Lo que ya registraste no se duplica.</p>
+      <p class="small" id="iprev"></p>
       <div class="btns"><button class="btn" id="ig">Importar</button></div>`, sh => {
+      const opts = () => ({ a: $('#ia', sh).value, inv: $('#ipos', sh).checked, payFrom: $('#ipf', sh).value || null });
+      const plan = () => { const o = opts(); return Importer.planImport(S, o.a, parsed.map(p => ({ ...p, v: o.inv ? -p.v : p.v })), { payFrom: o.payFrom }); };
+      const preview = () => {
+        $('#ipfw', sh).hidden = acc($('#ia', sh).value)?.type !== 'credito';
+        const p = plan(); $('#iprev', sh).textContent = `Se registrarán ${p.add.length}, quedarán ${p.review.length} por revisar y se omitirán ${p.dups} ya registrados.`;
+      };
+      ['#ia', '#ipos', '#ipf'].forEach(q => $(q, sh).onchange = preview); preview();
       $('#ig', sh).onclick = () => {
-        const a = $('#ia', sh).value, inv = $('#ipos', sh).checked;
-        let n = 0, d = 0; const ids = [];
-        for (const p of parsed) {
-          const v = inv ? -p.v : p.v;
-          const guess = parse(S, 'gasté ' + p.desc);
-          const t = v < 0 ? { kind: 'gasto', amt: -v, cat: guess.cat, acc: a, date: p.date, desc: p.desc, src: 'import' } : { kind: 'ingreso', amt: v, cat: 'Otros ingresos', acc: a, date: p.date, desc: p.desc, src: 'import' };
-          if (C.isDuplicate(S, t)) { d++; continue; }
-          ids.push(C.addTx(S, t).id); n++;
-        }
+        const p = plan();
+        const ids = Importer.applyImport(S, p);
+        const revIds = p.review.map(r => r.id);
         closeSheet(); rerender();
-        toast(`${n} importados${d ? `, ${d} duplicados omitidos` : ''}`, n ? () => { ids.forEach(id => C.deleteTx(S, id)); rerender(); } : null);
+        toast(`${ids.length} importados${p.review.length ? `, ${p.review.length} por revisar` : ''}${p.dups ? `, ${p.dups} ya registrados` : ''}`, ids.length || revIds.length ? () => { ids.forEach(id => C.deleteTx(S, id)); revIds.forEach(id => Inbox.dismissReview(S, id)); rerender(); } : null);
       };
     });
   };
@@ -807,8 +904,8 @@ function vInv() {
   <div class="sec"><h2>Portafolio <button id="prices">Actualizar precios</button></h2>
     ${h.length ? `<div class="list">${h.map(x => `<button class="item" data-pos="${esc(x.ticker)}"><span class="ic">${esc(x.ticker.slice(0, 4))}</span><span class="tx"><b>${esc(S.assets[x.ticker]?.name || x.ticker)}</b><span>${x.qty ? `${+x.qty.toFixed(4)} títulos · ${totalPos ? Math.round((x.value ?? x.cost) / totalPos * 100) : 0}% del portafolio` : 'Posición cerrada'}</span></span><span class="amt">${x.qty ? (x.value != null ? M(x.value) : M(x.cost) + '<small>sin precio</small>') : SM(x.realized)}${x.qty && x.unrealized != null ? `<small class="${x.unrealized >= 0 ? 'pos' : 'neg'}"><span class="m">${esc(fmt(x.unrealized))}</span> · ${pctS(x.pct)}</small>` : ''}</span></button>`).join('')}</div>
     <p class="small" style="margin-top:8px">${h.some(x => x.qty && x.priceDate) ? `Precios manuales. Último: ${esc(dShort(h.filter(x => x.priceDate).map(x => x.priceDate).sort().at(-1)))}.` : 'Agrega precios para ver ganancias y pérdidas.'} Aún no hay precios automáticos.</p>`
-      : `<div class="empty"><b>Sin posiciones</b>Registra una compra con el botón + (tipo "Compra de inversión").</div>`}
-    <div class="btns"><button class="btn sec2" id="buy">Registrar compra o venta</button></div>
+      : `<div class="empty"><b>Sin posiciones</b>Agrega las inversiones que ya tienes. Para compras nuevas usa "Registrar compra o venta".</div>`}
+    <div class="btns"><button class="btn sec2" id="posIni">Agregar posición que ya tengo</button><button class="btn sec2" id="buy">Registrar compra o venta</button></div>
   </div>
 
   ${Object.keys(ex.direct).length ? `<div class="sec"><h2>Exposición real <button id="etfw">Configurar ETFs</button></h2>
@@ -827,6 +924,7 @@ function bInv(v) {
   $$('[data-caj]', v).forEach(b => b.onclick = () => rateSheet(acc(b.dataset.caj)));
   const pr = $('#prices', v); if (pr) pr.onclick = priceSheet;
   $('#buy', v).onclick = () => txSheet(null, null, { kind: 'compra', acc: S.accounts.find(a => a.type === 'inversion')?.id });
+  $('#posIni', v).onclick = () => posInitSheet(null);
   $$('[data-pos]', v).forEach(b => b.onclick = () => posSheet(b.dataset.pos));
   const ew = $('#etfw', v); if (ew) ew.onclick = etfSheet;
   const inf = $('#infl', v); if (inf) inf.onclick = () => openSheet('Inflación anual', `<label class="field"><span>Inflación anual en México (%)</span><input id="ip" inputmode="decimal" value="${S.settings.infl?.pct ?? ''}"></label><p class="small">Usa la cifra más reciente que publica el INEGI (INPC anual). La app no la descarga sola todavía.</p><div class="btns"><button class="btn" id="is">Guardar</button></div>`, sh => { $('#is', sh).onclick = () => { const n = num($('#ip', sh).value); S.settings.infl = n != null ? { pct: n, date: todayStr() } : null; closeSheet(); rerender(); }; });
@@ -855,6 +953,45 @@ function priceSheet() {
     };
   });
 }
+// Inversión que ya tenías antes de usar la app: no descuenta efectivo de ninguna cuenta
+function posInitSheet(t) {
+  const isNew = !t;
+  const invs = S.accounts.filter(a => a.type === 'inversion' && !a.archived);
+  if (!invs.length) return toast('Primero agrega tu cuenta de casa de bolsa (Movimientos → Cuentas).');
+  const tk0 = t?.ticker || '', info = S.assets[tk0] || {}, pr = S.prices[tk0] || {};
+  const qty = t?.qty ?? '', avg = t?.cost > 0 && t.qty ? r2(t.cost / t.qty) : '';
+  openSheet(isNew ? 'Posición que ya tengo' : `Posición inicial · ${tk0}`, `
+    <p class="lbl">No descuenta dinero de tus cuentas: solo registra lo que ya tenías. El efectivo sin invertir se captura como saldo de la cuenta.</p>
+    <div class="row2" style="margin-top:12px"><label class="field"><span>Ticker</span><input id="it" value="${esc(tk0)}" autocapitalize="characters" placeholder="VOO"></label><label class="field"><span>Nombre</span><input id="in" value="${esc(info.name || '')}" placeholder="Vanguard S&P 500"></label></div>
+    <div class="row2"><label class="field"><span>Mercado</span><select id="im">${['SIC', 'BMV', 'EE.UU.', 'Otro'].map(m => `<option ${(info.market || 'SIC') === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label><label class="field"><span>Tipo</span><select id="ic"><option value="etf" ${info.cls === 'etf' ? 'selected' : ''}>ETF</option><option value="accion" ${info.cls !== 'etf' ? 'selected' : ''}>Acción</option></select></label></div>
+    <div class="row2"><label class="field"><span>Títulos (acepta fracciones)</span><input id="iq" inputmode="decimal" value="${qty}"></label><label class="field"><span>Cuenta</span><select id="ia">${invs.map(a => `<option value="${esc(a.id)}" ${t?.acc === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label></div>
+    <div class="row2"><label class="field"><span>Costo promedio por título (MXN)</span><input id="iavg" inputmode="decimal" value="${avg}" placeholder="Si no lo sabes, déjalo vacío"></label><label class="field"><span>Fecha de compra</span><input id="iad" type="date" value="${esc(t?.acqDate || '')}"></label></div>
+    <div class="row2"><label class="field"><span>Precio actual por título</span><input id="ip" inputmode="decimal" value="${pr.price ?? ''}"></label><label class="field"><span>Moneda del precio</span><select id="icur"><option ${(pr.cur || info.cur || 'MXN') === 'MXN' ? 'selected' : ''}>MXN</option><option ${(pr.cur || info.cur) === 'USD' ? 'selected' : ''}>USD</option></select></label></div>
+    <label class="field" id="ifxw"><span>Tipo de cambio USD/MXN de hoy</span><input id="ifx" inputmode="decimal" value="${S.fx.USD?.rate ?? ''}"></label>
+    <p class="small">Si no sabes el costo, tu rendimiento histórico quedará "pendiente de determinar" y podrás agregarlo después.</p>
+    <p class="err" id="ie"></p>
+    <div class="btns"><button class="btn" id="is">${isNew ? 'Agregar posición' : 'Guardar cambios'}</button>${isNew ? '' : '<button class="btn danger" id="idel">Eliminar posición inicial</button>'}</div>`, sh => {
+    const fxw = () => { $('#ifxw', sh).hidden = $('#icur', sh).value !== 'USD'; };
+    $('#icur', sh).onchange = fxw; fxw();
+    $('#is', sh).onclick = () => {
+      const tk = $('#it', sh).value.trim().toUpperCase(), q = num($('#iq', sh).value), av = num($('#iavg', sh).value), price = num($('#ip', sh).value), cur = $('#icur', sh).value, fx = num($('#ifx', sh).value);
+      const rate = cur === 'USD' ? fx : 1;
+      if (cur === 'USD' && price > 0 && !(fx > 0)) return $('#ie', sh).textContent = 'Escribe el tipo de cambio para valuar en pesos.';
+      const x = { kind: 'posicion', ticker: tk, qty: q, acc: $('#ia', sh).value, date: t?.date || todayStr(), desc: 'Posición inicial', amt: 0 };
+      if (av > 0) x.cost = r2(q * av); else delete x.cost;
+      if (price > 0) x.valIni = r2(q * price * rate); else if (t?.valIni) x.valIni = t.valIni;
+      const ad = $('#iad', sh).value; if (ad) x.acqDate = ad;
+      const errs = C.validateTx(S, x); if (errs.length) return $('#ie', sh).textContent = errs[0];
+      if (!(x.cost > 0) && !(x.valIni > 0)) return $('#ie', sh).textContent = 'Escribe el costo promedio o el precio actual.';
+      S.assets[tk] = { ...(S.assets[tk] || {}), name: $('#in', sh).value.trim() || tk, cls: $('#ic', sh).value, market: $('#im', sh).value, cur };
+      if (price > 0) S.prices[tk] = { price, cur, date: todayStr() };
+      if (cur === 'USD' && fx > 0) S.fx.USD = { rate: fx, date: todayStr() };
+      if (isNew) C.addTx(S, x); else C.updateTx(S, t.id, x);
+      closeSheet(); rerender(); toast(isNew ? 'Posición agregada' : 'Posición actualizada');
+    };
+    const d = $('#idel', sh); if (d) d.onclick = () => { C.deleteTx(S, t.id); closeSheet(); rerender(); toast('Posición eliminada', () => { C.restoreTx(S, t.id); rerender(); }); };
+  });
+}
 function posSheet(tk) {
   const x = C.holdings(S)[tk];
   const info = S.assets[tk] || {};
@@ -862,11 +999,11 @@ function posSheet(tk) {
     <label class="field"><span>Nombre</span><input id="pn" value="${esc(info.name || '')}" placeholder="Ej. NVIDIA, Vanguard S&P 500 ETF"></label>
     <label class="field"><span>Tipo</span><select id="pc"><option value="accion" ${info.cls !== 'etf' ? 'selected' : ''}>Acción</option><option value="etf" ${info.cls === 'etf' ? 'selected' : ''}>ETF</option></select></label>
     <div class="kv"><span>Títulos</span><span>${+x.qty.toFixed(6)}</span></div>
-    <div class="kv"><span>Costo total</span>${M(x.cost)}</div>
-    <div class="kv"><span>Precio promedio</span>${M(x.avg)}</div>
+    <div class="kv"><span>Costo total</span>${x.costPending ? '<span class="mut">pendiente de determinar</span>' : M(x.cost)}</div>
+    <div class="kv"><span>Precio promedio</span>${x.costPending ? '—' : M(x.avg)}</div>
     <div class="kv"><span>Precio actual</span>${x.price != null ? `<span class="m">${esc(fmt(x.price))} ${esc(x.cur)}</span>` : '<span class="mut">sin precio</span>'}</div>
     <div class="kv"><span>Valor actual</span>${x.value != null ? M(x.value) : '—'}</div>
-    <div class="kv"><span>Ganancia no realizada</span>${x.unrealized != null ? SM(x.unrealized) + ' ' + pctS(x.pct) : '—'}</div>
+    <div class="kv"><span>Ganancia no realizada</span>${x.costPending ? '<span class="mut">pendiente: registra el costo</span>' : x.unrealized != null ? SM(x.unrealized) + ' ' + pctS(x.pct) : '—'}</div>
     <div class="kv"><span>Ganancia realizada</span>${SM(x.realized)}</div>
     <div class="kv"><span>Dividendos</span>${SM(x.dividends)}</div>
     <div class="kv"><span>Comisiones</span>${M(x.fees)}</div>
@@ -875,6 +1012,8 @@ function posSheet(tk) {
     $$('[data-tx]', sh).forEach(b => b.onclick = () => { closeSheet(); txSheet(S.tx.find(t => t.id === b.dataset.tx)); });
     $('#psave', sh).onclick = () => { S.assets[tk] = { ...info, name: $('#pn', sh).value.trim(), cls: $('#pc', sh).value }; closeSheet(); rerender(); };
     $('#pbuy', sh).onclick = () => { closeSheet(); txSheet(null, null, { kind: 'compra', ticker: tk, acc: x.acc }); };
+    const ini = x.history.find(h => h.kind === 'posicion');
+    if (ini && x.costPending) { const b = document.createElement('button'); b.className = 'btn sec2'; b.textContent = 'Registrar costo de adquisición'; b.onclick = () => { closeSheet(); posInitSheet(ini); }; $('.btns', sh).appendChild(b); }
     const s = $('#psell', sh); if (s) s.onclick = () => { closeSheet(); txSheet(null, null, { kind: 'venta', ticker: tk, acc: x.acc, qty: x.qty }); };
   });
 }
@@ -915,6 +1054,7 @@ function vPlan() {
     <div class="kv"><span>Dinero cotidiano</span>${M(tot.cotidiano)}</div>
     <div class="kv"><span>Ahorro personal</span>${M(tot.ahorro)}</div>
     <div class="kv"><span>Capital patrimonial</span>${M(tot.patrimonio)}</div>
+    ${tot.negocio ? `<div class="kv"><span>FuelNow (aportado, a costo)</span>${M(tot.negocio)}</div>` : ''}
     <div class="kv"><span>Deudas de tarjetas</span>${M(-tot.deuda)}</div>
     <div class="kv total"><span>Total</span>${M(tot.neto)}</div>
   </div>
@@ -937,6 +1077,7 @@ function vPlan() {
       <label class="field"><span>Tu edad (para las proyecciones)</span><input id="age" inputmode="numeric" value="${age}"></label>
       <label class="field"><span>Cuenta con la que pagas normalmente</span><select id="defA">${accOptions(S.settings.defaultAcc)}</select></label>
       <label class="field"><span>Monto para considerar "gasto hormiga"</span><input id="small" inputmode="decimal" value="${S.settings.smallTicket || 200}"></label>
+      <button class="btn sec2" id="snaps">Copias automáticas (${snapList().length})</button>
       <button class="btn danger" id="wipe">Borrar todos mis datos</button>
     </details>
     <p class="small" style="margin-top:18px;text-align:center">Versión ${VERSION}</p>
@@ -965,14 +1106,28 @@ function bPlan(v) {
   const pj = () => { S.settings.proj = { monthly: num($('#pjm', v).value) || 0, ret: num($('#pjr', v).value) || 0, infl: num($('#pji', v).value) || 0 }; rerender(); };
   ['#pjm', '#pjr', '#pji'].forEach(s => $(s, v).onchange = pj);
   $('#bk', v).onclick = async () => { await shareFile(`respaldo-finanzas-${todayStr()}.json`, 'application/json', JSON.stringify(S)); S.settings.lastBackup = todayStr(); rerender(); };
-  $('#rs', v).onchange = e => { const f = e.target.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { try { const d = JSON.parse(rd.result); if (!d || !Array.isArray(d.tx) || !Array.isArray(d.accounts)) throw 0; openSheet('Restaurar respaldo', `<p>El respaldo tiene ${d.tx.filter(t => !t.del).length} movimientos y ${d.accounts.length} cuentas. Reemplazará todo lo que hay ahora en la app.</p><div class="btns"><button class="btn" id="ok">Restaurar</button></div>`, sh => { $('#ok', sh).onclick = () => { const prev = S; S = migrate(d); closeSheet(); rerender(); toast('Respaldo restaurado', () => { S = prev; rerender(); }); }; }); } catch (err) { toast('Ese archivo no es un respaldo válido.'); } }; rd.readAsText(f); };
+  $('#rs', v).onchange = e => { const f = e.target.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { try { const d = JSON.parse(rd.result); if (!d || !Array.isArray(d.tx) || !Array.isArray(d.accounts)) throw 0; openSheet('Restaurar respaldo', `<p>El respaldo tiene ${d.tx.filter(t => !t.del).length} movimientos y ${d.accounts.length} cuentas. Reemplazará todo lo que hay ahora${syncCfg() ? ' en todos tus dispositivos' : ''}. Antes se guarda una copia automática de lo actual.</p><div class="btns"><button class="btn" id="ok">Restaurar</button></div>`, sh => { $('#ok', sh).onclick = () => { replaceState(d, 'Antes de restaurar un respaldo'); closeSheet(); render(); toast('Respaldo restaurado. Si te equivocaste, ve a Copias automáticas.'); }; }); } catch (err) { toast('Ese archivo no es un respaldo válido.'); } }; rd.readAsText(f); };
+  $('#snaps', v).onclick = snapsSheet;
   $('#csv2', v).onclick = exportCSV;
   $('#syncB', v).onclick = syncSheet;
   const ab = $('#atajoB', v); if (ab) ab.onclick = atajoSheet;
   $('#age', v).onchange = e => { S.settings.age = num(e.target.value) || 21; rerender(); };
   $('#defA', v).onchange = e => { S.settings.defaultAcc = e.target.value; save(); };
   $('#small', v).onchange = e => { S.settings.smallTicket = num(e.target.value) || 200; save(); };
-  $('#wipe', v).onclick = () => openSheet('Borrar todo', `<p>Se borrarán todas tus cuentas, movimientos y metas de este dispositivo. Escribe <b>BORRAR</b> para confirmar.</p><label class="field" style="margin-top:14px"><input id="wc" autocomplete="off"></label><div class="btns"><button class="btn danger" id="wk">Borrar definitivamente</button></div>`, sh => { $('#wk', sh).onclick = () => { if ($('#wc', sh).value.trim().toUpperCase() !== 'BORRAR') return; S = C.emptyState(); closeSheet(); location.hash = ''; rerender(); }; });
+  $('#wipe', v).onclick = () => {
+    const sync = !!syncCfg();
+    openSheet('Borrar todo', `<p>Se borrarán tus cuentas, movimientos y metas${sync ? '' : ' de este dispositivo'}. Antes se guarda una copia automática en este dispositivo (Plan → Más opciones → Copias automáticas).</p>
+      ${sync ? `<p class="note warn" style="margin-top:10px">Tienes la sincronización activa. Elige si borras en todos tus dispositivos (también la copia cifrada en GitHub) o solo en este, que además se desconectará.</p>
+      <label class="toggle"><span>Borrar también en mis otros dispositivos</span><input type="checkbox" class="sw" id="wall" checked></label>` : ''}
+      <p style="margin-top:12px">Escribe <b>BORRAR</b> para confirmar.</p><label class="field" style="margin-top:8px"><input id="wc" autocomplete="off"></label><div class="btns"><button class="btn danger" id="wk">Borrar definitivamente</button></div>`, sh => {
+      $('#wk', sh).onclick = () => {
+        if ($('#wc', sh).value.trim().toUpperCase() !== 'BORRAR') return;
+        if (sync && !$('#wall', sh).checked) { snapshot('Antes de borrar'); setSyncCfg(null); S = C.emptyState(); save(); }
+        else replaceState(C.emptyState(), 'Antes de borrar');
+        closeSheet(); location.hash = ''; render();
+      };
+    });
+  };
 }
 function goalSheet(g) {
   const isNew = !g;
@@ -1046,15 +1201,15 @@ const W = {
   accs: [
     { key: 'deb', name: 'Nu débito', inst: 'Nu', type: 'debito', block: 'cotidiano', on: true, bal: '', hint: 'Tu cuenta principal para el día a día.' },
     { key: 'tdc', name: 'Nu crédito', inst: 'Nu', type: 'credito', block: 'cotidiano', on: true, bal: '', cutDay: '', payDay: '', hint: 'Escribe lo que debes hoy (compras sin pagar).' },
-    { key: 'caj', name: 'Cajita Nu', inst: 'Nu', type: 'ahorro', block: 'patrimonio', on: true, bal: '', rate: '', hint: 'Tu capital patrimonial. Tasa: la ves en la app de Nu.' },
+    { key: 'caj', name: 'Cajita Nu', inst: 'Nu', type: 'ahorro', block: 'patrimonio', on: true, bal: '', cap: '', rate: '', hint: 'Tu capital patrimonial. Tasa: la ves en la app de Nu.' },
     { key: 'gbm', name: 'GBM', inst: 'GBM', type: 'inversion', block: 'patrimonio', on: true, bal: '', hint: 'Solo el efectivo sin invertir. Tus acciones van en el paso 3.' },
     { key: 'aho', name: 'Ahorro personal', inst: 'Nu', type: 'ahorro', block: 'ahorro', on: false, bal: '', hint: 'Una Cajita aparte para viajes, Ironman y compras grandes.' },
     { key: 'efe', name: 'Efectivo', inst: '', type: 'efectivo', block: 'cotidiano', on: true, bal: '', hint: '' },
     { key: 'ban', name: 'Banorte', inst: 'Banorte', type: 'debito', block: 'cotidiano', on: true, bal: '', hidden: true, hint: 'Casi inactiva: quedará oculta.' },
-    { key: 'fuel', name: 'FuelNow', inst: '', type: 'negocio', block: 'patrimonio', on: true, bal: '', hint: 'Lo que has aportado al negocio hasta hoy (opcional).' }
+    { key: 'fuel', name: 'FuelNow', inst: '', type: 'negocio', block: 'negocio', on: true, bal: '', hint: 'Lo que has aportado o prestado al negocio hasta hoy (opcional). Queda aparte de tu capital.' }
   ],
-  inc: { sal: 7500, salFreq: 'monthly', salDay: '', mom: 2500, momDay: '', acc: 'deb' },
-  pos: [{ tk: 'VOO', name: 'ETF S&P 500', cls: 'etf', qty: '', avg: '', price: '' }, { tk: 'NVDA', name: 'NVIDIA', cls: 'accion', qty: '', avg: '', price: '' }],
+  inc: { sal: '', salFreq: 'monthly', salDay: '', mom: '', momDay: '', acc: 'deb' },
+  pos: [{ tk: 'VOO', name: 'Vanguard S&P 500 ETF', cls: 'etf', qty: '', avg: '', price: '' }, { tk: 'NVDA', name: 'NVIDIA', cls: 'accion', qty: '', avg: '', price: '' }],
   fixed: [{ name: 'Gimnasio', cat: 'Gimnasio', amt: '', day: '', on: true }, { name: 'Celular', cat: 'Celular', amt: '', day: '', on: false }],
   defAcc: 'tdc', target: ''
 };
@@ -1076,7 +1231,8 @@ function stWelcome() {
   <div><b>Capital patrimonial</b><span class="lbl">Tu Cajita Nu y GBM. Existe para generar más dinero y nunca cuenta para tus gastos.</span></div></div>
   <p class="small">No pido contraseñas bancarias ni me conecto a tus bancos.</p>
   ${nav('Empezar')}
-  <button class="btn sec2" id="haveSync" style="margin-top:-4px">Ya uso la app en otro dispositivo</button>`;
+  <button class="btn sec2" id="haveSync" style="margin-top:-4px">Ya uso la app en otro dispositivo</button>
+  ${snapList().length ? `<button class="btn sec2" id="welSnaps" style="margin-top:8px">Recuperar una copia automática (${snapList().length})</button>` : ''}`;
 }
 function stAccounts() {
   return stepHead(1, 'Tus cuentas', 'Escribe el saldo exacto que ves hoy en cada app. Si no lo tienes a la mano, déjalo vacío.') +
@@ -1084,7 +1240,7 @@ function stAccounts() {
     <div ${a.on ? '' : 'hidden'}>
       <input data-bal="${i}" inputmode="decimal" placeholder="${a.type === 'credito' ? 'Saldo por pagar' : a.type === 'negocio' ? 'Capital aportado' : 'Saldo'}" value="${esc(a.bal)}" aria-label="Saldo de ${esc(a.name)}">
       ${a.type === 'credito' ? `<div class="row2" style="margin-top:10px"><input data-cut="${i}" inputmode="numeric" placeholder="Día de corte" value="${esc(a.cutDay)}"><input data-pay="${i}" inputmode="numeric" placeholder="Día límite de pago" value="${esc(a.payDay)}"></div>` : ''}
-      ${a.key === 'caj' ? `<input data-rate="${i}" inputmode="decimal" placeholder="Tasa anual %" value="${esc(a.rate)}" style="margin-top:10px">` : ''}
+      ${a.key === 'caj' ? `<input data-cap="${i}" inputmode="decimal" placeholder="De ese saldo, capital que aportaste (si lo sabes)" value="${esc(a.cap)}" style="margin-top:10px"><input data-rate="${i}" inputmode="decimal" placeholder="Tasa anual %" value="${esc(a.rate)}" style="margin-top:10px">` : ''}
     </div></div>`).join('') +
     `<p class="small" style="margin-top:12px">Tu cuenta BBVA de FuelNow no se agrega: el negocio lleva sus finanzas aparte.</p>` + nav('Continuar', false);
 }
@@ -1103,9 +1259,9 @@ function stIncome() {
 function stPositions() {
   return stepHead(3, 'Tus inversiones en GBM', 'Copia lo que ves en GBM por cada posición. En el SIC los precios aparecen en pesos. Confirma si tu ETF es VOO u otro.') +
     W.pos.map((p, i) => `<div class="acc-set"><div class="row2"><label class="field"><span>Ticker</span><input data-ptk="${i}" value="${esc(p.tk)}" autocapitalize="characters"></label><label class="field"><span>Títulos</span><input data-pq="${i}" inputmode="decimal" value="${esc(p.qty)}"></label></div>
-    <div class="row2"><label class="field"><span>Costo promedio por título</span><input data-pa="${i}" inputmode="decimal" value="${esc(p.avg)}" placeholder="MXN"></label><label class="field"><span>Precio actual</span><input data-pp="${i}" inputmode="decimal" value="${esc(p.price)}" placeholder="MXN"></label></div></div>`).join('') +
+    <div class="row2"><label class="field"><span>Costo promedio por título (si lo sabes)</span><input data-pa="${i}" inputmode="decimal" value="${esc(p.avg)}" placeholder="MXN"></label><label class="field"><span>Precio actual</span><input data-pp="${i}" inputmode="decimal" value="${esc(p.price)}" placeholder="MXN"></label></div></div>`).join('') +
     `<button class="link" id="addPos">Agregar otra posición</button>
-    <p class="small">Si no sabes el costo promedio, usa el precio actual: tus ganancias empezarán a contar desde hoy.</p>` + nav();
+    <p class="small">Estas posiciones no descuentan dinero de GBM: el efectivo sin invertir se captura aparte en el paso 1. Si no sabes el costo promedio, déjalo vacío: tu rendimiento histórico quedará pendiente y podrás agregarlo después en Inversiones.</p>` + nav();
 }
 function stFixed() {
   return stepHead(4, 'Gastos fijos', 'Lo que pagas cada mes sin falta. Así el disponible ya los descuenta antes de que lleguen.') +
@@ -1125,6 +1281,7 @@ function readSetup(v) {
   $$('[data-cut]', v).forEach(i => W.accs[i.dataset.cut].cutDay = i.value);
   $$('[data-pay]', v).forEach(i => W.accs[i.dataset.pay].payDay = i.value);
   $$('[data-rate]', v).forEach(i => W.accs[i.dataset.rate].rate = i.value);
+  $$('[data-cap]', v).forEach(i => W.accs[i.dataset.cap].cap = i.value);
   if ($('#sal', v)) Object.assign(W.inc, { sal: $('#sal', v).value, salFreq: $('#salF', v).value, salDay: $('#salD', v).value, mom: $('#mom', v).value, momDay: $('#momD', v).value, acc: $('#incA', v)?.value || W.inc.acc });
   $$('[data-ptk]', v).forEach(i => { const k = +i.dataset.ptk; Object.assign(W.pos[k], { tk: i.value.trim().toUpperCase(), qty: $(`[data-pq="${k}"]`, v).value, avg: $(`[data-pa="${k}"]`, v).value, price: $(`[data-pp="${k}"]`, v).value }); });
   $$('[data-fa]', v).forEach(i => { const k = +i.dataset.fa; Object.assign(W.fixed[k], { amt: i.value, day: $(`[data-fd="${k}"]`, v).value }); const n = $(`[data-fn="${k}"]`, v); if (n) W.fixed[k].name = n.value; });
@@ -1135,6 +1292,7 @@ function bindSetup(v) {
   $$('[data-on]', v).forEach(c => c.onchange = () => { readSetup(v); W.accs[c.dataset.on].on = c.checked; renderSetup(); });
   $$('[data-fon]', v).forEach(c => c.onchange = () => { readSetup(v); W.fixed[c.dataset.fon].on = c.checked; renderSetup(); });
   const hs = $('#haveSync', v); if (hs) hs.onclick = syncSheet;
+  const ws = $('#welSnaps', v); if (ws) ws.onclick = snapsSheet;
   const ap = $('#addPos', v); if (ap) ap.onclick = () => { readSetup(v); W.pos.push({ tk: '', cls: 'accion', qty: '', avg: '', price: '' }); renderSetup(); };
   const af = $('#addFix', v); if (af) af.onclick = () => { readSetup(v); W.fixed.push({ name: '', cat: 'Suscripciones', amt: '', day: '', on: true }); renderSetup(); };
   const sf = $('#salF', v); if (sf) { const u = () => { $('#salDW', v).hidden = sf.value === 'biweekly'; $('#salH', v).textContent = sf.value === 'biweekly' ? 'Se espera el día 15 y el último de cada mes.' : ''; }; sf.onchange = u; u(); }
@@ -1154,19 +1312,29 @@ function finishSetup() {
     if (a.key === 'caj' && num(a.rate)) { x.rate = num(a.rate); x.rateDate = d; }
     s.accounts.push(x);
     let b = num(a.bal);
-    const posCost = a.key === 'gbm' ? W.pos.reduce((t, p) => t + ((num(p.qty) > 0 && (num(p.avg) || num(p.price))) ? num(p.qty) * (num(p.avg) || num(p.price)) : 0), 0) : 0;
-    if (b == null && !posCost) { if (a.type !== 'negocio') x.needsBal = true; continue; }
+    const hasPos = a.key === 'gbm' && W.pos.some(p => num(p.qty) > 0);
+    if (b == null && !hasPos) { if (a.type !== 'negocio') x.needsBal = true; continue; }
     b = b || 0;
     if (a.type === 'credito') b = -Math.abs(b);
-    const total = r2(b + posCost);
-    if (total) C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: id, amt: total, date: d, desc: 'Saldo inicial' });
+    const cap = a.key === 'caj' ? num(a.cap) : null;
+    if (cap != null && cap >= 0 && cap < b) {
+      // Saldo de la Cajita = capital aportado + rendimientos acumulados (ninguno es ingreso del mes)
+      if (cap) C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: id, amt: cap, date: d, desc: 'Saldo inicial (capital)' });
+      C.addTx(s, { kind: 'ajuste', sub: 'inicial_rend', acc: id, amt: r2(b - cap), date: d, desc: 'Rendimientos acumulados antes de usar la app' });
+    } else {
+      if (b) C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: id, amt: b, date: d, desc: a.key === 'gbm' ? 'Efectivo disponible inicial' : 'Saldo inicial' });
+      if (a.key === 'caj' && b) x.capUnknown = true;
+    }
   }
   if (ids.gbm) for (const p of W.pos) {
-    const q = num(p.qty), cost = num(p.avg) || num(p.price);
-    if (!(q > 0) || !p.tk || !cost) continue;
-    C.addTx(s, { kind: 'compra', sub: 'inicial', ticker: p.tk, qty: q, amt: r2(q * cost), fee: 0, acc: ids.gbm, date: d, desc: 'Posición inicial' });
-    s.assets[p.tk] = { name: p.name || p.tk, cls: p.cls || 'accion', cur: 'MXN' };
-    if (num(p.price)) s.prices[p.tk] = { price: num(p.price), cur: 'MXN', date: d };
+    const q = num(p.qty), avg = num(p.avg), price = num(p.price);
+    if (!(q > 0) || !p.tk || !(avg > 0 || price > 0)) continue;
+    const x = { kind: 'posicion', ticker: p.tk, qty: q, amt: 0, acc: ids.gbm, date: d, desc: 'Posición inicial' };
+    if (avg > 0) x.cost = r2(q * avg);
+    if (price > 0) x.valIni = r2(q * price);
+    C.addTx(s, x);
+    s.assets[p.tk] = { name: p.name || p.tk, cls: p.cls || 'accion', cur: 'MXN', market: 'SIC' };
+    if (price > 0) s.prices[p.tk] = { price, cur: 'MXN', date: d };
   }
   const incAcc = ids[W.inc.acc] || ids.deb;
   if (num(W.inc.sal) > 0 && (W.inc.salFreq === 'biweekly' || num(W.inc.salDay))) s.recurring.push({ id: uid(), name: 'Sueldo', kind: 'ingreso', cat: 'Sueldo', amt: W.inc.salFreq === 'biweekly' ? r2(num(W.inc.sal) / 2) : num(W.inc.sal), acc: incAcc, freq: W.inc.salFreq, day: num(W.inc.salDay) || 15, active: true, start: d });
@@ -1176,6 +1344,7 @@ function finishSetup() {
   s.settings.savingsTarget = num(W.target) > 0 ? num(W.target) : null;
   s.settings.age = 21;
   s.setupDone = true;
+  s.resetAt = S?.resetAt || 0; // conserva la marca de un borrado previo para que la nueva configuración no se pierda al sincronizar
   S = s; save();
   try { navigator.storage?.persist?.(); } catch (e) { /* opcional */ }
   location.hash = 'inicio'; render();

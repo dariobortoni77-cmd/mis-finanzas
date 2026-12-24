@@ -1,6 +1,6 @@
 // Interpreta frases en español de México y propone un movimiento.
 // Funciona con reglas (sin IA). Aprende de las correcciones del usuario.
-import { todayStr, addDays, parseD, ymd, balances, holdings } from './core.js';
+import { todayStr, addDays, parseD, ymd, holdings, cardStatus } from './core.js';
 
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 
@@ -122,7 +122,8 @@ export function parse(s, raw, base) {
 
   // --- Pago de tarjeta ---
   if (/pague (mi |la )?tarjeta|pago (de )?(la )?tarjeta|pague (el )?credito|pague nu\b/.test(text)) {
-    const debt = credit ? -Math.min(0, balances(s)[credit.id] || 0) : 0;
+    const cs = credit ? cardStatus(s, credit.id) : null;
+    const debt = cs ? (cs.known && cs.toPay > 0 ? cs.toPay : Math.max(0, cs.debt)) : 0;
     return { ...out, kind: 'transfer', sub: 'pago_tarjeta', amt: amt ?? (debt || null), acc: debit?.id, to: credit?.id, confidence: 'alta' };
   }
 

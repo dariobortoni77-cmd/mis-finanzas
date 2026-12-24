@@ -45,19 +45,42 @@ function unionBy(a = [], b = [], pick) {
   for (const x of b) m.set(x.id, m.has(x.id) ? pick(m.get(x.id), x) : x);
   return [...m.values()];
 }
+// Versión que manda tras un borrado o restauración: se conserva completa y solo se le
+// agregan los movimientos que el otro dispositivo creó DESPUÉS de ese borrado/restauración
+// (si sus cuentas existen), para no perder nada registrado en el inter.
+function adopt(win, lose) {
+  const R = win.resetAt || 0;
+  const ids = new Set((win.tx || []).map(t => t.id));
+  const accs = new Set((win.accounts || []).map(a => a.id));
+  const extra = (lose.tx || []).filter(t => (t.ts || 0) > R && !ids.has(t.id) && accs.has(t.acc) && (!t.to || accs.has(t.to)));
+  return extra.length ? { ...win, tx: [...win.tx, ...extra] } : win;
+}
+const byUpd = fallbackNewer => (x, y) => { const a = x.upd || 0, b = y.upd || 0; return b > a ? y : a > b ? x : fallbackNewer(x, y); };
 export function merge(local, remote) {
   if (!remote) return local;
-  if (!local || !local.setupDone) return remote;
+  if (!local) return remote;
+  // Un borrado o restauración explícito gana sobre todo lo anterior
+  const lr = local.resetAt || 0, rr = remote.resetAt || 0;
+  if (lr > rr) return adopt(local, remote);
+  if (rr > lr) return adopt(remote, local);
+  if (!local.setupDone) return remote;
   if (!remote.setupDone) return local;
   const newer = (remote.savedAt || 0) > (local.savedAt || 0) ? remote : local;
   const older = newer === remote ? local : remote;
   const out = { ...older, ...newer };
   out.tx = unionBy(local.tx, remote.tx, (x, y) => stamp(y) > stamp(x) ? y : x);
   const preferNewer = (x, y) => (newer === remote ? y : x);
-  out.accounts = unionBy(local.accounts, remote.accounts, preferNewer);
-  out.recurring = unionBy(local.recurring, remote.recurring, preferNewer);
-  out.goals = unionBy(local.goals, remote.goals, (x, y) => ((y.upd || 0) > (x.upd || 0) ? y : x));
-  out.review = unionBy(local.review, remote.review, (x, y) => ((y.upd || 0) > (x.upd || 0) ? y : x));
+  // Cuentas, fijos, metas y pendientes: gana la edición más reciente de CADA elemento
+  for (const k of ['accounts', 'recurring', 'goals', 'review']) out[k] = unionBy(local[k], remote[k], byUpd(preferNewer));
+  // Secciones de configuración: gana la que se modificó más recientemente
+  const ls = local.stamps || {}, rs = remote.stamps || {};
+  out.stamps = { ...older.stamps, ...newer.stamps };
+  for (const k of ['settings', 'budgets', 'catClass', 'etfWeights', 'fx', 'assets']) {
+    const a = ls[k] || 0, b = rs[k] || 0;
+    const pick = b > a ? remote : a > b ? local : newer;
+    if (pick[k] !== undefined) out[k] = pick[k];
+    out.stamps[k] = Math.max(a, b) || undefined;
+  }
   out.customCats = [...new Set([...(local.customCats || []), ...(remote.customCats || [])])];
   out.learn = { ...(older.learn || {}), ...(newer.learn || {}) };
   out.prices = { ...(local.prices || {}) };
@@ -70,7 +93,7 @@ export function merge(local, remote) {
 }
 
 // Firma estable para saber si algo cambió
-export const sig = s => JSON.stringify([s.tx.length, s.tx.reduce((x, t) => x + stamp(t), 0), s.savedAt || 0]);
+export const sig = s => JSON.stringify([s.tx.length, s.tx.reduce((x, t) => x + stamp(t), 0), s.savedAt || 0, s.resetAt || 0]);
 
 // ---------- GitHub ----------
 export class GitHubStore {
