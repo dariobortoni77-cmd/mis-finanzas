@@ -8,7 +8,7 @@ const test = async (n, f) => { try { await f(); passed++; console.log('✓', n);
 const T = C.todayStr(), ago = n => C.addDays(T, -n);
 const near = (a, b, d = 0.02) => assert.ok(Math.abs(a - b) <= d, `${a} ≈ ${b}`);
 // Persona ficticia. known = se sabe el capital histórico
-const base = ({ known = true, cash = 100000, days = 200 } = {}) => {
+const base = ({ known = true, cash = 100000, days = 200, mode = 'nominal' } = {}) => {
   const s = C.emptyState(); s.setupDone = true; s.created = ago(days);
   s.accounts.push(
     { id: 'deb', name: 'Débito', type: 'debito', block: 'cotidiano' },
@@ -17,6 +17,7 @@ const base = ({ known = true, cash = 100000, days = 200 } = {}) => {
     { id: 'bro', name: 'Bolsa', type: 'inversion', block: 'patrimonio' });
   C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'deb', amt: 50000, date: ago(days) });
   C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'c1', amt: cash, date: ago(days) });
+  if (mode) R.setCfg(s, 'protectMode', mode); // sin elegir, la app protege el poder adquisitivo
   return s;
 };
 const interest = (s, amt, d = T) => C.addTx(s, { kind: 'rendimiento', acc: 'c1', amt, date: d });
@@ -70,15 +71,14 @@ await test('Con historia desconocida, tampoco se reparte lo que sí se sabe que 
   const s = base({ known: false });
   C.addTx(s, { kind: 'transfer', sub: 'inversion', acc: 'deb', to: 'c1', amt: 20000, date: ago(5) });
   R.setReference(s, { capital: 1000 });
-  assert.equal(R.distributable(s).available, 100000 + 20000 - 20000); // referencia mínima: manda el piso conocido
-  assert.equal(R.distributable(s).basis, 'conocido');
-  assert.equal(R.distributable(s).uncertain, 100000); assert.ok(R.distributable(s).limits.some(l => l.includes('podría ser capital')));
+  assert.equal(R.distributable(s).available, 0); assert.equal(R.distributable(s).protected, 120000);
 });
 await test('Capital protegido mayor a la referencia', () => {
   const s = base({ known: false }); R.setReference(s, { capital: 90000, protect: 99000 });
-  assert.equal(R.distributable(s).available, 1000);
+  assert.equal(R.distributable(s).available, 0);
+  R.setReference(s, { capital: 100000, protect: 101000 }); interest(s, 1500); assert.equal(R.distributable(s).available, 500);
   assert.ok(R.previewReference(s, { capital: 90000, protect: 50000 }).warns.length);
-  assert.equal(R.protectedBase(s, R.previewReference(s, { capital: 90000, protect: 50000 }).ref).nominal, 90000);
+  assert.equal(R.protectedBase(s, R.previewReference(s, { capital: 90000, protect: 50000 }).ref).nominal, 101500);
 });
 await test('Ganancias no realizadas: son patrimonio pero no dinero para disfrutar', () => {
   const s = base(); fund(s, 50000); buy(s, 'AAA', 100, 50000); price(s, 'AAA', 700);
@@ -239,17 +239,17 @@ await test('Escenarios: con rendimiento negativo no se reparte y se avisa si baj
 await test('Compatibilidad 1.8: datos sin el motor nuevo funcionan igual y viajan cifrados', async () => {
   const s = base(); interest(s, 900); delete s.wealth;
   const before = JSON.stringify(s);
-  assert.equal(R.distributable(s).available, 900); R.yields(s); R.working(s); R.reserved(s);
+  assert.equal(R.distributable(s).available, null); assert.equal(R.distributable(s, T, 'nominal').available, 900); R.yields(s); R.working(s); R.reserved(s);
   assert.equal(JSON.stringify(s), before);           // leer no modifica
   const salt = newSalt(), key = await deriveKey('contraseña ficticia', salt);
-  R.setReference(s, { capital: 100000 }); R.reserve(s, 200);
+  R.setCfg(s, 'protectMode', 'nominal'); R.setReference(s, { capital: 100900 }); interest(s, 300); assert.ok(R.reserve(s, 200).reserve);
   const box = await seal(s, key, salt);
   assert.ok(!/reserves|refs|Ahorro A/.test(box)); assert.deepEqual(await open(box, key), JSON.parse(JSON.stringify(s)));
 });
 await test('Sincronización: referencias y reservas de dos dispositivos se conservan', () => {
-  const a = base(), copy = () => JSON.parse(JSON.stringify(a)); interest(a, 1000);
+  const a = base(), copy = () => JSON.parse(JSON.stringify(a)); interest(a, 1000, ago(1));
   const b = copy(), old = copy(); delete old.wealth; // un dispositivo que sigue en 1.8
-  R.setReference(a, { capital: 100000 }); R.reserve(a, 100); R.setCfg(a, 'isr', 0.9); a.savedAt = 5;
+  R.setReference(a, { capital: 100000, date: ago(2) }); R.reserve(a, 100); R.setCfg(a, 'isr', 0.9); a.savedAt = 5;
   R.reserve(b, 200); R.setCfg(b, 'udi', 8.5); b.savedAt = 9; old.savedAt = 20;
   const m = merge(a, b), n = merge(b, a);
   assert.equal(R.reserved(m).left, 300); assert.equal(R.activeRef(m).capital, 100000); assert.deepEqual([R.cfg(m, 'isr'), R.cfg(m, 'udi')], [0.9, 8.5]);
@@ -307,7 +307,84 @@ await test('Revisión: proteger más que la referencia no descuenta dos veces', 
   assert.equal(R.distributable(s).available, 1000);
 });
 await test('Revisión: tras un reinicio en otro dispositivo no se pierden referencias ni reservas nuevas', () => {
-  const a = base(); const b = JSON.parse(JSON.stringify(a)); a.resetAt = C.now(); interest(b, 1000); R.setReference(b, { capital: 100000 }); R.reserve(b, 200);
+  const a = base(); const b = JSON.parse(JSON.stringify(a)); a.resetAt = C.now(); R.setReference(b, { capital: 100000 }); interest(b, 1000); R.reserve(b, 200);
   for (const m of [merge(a, b), merge(b, a)]) { assert.equal(R.reserved(m).left, 200); assert.equal(R.activeRef(m).capital, 100000); }
+});
+// ----- Verificaciones finales antes de publicar 1.9 -----
+const sell = (s, tk, qty, amt) => C.addTx(s, { kind: 'venta', acc: 'bro', ticker: tk, qty, amt, date: T });
+await test('Final 1: bajar el capital protegido no crea rendimiento ni dinero disponible', () => {
+  for (const known of [true, false]) for (const extra of [0, 4000]) {
+    const s = base({ known }); interest(s, extra || 1, ago(3)); if (!extra) s.tx.pop();
+    R.setReference(s, { capital: 100000 + extra }); interest(s, 700);
+    const y = R.yields(s).generated; assert.equal(R.distributable(s).available, 700);
+    for (const capital of [90000, 50000, 1]) {
+      const v = R.previewReference(s, { capital }); assert.ok(v.lowers > 0 && v.below > 0 && v.warns.some(w => w.includes('no son rendimiento nuevo')));
+      R.setReference(s, { capital, protect: capital > 1 ? 10 : null });
+      assert.equal(R.yields(s).generated, y); assert.equal(R.yields(s).sinceRef.generated, 0); assert.equal(R.distributable(s).available, 0);
+      assert.ok(R.reserve(s, 1).err); assert.ok(R.withdraw(s, { acc: 'c1', to: 'deb', amt: 1 }).errs.length);
+    }
+    interest(s, 50); assert.equal(R.distributable(s).available, 50); // solo lo nuevo
+  }
+  // Un ajuste sin explicar tampoco se vuelve disponible bajando la referencia
+  const s = base({ known: false }); C.addTx(s, { kind: 'ajuste', sub: 'conciliacion', acc: 'c1', amt: 800, date: T }); R.setReference(s, { capital: 100000 }); assert.equal(R.distributable(s).available, 0);
+});
+await test('Final 2: vender una plusvalía anterior a la referencia no es rendimiento nuevo', () => {
+  for (const known of [true, false]) for (const cap of [120000, 100000]) {
+    const s = base({ known }); fund(s, 50000); buy(s, 'AAA', 100, 50000); price(s, 'AAA', 700); R.setReference(s, { capital: cap });
+    sell(s, 'AAA', 100, 70000); let z = R.yields(s).sinceRef;
+    assert.deepEqual([R.distributable(s).available, z.generated, z.cashed, z.prior, z.cashedNew], [0, 0, 20000, 20000, 0]);
+    const p = base({ known }); fund(p, 50000); buy(p, 'AAA', 100, 50000); price(p, 'AAA', 700); R.setReference(p, { capital: cap }); price(p, 'AAA', 750);
+    sell(p, 'AAA', 40, 30000); z = R.yields(p).sinceRef;                       // 40 títulos: 2,000 nuevos, 8,000 anteriores
+    assert.deepEqual([R.distributable(p).available, z.cashed, z.prior, z.cashedNew], [2000, 10000, 8000, 2000]);
+  }
+  // Fecha pasada: sin precio de entonces, la ganancia de la venta queda aparte y no disponible
+  const s = base({ known: false }); fund(s, 50000); buy(s, 'AAA', 100, 50000); price(s, 'AAA', 700); R.setReference(s, { capital: 100000, date: ago(10) }); sell(s, 'AAA', 100, 70000); interest(s, 100);
+  const d = R.distributable(s); assert.equal(d.available, 100); assert.equal(d.quality, 'parcial'); assert.equal(R.yields(s).sinceRef.cashedNew, null);
+});
+await test('Final 3: recuperar una pérdida anterior se distingue del resultado total', () => {
+  const s = base({ known: false }); fund(s, 50000); buy(s, 'AAA', 100, 50000); price(s, 'AAA', 400); R.setReference(s, { capital: 90000 }); price(s, 'AAA', 460);
+  let y = R.yields(s); assert.deepEqual([y.generated, y.sinceRef.generated, y.sinceRef.recovered], [-4000, 6000, 6000]); assert.equal(R.distributable(s).available, 0);
+  sell(s, 'AAA', 100, 46000); y = R.yields(s);
+  assert.deepEqual([y.realizedLoss, y.generated, y.sinceRef.cashed, y.sinceRef.prior, y.sinceRef.cashedNew, y.sinceRef.recovered], [-4000, -4000, -4000, -10000, 6000, 6000]);
+  assert.ok(R.distributable(s).limits.some(l => l.includes('pérdidas anteriores')));
+  const k = base(); fund(k, 50000); buy(k, 'AAA', 100, 50000); price(k, 'AAA', 400); R.setReference(k, { capital: 90000 }); sell(k, 'AAA', 100, 46000);
+  assert.equal(R.distributable(k).available, 0);                                // con capital conocido, primero se recupera todo
+});
+await test('Final 4: lo que una cuenta estima no es efectivo, ni confirmado, ni disponible', () => {
+  const s = base({ known: false }); R.setReference(s, { capital: 100000, date: ago(150) }); s.accounts[2].calc = 'diaria';
+  assert.ok(R.working(s).est.yearly > 0); assert.equal(R.confirmedBetween(s, '0000-01-01', T).total, 0);
+  assert.deepEqual([R.yields(s).generated, C.patrimony(s).value, R.distributable(s).available], [0, 100000, 0]); assert.ok(R.reserve(s, 1).err);
+});
+await test('Final 5 y 8: reservar no duplica patrimonio y lo reservado o retirado no se vuelve a repartir', () => {
+  const s = base({ known: false }); R.setReference(s, { capital: 100000 }); interest(s, 1000);
+  const all = () => [C.patrimony(s).value, C.balances(s).c1, C.balances(s).deb, R.yields(s).generated], x = all();
+  R.reserve(s, 600); assert.deepEqual(all(), x); assert.equal(R.distributable(s).available, 400); assert.ok(R.reserve(s, 401).err);
+  R.withdraw(s, { acc: 'c1', to: 'deb', amt: 600 }); assert.deepEqual(all(), [100400, 100400, 50600, 1000]);
+  assert.equal(R.distributable(s).available, 400); R.withdraw(s, { acc: 'c1', to: 'deb', amt: 400 }); assert.equal(R.distributable(s).available, 0);
+  assert.ok(R.withdraw(s, { acc: 'c1', to: 'deb', amt: 1 }).errs.length);
+});
+await test('Final 6: cada aportación se protege de la inflación desde su propia fecha', () => {
+  const s = base({ known: false, days: 800, mode: null }); s.settings.infl = { pct: 10, date: T }; R.setReference(s, { capital: 100000, date: ago(730) });
+  const put = (amt, d, x = {}) => C.addTx(s, { kind: 'transfer', sub: 'inversion', acc: 'deb', to: 'c1', amt, date: d, ...x });
+  put(10000, ago(365)); put(10000, T);
+  near(R.protectedBase(s, R.activeRef(s), T, 10).index, 21000 + 1000 + 0, 0.05);
+  // El mismo día de la referencia, pero después de guardarla: también se protege desde ese día
+  const z = base({ known: false, mode: null }); z.settings.infl = { pct: 10, date: T }; R.setReference(z, { capital: 100000 });
+  C.addTx(z, { kind: 'transfer', sub: 'inversion', acc: 'deb', to: 'c1', amt: 20000, date: T });
+  near(R.protectedBase(z, R.activeRef(z), C.addDays(T, 365), 10).index, 12000, 0.05); assert.equal(R.protectedBase(z, R.activeRef(z), T, 10).index, 0);
+});
+await test('Final 7: sin inflación, impuestos o tipo de cambio el resultado dice pendiente, estimado o parcial', () => {
+  const s = base({ mode: null }); interest(s, 1000); let d = R.distributable(s);
+  assert.deepEqual([d.mode, d.available, d.quality], ['real', null, 'pendiente']); assert.ok(d.missing[0].includes('inflación'));
+  assert.equal(R.distributable(s, T, 'nominal').available, 1000);              // la protección nominal se puede consultar
+  s.settings.infl = { pct: 0.1, date: T }; assert.equal(R.distributable(s).quality, 'estimado');
+  R.setCfg(s, 'protectMode', 'nominal'); d = R.distributable(s); assert.equal(d.quality, 'estimado'); assert.ok(d.limits.some(l => l.includes('antes de impuestos')));
+  R.setCfg(s, 'taxReserve', 0); assert.equal(R.distributable(s).quality, 'completo');
+  fund(s, 20000); C.addTx(s, { kind: 'cambio', dir: 'mxn2usd', acc: 'bro', amt: 20000, usd: 1000, date: ago(5) }); s.fx = {}; d = R.distributable(s);
+  assert.equal(d.quality, 'parcial'); assert.equal(R.yields(s).estimated, true);
+  s.fx = { USD: { rate: 20, date: ago(30) } }; assert.equal(R.distributable(s).quality, 'parcial'); s.fx.USD.date = T; assert.equal(R.distributable(s).quality, 'completo');
+});
+await test('Final: la app no establece ninguna referencia por su cuenta', () => {
+  const s = base({ known: false, mode: null }); R.distributable(s); R.yields(s); R.working(s); R.reinvestNeed(s); assert.equal(R.activeRef(s), null); assert.equal(R.refHistory(s).length, 0);
 });
 console.log(`\n${passed} pruebas pasaron`);

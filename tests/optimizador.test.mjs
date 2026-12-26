@@ -16,7 +16,7 @@ const base = () => {
     { id: 'p', name: 'Promo P', inst: 'Banco Uno', type: 'ahorro', block: 'patrimonio', rate: 12, rateDate: T, limit: 25000, rateOver: 0, capKnown: true, guarantee: 'ipab', tax: 'retencion', promo: 'sí' },
     { id: 'bro', name: 'Bolsa', inst: 'Casa Dos', type: 'inversion', block: 'patrimonio' });
   C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'a', amt: 200000, date: ago(100) });
-  R.setCfg(s, 'isr', 0.9); return s;
+  R.setCfg(s, 'isr', 0.9); R.setCfg(s, 'protectMode', 'nominal'); return s;
 };
 const move = (s, from, to, amt) => C.addTx(s, { kind: 'transfer', sub: 'general', acc: from, to, amt, date: T });
 
