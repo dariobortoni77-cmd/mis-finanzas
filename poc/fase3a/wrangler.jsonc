@@ -1,0 +1,7 @@
+{
+  // Solo para uso local (wrangler dev). No tiene cuenta ni base real asociada.
+  "name": "poc-investigador", "main": "src/worker.js", "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "d1_databases": [{ "binding": "DB", "database_name": "poc", "database_id": "00000000-0000-0000-0000-000000000000" }],
+  "triggers": { "crons": ["30 1 * * 2-6"] }
+}

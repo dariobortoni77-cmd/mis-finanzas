@@ -2,6 +2,8 @@
 
 Fecha de consulta: 26 de diciembre de 2026. Solo investigación: no se modificó la aplicación. Este documento no contiene datos personales ni financieros del usuario.
 
+> **Actualización:** varias conclusiones se corrigieron tras leer los términos completos y hacer pruebas (horario de Massive, Tiingo, orden de la migración, referencias propias). Prevalece [fase3a-validacion.md](fase3a-validacion.md).
+
 **Cómo leer las etiquetas**
 
 - **[P]** Probado o leído directamente en esta investigación (código, licencias, lecturas de API, mediciones).
@@ -93,11 +95,11 @@ No examiné a fondo: `daily_stock_analysis`, `QuantDinger`, `ValueCell`, `LangAl
 
 | Fuente | Gratis | Frescura | Restricción clave | Papel |
 |---|---|---|---|---|
-| **[Massive](https://massive.com/stocks)** (antes Polygon) | 5/min, 2 años [O] | Cierre; disponible tras medianoche de NY [O](https://massive.com/knowledge-base/article/on-the-free-basic-plan-when-can-i-pull-the-previous-trading-days-data) | Permite guardar para uso personal; prohíbe publicar y entrenar IA [O](https://massive.com/legal/market-data-terms-of-service) | **Primaria.** [Una llamada](https://massive.com/docs/rest/stocks/aggregates/daily-market-summary) trae todo el mercado de EE. UU. |
+| **[Massive](https://massive.com/stocks)** (antes Polygon) | 5/min, 2 años [O] | Cierre; disponible desde las 8:15 PM de NY [O](https://massive.com/knowledge-base/article/on-the-free-basic-plan-when-can-i-pull-the-previous-trading-days-data) | Permite guardar para uso personal; prohíbe publicar y entrenar IA [O](https://massive.com/legal/market-data-terms-of-service) | **Primaria.** [Una llamada](https://massive.com/docs/rest/stocks/aggregates/daily-market-summary) trae todo el mercado de EE. UU. |
 | **[Finnhub](https://finnhub.io/pricing)** | 60/min [O] | Cotización; históricos son de pago | Uso personal; cláusulas de almacenamiento e IA [NV] | **Respaldo**, calendario y noticias |
 | **[Alpaca](https://docs.alpaca.markets/us/docs/about-market-data-api)** | 200/min [O] | Consolidado con más de 15 min de retraso; tiempo real solo de IEX (~2-3% del volumen) | Prohíbe redistribuir y poner los datos a disposición de IA que pueda retenerlos o entrenarse [O](https://files.alpaca.markets/disclosures/library/Alpaca+-+Market+Data+-+Master+Services+Agreement.pdf) | Opcional, si se quiere precio del día. Abrir cuenta de práctica solo pide correo; falta confirmar qué datos incluye |
 | [Twelve Data](https://twelvedata.com/docs/advanced) | 8/min, 800/día [O] | Varía | Redistribuir exige licencia; México desde plan Pro | Segundo respaldo |
-| [Tiingo](https://www.tiingo.com/about/pricing) | 500 símbolos/mes, 1,000/día [O] | Cierre, 30+ años | Uso interno | Historia larga de pocos símbolos |
+| [Tiingo](https://www.tiingo.com/about/pricing) | 500 símbolos/mes, 1,000/día [O] | Cierre, 30+ años | El plan gratuito prohíbe guardar datos | Descartada |
 | [EODHD](https://eodhd.com/pricing) | 20/día [O] | Cierre | Uso privado | Candidata de pago para México |
 | [Alpha Vantage](https://www.alphavantage.co/premium/) | 25/día [O] | Cierre | Personal | Demasiado limitada |
 | [FMP](https://site.financialmodelingprep.com/developer/docs/pricing) | 250/día [O] | Cierre | [Prohíbe](https://site.financialmodelingprep.com/terms-of-service) formar una base propia | Descartada |

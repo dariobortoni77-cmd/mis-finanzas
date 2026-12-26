@@ -1,0 +1,3 @@
+{ "name": "poc-fase3a", "private": true, "type": "module",
+  "scripts": { "prueba": "node herramientas/prueba.mjs" },
+  "devDependencies": { "wrangler": "4.177.0", "http_ece": "1.2.1" } }

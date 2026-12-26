@@ -1,5 +1,7 @@
 # Resumen para compartir · Fase 3 (investigación, 26-dic-2026)
 
+> Actualizado por la validación de la fase 3A: ver `docs/fase3a-validacion.md`.
+
 **Contexto.** App web personal de finanzas (PWA en iPhone y Mac, JavaScript sin framework). Datos cifrados en el dispositivo, Face ID, copia cifrada en un repositorio privado de GitHub. Un solo usuario en México, inversión de mediano y largo plazo. Meta: $0 al mes y que funcione con la computadora apagada. Aún no se programa nada.
 
 **Conclusiones**
