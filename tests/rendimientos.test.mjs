@@ -226,7 +226,7 @@ await test('Escenarios: reinversión total, parcial y costo de oportunidad verif
   for (const r of x) for (const q of r.at) near(q.v + q.enjoyed + q.costNet, x[0].at.find(z => z.y === q.y).v, 0.05);
   const rm = 1.08 ** (1 / 12) - 1; near(x[2].at[1].v, 108000 * (1 + rm * 0.8) ** 60, 0.5);
   for (let i = 1; i < 5; i++) assert.ok(x[i].at[3].v < x[i - 1].at[3].v);
-  near(x[0].at[3].compound, 110000 * 1.08 ** 20 - 110000 - 110000 * 0.08 * 20, 1);
+  near(x[0].at[3].compound, 110000 * 1.08 ** 20 - 110000 - 110000 * rm * 240, 1);
   near(x[0].at[3].real, 110000 * 1.08 ** 20 / 1.04 ** 20, 1);
 });
 await test('Escenarios: con rendimiento negativo no se reparte y se avisa si baja del capital protegido', () => {
@@ -256,5 +256,58 @@ await test('Sincronización: referencias y reservas de dos dispositivos se conse
   assert.deepEqual(m.wealth, n.wealth);
   assert.equal(R.reserved(merge(m, old)).left, 300); assert.equal(R.reserved(merge(old, m)).left, 300);
   assert.equal(R.distributable(m).available, 700);
+});
+// ----- Casos hallados en la revisión independiente -----
+await test('Revisión: retiros con fecha futura no reparten varias veces lo mismo', () => {
+  const s = base(); interest(s, 1000);
+  assert.ok(R.withdraw(s, { acc: 'c1', to: 'deb', amt: 1000, date: C.addDays(T, 1) }).errs[0].includes('futura'));
+  C.addTx(s, { kind: 'transfer', sub: 'retiro_rend', acc: 'c1', to: 'deb', amt: 1000, date: C.addDays(T, 5) }); // capturado por otra pantalla
+  assert.equal(R.distributable(s).available, 0);
+});
+await test('Revisión: vender y recomprar no convierte ganancias no realizadas en disponibles', () => {
+  const s = base({ known: false }); fund(s, 50000); buy(s, 'AAA', 100, 50000); price(s, 'AAA', 700); R.setReference(s, { capital: 120000 });
+  C.addTx(s, { kind: 'venta', acc: 'bro', ticker: 'AAA', qty: 100, amt: 70000, date: T }); buy(s, 'AAA', 100, 70000, T); price(s, 'AAA', 900);
+  const d = R.distributable(s); assert.equal(d.available, 0); assert.equal(d.unrealized, 20000);
+});
+await test('Revisión: recuperarse de una pérdida sin vender no es efectivo; si ya estaba en la referencia no se castiga', () => {
+  const mk = cap => { const s = base({ known: false }); fund(s, 50000); buy(s, 'AAA', 100, 50000); price(s, 'AAA', 400); R.setReference(s, { capital: cap }); price(s, 'AAA', 500); return s; };
+  const a = mk(90000); assert.equal(R.distributable(a).available, 0); C.addTx(a, { kind: 'venta', acc: 'bro', ticker: 'AAA', qty: 100, amt: 50000, date: T }); assert.equal(R.distributable(a).available, 10000);
+  const b = mk(100000); interest(b, 1000); assert.equal(R.distributable(b).available, 1000);
+});
+await test('Revisión: operación en dólares sin tipo de cambio deja el disponible sin determinar', () => {
+  const s = base(); fund(s, 40000); s.fx.USD = { rate: 20, date: T };
+  const U = x => C.addTx(s, { acc: 'bro', cur: 'USD', date: ago(20), amt: 0, ...x });
+  C.addTx(s, { kind: 'cambio', dir: 'mxn2usd', acc: 'bro', amt: 40000, usd: 2000, date: ago(30) });
+  U({ kind: 'compra', ticker: 'ZZ', qty: 10, usd: 2000 }); U({ kind: 'venta', ticker: 'ZZ', qty: 10, usd: 2000 }); R.setReference(s, { capital: 100000 });
+  U({ kind: 'compra', ticker: 'YY', qty: 10, usd: 2000, date: T }); s.prices.YY = { price: 300, cur: 'USD', date: T };
+  const d = R.distributable(s); assert.ok(!(d.available > 0)); assert.ok(d.available === null && d.missing[0].includes('YY'));
+});
+await test('Revisión: misma acción en bloques distintos no infla el patrimonio disponible', () => {
+  const s = base(); s.accounts.push({ id: 'b2', name: 'Bolsa personal', type: 'inversion', block: 'ahorro' }); fund(s, 1000); buy(s, 'AAA', 1, 1000); price(s, 'AAA', 1000);
+  C.addTx(s, { kind: 'transfer', sub: 'general', acc: 'deb', to: 'b2', amt: 10000, date: T }); C.addTx(s, { kind: 'compra', acc: 'b2', ticker: 'AAA', qty: 10, amt: 10000, date: T });
+  assert.equal(R.distributable(s).available, null);
+});
+await test('Revisión: escenarios no reparten hasta recuperar el capital protegido', () => {
+  const x = R.simulate({ start: 90000, enjoyPct: 30, annualPct: 8, years: 3, protectedCap: 100000 });
+  assert.equal(x.pts[1].enjoyed, 0); assert.ok(x.pts[3].enjoyed > 0 && x.pts[3].keeps);
+  const r = R.scenarios({ start: 100000, annualPct: 8, inflPct: 4, years: 1, protectedCap: 100000, protectMode: 'real' }, 0);
+  assert.ok(r.at(-1).at[0].compound < r[0].at[0].compound && r[0].at[0].compound < 400);
+});
+await test('Revisión: borrar y restaurar un retiro no se come una reserva nueva', () => {
+  const s = base(); interest(s, 1000); R.reserve(s, 300); const w = R.withdraw(s, { acc: 'c1', to: 'deb', amt: 300 }).saved;
+  C.deleteTx(s, w.id); R.release(s, 300); C.restoreTx(s, w.id); R.reserve(s, 300);
+  assert.equal(R.reserved(s).left, 300); assert.equal(R.distributable(s).available, 400);
+});
+await test('Revisión: un reembolso sin gasto previo es dinero que entró, no rendimiento', () => {
+  const s = base(); C.addTx(s, { kind: 'reembolso', acc: 'c1', amt: 500, cat: 'Viajes', date: T }); assert.equal(R.distributable(s).available, 0);
+  const z = base({ known: false }); R.setReference(z, { capital: 100000 }); C.addTx(z, { kind: 'reembolso', acc: 'c1', amt: 500, cat: 'Viajes', date: T }); assert.equal(R.distributable(z).available, 0);
+});
+await test('Revisión: proteger más que la referencia no descuenta dos veces', () => {
+  const s = base({ known: false }); fund(s, 50000); buy(s, 'AAA', 100, 50000); price(s, 'AAA', 700); R.setReference(s, { capital: 100000, protect: 120000 }); interest(s, 1000);
+  assert.equal(R.distributable(s).available, 1000);
+});
+await test('Revisión: tras un reinicio en otro dispositivo no se pierden referencias ni reservas nuevas', () => {
+  const a = base(); const b = JSON.parse(JSON.stringify(a)); a.resetAt = C.now(); interest(b, 1000); R.setReference(b, { capital: 100000 }); R.reserve(b, 200);
+  for (const m of [merge(a, b), merge(b, a)]) { assert.equal(R.reserved(m).left, 200); assert.equal(R.activeRef(m).capital, 100000); }
 });
 console.log(`\n${passed} pruebas pasaron`);

@@ -113,6 +113,8 @@ export function effectiveRate(o) {
 }
 export const realRate = (eff, infl) => (eff == null || infl == null ? null : ((1 + eff / 100) / (1 + infl / 100) - 1) * 100);
 
+const taxKnown = (o, m) => o.tax === 'exento' || (o.tax === 'retencion' && m.isr != null);
+
 // ---------- Rendimiento de un monto en un plazo ----------
 // Día por día: tope, tasa del excedente, fin de promoción, requisito y retención.
 export function earn(o, amount, days, m = {}, from = todayStr()) {
@@ -157,6 +159,7 @@ const sameInst = (a, b) => !!a && !!b && a.trim().toLowerCase() === b.trim().toL
 export const instTotal = (s, inst, g = null) => r2(s.accounts.filter(a => !a.archived && ['ahorro', 'debito'].includes(a.type) && sameInst(a.inst, inst) && (!g || !a.guarantee || a.guarantee === g)).reduce((x, a) => x + pos(C.balances(s)[a.id] || 0), 0));
 export function compare(s, { amount, days = 365, list = options(s), currentId = null }) {
   const m = marketOf(s), today = todayStr();
+  const now0 = list.find(o => o.id === currentId) || null;
   const rows = list.map(o => {
     const e = earn(o, amount, days, m), eff = effectiveRate(o), limits = [], conds = [];
     if (o.rate == null) limits.push('Falta la tasa.');
@@ -173,7 +176,9 @@ export function compare(s, { amount, days = 365, list = options(s), currentId = 
     if (o.variable) conds.push('Su rendimiento puede subir o bajar.');
     // Protección del depósito contando lo que ya tienes en la misma institución
     const cov = coverage(o.guarantee, m);
-    const already = o.inst && ['ipab', 'prosofipo'].includes(o.guarantee) ? pos(r2(instTotal(s, o.inst, o.guarantee) - (o.own ? o.balance : 0))) : 0;
+    // (si el dinero ya está ahí, moverlo dentro de la misma institución no cambia el total)
+    const src = now0 || (o.own ? o : null), inside = src?.own && sameInst(src.inst, o.inst) && (!src.guarantee || src.guarantee === o.guarantee) ? Math.min(amount, src.balance) : 0;
+    const already = o.inst && ['ipab', 'prosofipo'].includes(o.guarantee) ? pos(r2(instTotal(s, o.inst, o.guarantee) - inside)) : 0;
     const uncovered = cov == null || cov === Infinity ? 0 : pos(r2(amount + already - cov));
     if (uncovered > 0 && o.guarantee !== 'ninguna') conds.push(`${pesos(uncovered)} quedarían arriba del monto protegido.`);
     if (['ipab', 'prosofipo'].includes(o.guarantee) && cov == null) limits.push('Falta el valor de la UDI para calcular la protección.');
@@ -223,10 +228,10 @@ export const VERDICTS = {
 // Llena primero lo que más paga por peso, respetando topes, mínimos y la liquidez que pidas.
 export function split(s, { amount, days = 365, list = options(s), liquidMin = 0, needReq = true }) {
   const m = marketOf(s), today = todayStr(), segs = [];
-  for (const o of list) {
-    if (o.rate == null || o.termDays > days || (o.promoEnd && o.promoEnd < today)) continue;
-    if (needReq && o.req && o.reqOk !== true) continue;
-    const per = x => { const e = earn(o, x, days, m); return e.net ?? e.gross; };
+  const ok = list.filter(o => o.rate != null && !(o.termDays > days) && !(o.promoEnd && o.promoEnd < today) && !(needReq && o.req && o.reqOk !== true));
+  const afterTax = ok.every(o => taxKnown(o, m)), pick = e => (afterTax ? e.net : e.gross);
+  for (const o of ok) {
+    const per = x => pick(earn(o, x, days, m));
     if (o.limit) {
       segs.push({ o, cap: o.limit, per: per(o.limit) / o.limit });
       if (o.rateOver > 0) segs.push({ o, cap: Infinity, per: (per(o.limit + 1e4) - per(o.limit)) / 1e4, over: true });
@@ -240,8 +245,8 @@ export function split(s, { amount, days = 365, list = options(s), liquidMin = 0,
     if (g.o.min && (put.get(g.o) || 0) + x < g.o.min) continue;
     put.set(g.o, r2((put.get(g.o) || 0) + x)); left = r2(left - x); if (g.o.termDays > 0) lockable = r2(lockable - x);
   }
-  const rows = [...put].map(([o, x]) => { const e = earn(o, x, days, m); return { o, amount: x, gain: e.net ?? e.gross, afterTax: e.net != null }; });
-  return { rows, unallocated: left, gain: r2(rows.reduce((x, r) => x + r.gain, 0)) };
+  const rows = [...put].map(([o, x]) => { const e = earn(o, x, days, m); return { o, amount: x, gain: pick(e), afterTax }; });
+  return { rows, unallocated: left, afterTax, gain: r2(rows.reduce((x, r) => x + r.gain, 0)) };
 }
 
 // ---------- Detector de oportunidades ----------
@@ -279,7 +284,7 @@ export function opportunities(s, asOf = todayStr()) {
   // Mejor destino por ganancia en pesos entre los que no exigen algo pendiente; si no hay, se muestra el que lo exige
   const isPromo = o => o.kind === 'promo' || !!o.promoEnd || !!o.limit;
   const bestFor = (amount, block, except, srcRate, src = null, sameKind = false, onlyPromo = false) => {
-    let best = null;
+    const cands = [];
     for (const d of dests(block, except)) {
       const o = d.o; if (onlyPromo && !isPromo(o)) continue; if (sameKind && !(o.termDays <= (src?.termDays || 0) && !o.variable)) continue;
       const pend = o.req && o.reqOk !== true, r = rateOf(pend ? { ...o, req: null } : o), g = gap(r, srcRate); if (!g) continue;
@@ -287,11 +292,12 @@ export function opportunities(s, asOf = todayStr()) {
       // Una promoción que termina antes de un año solo beneficia mientras dura
       const life = o.promoEnd ? Math.min(365, pos(diffDays(asOf, o.promoEnd))) / 365 : 1;
       const y = r2(mv * (g.d / 100) * life); if (!(y > 0)) continue;
-      const cand = { o, mv: r2(mv), y, daily: r2(mv * g.d / 100 / 365), life, tax: g.tax, pend };
-      const score = c => (c.pend ? 0 : 1e12) + c.y;
-      if (!best || score(cand) > score(best)) best = cand;
+      const cand = { o, mv: r2(mv), y, daily: r2(mv * g.d / 100 / 365), life, tax: g.tax, pend, gy: mv * (r.gross - srcRate.gross) / 100 * life };
+      cands.push(cand);
     }
-    return best;
+    // Se ordenan en la misma base: si a uno le falta el dato fiscal, todos antes de impuestos
+    const same = cands.every(c => c.tax), score = c => (c.pend ? 0 : 1e12) + (same ? c.y : c.gy);
+    return cands.sort((a, b) => score(b) - score(a))[0] || null;
   };
   const push = (type, title, why, b, src, extra = {}) => {
     const { c, l } = condsOf(b.o, src);
@@ -385,7 +391,10 @@ export function position(s) {
   }
   for (const o of options(s)) if (!o.own) items.push({ id: o.id, name: o.name, inst: o.inst || o.name, amt: 0, cls: 'ahorro', liquid: !o.termDays, opt: o });
   const d = distributable(s);
-  return { items, out: 0, market: m, protected: d.protected, available: d.available, reserved: d.reserved.left, margin: d.available == null ? null : d.margin, liquid0: d.liquid, unknown: d.available == null };
+  // Depósitos fuera de tu patrimonio que comparten el mismo seguro
+  const others = {};
+  for (const a of s.accounts) if (!a.archived && a.block !== 'patrimonio' && ['debito', 'ahorro'].includes(a.type) && a.inst) { const k = a.inst.trim().toLowerCase(); others[k] = r2((others[k] || 0) + pos(v[a.id].cash)); }
+  return { items, others, out: 0, market: m, protected: d.protected, available: d.available, reserved: d.reserved.left, margin: d.available == null ? null : d.margin, liquid0: d.liquid, unknown: d.available == null };
 }
 // ops: [{ from, to, amt }] o [{ reinvest: true }] · to = id de partida, 'uso' (dinero de uso personal) o 'nueva' (inversión nueva sin tasa conocida)
 export function applyMoves(p, ops) {
@@ -409,13 +418,14 @@ export function applyMoves(p, ops) {
   return { ...p, ...keep, items, out: r2(p.out + out), errs };
 }
 // varPct: rendimiento anual que TÚ supones para inversiones variables (null = sin cambio de valor)
-export function measure(p, { varPct = null, monthly = 0, horizons = [1, 5, 10, 20] } = {}) {
+export function measure(p, { gross = false, varPct = null, monthly = 0, horizons = [1, 5, 10, 20] } = {}) {
   const live = p.items.filter(i => i.amt > 0), total = r2(live.reduce((x, i) => x + i.amt, 0)), notes = [];
   const note = t => { if (!notes.includes(t)) notes.push(t); };
-  let yearly = 0, afterTax = true, noRate = 0;
+  const pick = e => (gross ? e.gross : e.net ?? e.gross);
+  let yearly = 0, afterTax = !gross, noRate = 0;
   const growth = live.map(i => {
     if (i.opt) {
-      const e = earn(i.opt, i.amt, 365, p.market), g = e.net ?? e.gross;
+      const e = earn(i.opt, i.amt, 365, p.market), g = pick(e);
       if (g == null) { noRate += i.amt; note(`${i.name} no tiene tasa registrada.`); return { i, r: 0 }; }
       if (e.net == null) afterTax = false;
       e.notes.forEach(n => note(`${i.name}: ${n}`)); yearly += g;
@@ -428,18 +438,22 @@ export function measure(p, { varPct = null, monthly = 0, horizons = [1, 5, 10, 2
   if (varPct == null && live.some(i => i.cls === 'variable')) note('Tus inversiones variables se dejan sin crecimiento: su rendimiento futuro no se conoce.');
   const by = {}; for (const i of live) { const k = i.inst.trim().toLowerCase(); (by[k] ||= { name: i.inst, v: 0 }).v += i.amt; }
   const top = Object.values(by).sort((a, b) => b.v - a.v)[0] || null;
-  const risk = { protegido: 0, sin_dato: 0, sin_proteccion: 0, variable: 0 };
+  const ins = {}, risk = { protegido: 0, sin_dato: 0, sin_proteccion: 0, variable: 0 };
   for (const i of live) {
     if (i.cls === 'variable' || i.cls === 'divisa' || i.opt?.variable) { risk.variable += i.amt; continue; }
-    const cov = i.opt ? coverage(i.opt.guarantee, p.market) : null;
-    if (cov == null) risk.sin_dato += i.amt; else { const c = Math.min(i.amt, cov); risk.protegido += c; risk.sin_proteccion += i.amt - c; }
+    const g = i.opt?.guarantee, cov = i.opt ? coverage(g, p.market) : null;
+    if (cov == null) { risk.sin_dato += i.amt; continue; }
+    // El seguro es por institución: se suma todo lo que tienes ahí
+    const k = ['ipab', 'prosofipo'].includes(g) ? i.inst.trim().toLowerCase() : i.id;
+    const q = (ins[k + '|' + g] ||= { v: 0, cov: ['ipab', 'prosofipo'].includes(g) ? pos(cov - (p.others?.[k] || 0)) : cov }); q.v += i.amt;
   }
+  for (const q of Object.values(ins)) { const c = Math.min(q.v, q.cov); risk.protegido += c; risk.sin_proteccion += q.v - c; }
   for (const k in risk) risk[k] = r2(risk[k]);
   const liquid = r2(live.filter(i => i.liquid).reduce((x, i) => x + i.amt, 0));
   // Año por año con el saldo de cada año: respeta topes, tasa del excedente y fin de promoción
   const vals = growth.map(g => g.i.amt), future = [], last = Math.max(...horizons);
   for (let y = 1; y <= last; y++) {
-    growth.forEach((g, k) => { if (!g.opt) { vals[k] *= 1 + g.r; return; } const e = earn(g.opt, vals[k], 365, p.market, addDays(todayStr(), 365 * (y - 1))); vals[k] += e.net ?? e.gross; });
+    growth.forEach((g, k) => { if (!g.opt) { vals[k] *= 1 + g.r; return; } const e = earn(g.opt, vals[k], 365, p.market, addDays(todayStr(), 365 * (y - 1))); vals[k] += pick(e); });
     if (horizons.includes(y)) future.push({ y, v: r2(vals.reduce((x, v) => x + v, 0) + monthly * 12 * y), real: null });
   }
   if (p.market.infl != null) for (const f of future) f.real = r2(f.v / Math.pow(1 + p.market.infl / 100, f.y));
@@ -449,6 +463,8 @@ export function measure(p, { varPct = null, monthly = 0, horizons = [1, 5, 10, 2
   return { total, yearly: r2(yearly), afterTax, noRate: r2(noRate), liquid, risk, top: top && { name: top.name, v: r2(top.v), pct: total ? top.v / total * 100 : 0 }, future, notes, out: p.out, protected: p.protected, breaks: margin == null ? null : pos(r2(-margin)), enjoy };
 }
 export function simulateMoves(s, ops, opt = {}) {
-  const p = position(s), after = applyMoves(p, ops), a = measure(p, opt), b = measure(after, opt);
+  const p = position(s), after = applyMoves(p, ops); let a = measure(p, opt), b = measure(after, opt);
+  // Misma base en ambos lados: si falta un dato fiscal en alguno, los dos van antes de impuestos
+  if (!a.afterTax || !b.afterTax) { a = measure(p, { ...opt, gross: true }); b = measure(after, { ...opt, gross: true }); }
   return { before: a, after: b, errs: after.errs, delta: { yearly: r2(b.yearly - a.yearly), liquid: r2(b.liquid - a.liquid), total: r2(b.total - a.total) } };
 }

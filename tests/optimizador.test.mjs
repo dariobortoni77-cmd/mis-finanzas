@@ -135,4 +135,17 @@ test('Opciones guardadas en la versión 1.8 siguen disponibles; leer no modifica
   const s = base(); s.settings.cajaSims = [{ name: 'Opción vieja', rate: 9, limit: null }]; delete s.wealth; const j = JSON.stringify(s);
   assert.ok(O.options(s).some(o => o.name === 'Opción vieja')); O.opportunities(s); O.compare(s, { amount: 10 }); O.position(s); assert.equal(JSON.stringify(s), j);
 });
+test('Revisión: el seguro es por institución en el simulador y al comparar', () => {
+  const s = base(); s.accounts[2].limit = null; C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'a', amt: 2800000, date: ago(90) }); C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'p', amt: 3000000, date: ago(90) }); R.setCfg(s, 'udi', 8.5);
+  const r = O.simulateMoves(s, []).before.risk; assert.deepEqual([r.protegido, r.sin_proteccion], [3400000, 2600000]);
+  const z = base(); C.addTx(z, { kind: 'ajuste', sub: 'inicial', acc: 'a', amt: 2800000, date: ago(90) }); R.setCfg(z, 'udi', 8.5);
+  const c = O.compare(z, { amount: 3000000, currentId: 'acc:a' }).rows.find(x => x.o.id === 'acc:p'); assert.equal(c.uncovered, 0); assert.ok(!c.vs.worse.some(w => w.includes('fuera')));
+});
+test('Revisión: nunca se mezclan cifras antes y después de impuestos', () => {
+  const s = base(); s.accounts[1].rate = 10; s.accounts[2].archived = true;
+  O.saveProduct(s, { name: 'Sin dato', kind: 'ahorro', rate: 10 }); O.saveProduct(s, { name: 'Con dato', kind: 'ahorro', rate: 10.5, tax: 'retencion' });
+  const p = s.wealth.products[0].id; near(O.simulateMoves(s, [{ from: 'acc:a', to: p, amt: 100000 }]).delta.yearly, 0, 1);
+  assert.equal(O.compare(s, { amount: 100000 }).rows[0].o.name, 'Con dato'); assert.equal(O.split(s, { amount: 100000 }).rows[0].o.name, 'Con dato');
+  assert.equal(O.opportunities(s).find(o => o.dest).dest, s.wealth.products[1].id);
+});
 console.log(`\n${passed} pruebas pasaron`);

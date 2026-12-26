@@ -54,7 +54,13 @@ function adopt(win, lose) {
   const ids = new Set((win.tx || []).map(t => t.id));
   const accs = new Set((win.accounts || []).map(a => a.id));
   const extra = (lose.tx || []).filter(t => (t.ts || 0) > R && !ids.has(t.id) && accs.has(t.acc) && (!t.to || accs.has(t.to)));
-  return extra.length ? { ...win, tx: [...win.tx, ...extra] } : win;
+  const w = lose.wealth, late = w && {
+    refs: (w.refs || []).filter(x => (x.at || 0) > R), reserves: (w.reserves || []).filter(x => (x.at || 0) > R), products: (w.products || []).filter(x => (x.upd || 0) > R),
+    cfg: Object.fromEntries(Object.entries(w.cfg || {}).filter(([, x]) => (x?.upd || 0) > R))
+  };
+  const more = late && (late.refs.length || late.reserves.length || late.products.length || Object.keys(late.cfg).length);
+  if (!extra.length && !more) return win;
+  return { ...win, ...(extra.length ? { tx: [...win.tx, ...extra] } : {}), ...(more ? { wealth: mergeWealth(win.wealth, late) } : {}) };
 }
 const byUpd = fallbackNewer => (x, y) => { const a = x.upd || 0, b = y.upd || 0; return b > a ? y : a > b ? x : fallbackNewer(x, y); };
 // Motor de rendimientos: se une por elemento. Las referencias y reservas nunca se pierden aunque

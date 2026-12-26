@@ -29,7 +29,7 @@ export function wealthUI(ctx) {
     return `<div class="stats pick">
       ${stat('trabajo', 'Dinero trabajando', M(w.working), parked > 0 ? `${M(parked)} sin rendimiento conocido` : w.est ? `~${M(w.est.monthly)} al mes estimado` : 'Todo tu capital')}
       ${stat('generado', 'Dinero generado', SM(y.generated), 'Desde que usas la app')}
-      ${stat('disfrutar', 'Disponible para disfrutar', d.available == null ? '<span class="mut">Por definir</span>' : M(d.available), d.available == null ? (d.mode === 'real' && d.missing[0]?.includes('inflación') ? 'Falta la inflación' : 'Elige un capital de referencia') : d.reserved.left ? `${M(d.reserved.left)} ya reservados` : d.uncertain > 0 ? 'Podría incluir capital' : why[d.status] || 'Sin tocar tu capital protegido')}
+      ${stat('disfrutar', 'Disponible para disfrutar', d.available == null ? '<span class="mut">Por definir</span>' : M(d.available), d.available == null ? (d.status === 'falta_dato' ? 'Falta el dato de una inversión' : d.missing[0]?.includes('inflación') ? 'Falta la inflación' : 'Elige un capital de referencia') : d.reserved.left ? `${M(d.reserved.left)} ya reservados` : d.uncertain > 0 ? 'Podría incluir capital' : why[d.status] || 'Sin tocar tu capital protegido')}
       ${stat('oport', 'Oportunidades de mejora', String(sm.count), sm.best ? `La mayor: hasta ~${M(sm.best.yearly)} al año` : sm.count ? 'Datos y avisos por revisar' : 'Nada por ahora')}
     </div>`;
   }
@@ -100,7 +100,7 @@ export function wealthUI(ctx) {
   function enjoySheet() {
     const s = S(), d = R.distributable(s), res = d.reserved;
     const say = {
-      pendiente: d.missing[0], disponible: d.uncertain > 0 ? 'Ojo: una parte podría ser capital que aportaste, no rendimiento.' : 'Puedes usarlo sin bajar de tu capital protegido.',
+      pendiente: d.missing[0], falta_dato: d.missing[0], disponible: d.uncertain > 0 ? 'Ojo: una parte podría ser capital que aportaste, no rendimiento.' : 'Puedes usarlo sin bajar de tu capital protegido.',
       sin_margen: 'Hoy no hay margen: tu patrimonio no supera el capital que proteges. Retirar significaría reducirlo.',
       no_realizado: 'Tu patrimonio supera lo que proteges, pero esa ganancia no está realizada: no es efectivo.',
       reservado: 'Todo tu margen ya está reservado.', sin_efectivo: 'Hay rendimiento, pero no en efectivo disponible.'
@@ -111,7 +111,7 @@ export function wealthUI(ctx) {
       ${d.lines.length ? more('Cómo se calcula', `${d.lines.map(([l, v]) => kv(esc(l), M(v))).join('')}${kv('Rendimiento repartible', M(Math.max(0, r2(d.margin - res.left))), 'total')}${kv('Efectivo disponible en tu patrimonio', M(d.liquid))}<p class="small">Se toma el menor de los dos${res.left ? ', sin contar lo reservado' : ''}. Como parte de lo que vale hoy tu patrimonio, las pérdidas y lo que ya retiraste se descuentan solos.</p>`, true) : ''}
       ${notes(d.limits)}
       <div class="btns" style="margin-top:14px">
-        ${d.available == null ? '<button class="btn" id="eref">Elegir capital de referencia</button>' : ''}
+        ${d.available == null && d.status === 'pendiente' && !d.missing[0].includes('inflación') ? '<button class="btn" id="eref">Elegir capital de referencia</button>' : ''}
         ${d.available > 0 ? '<button class="btn" id="eres">Reservar una parte</button>' : ''}
         ${d.available > 0 || res.left > 0 ? '<button class="btn sec2" id="ewd">Pasar a mi dinero personal</button>' : ''}
         ${d.available > 0 ? '<button class="btn sec2" id="edis">Comparar: reinvertir o disfrutar</button>' : ''}
@@ -133,7 +133,7 @@ export function wealthUI(ctx) {
     const s = S(), d = R.distributable(s), res = d.reserved, b = C.balances(s);
     const from = s.accounts.filter(a => a.block === 'patrimonio' && ['ahorro', 'inversion'].includes(a.type) && !a.archived && a.liq !== 'congelada' && b[a.id] > 0).sort((x, y) => b[y.id] - b[x.id]), to = s.accounts.filter(a => a.block !== 'patrimonio' && ['debito', 'efectivo', 'ahorro'].includes(a.type) && !a.archived);
     openSheet('Pasar a mi dinero personal', `<p class="lbl" style="margin-bottom:12px">Primero haz la transferencia en tu banco; aquí solo se registra. No es un ingreso: cuando lo gastes, registra el gasto normal.</p>
-      ${field('Monto', 'wa', res.left || '', 'class="amount-in" inputmode="decimal" placeholder="$0"')}${sel('Sale de', 'wf', from.map(a => [a.id, `${a.name} · ${fmt(b[a.id])}`]))}${sel('Llega a', 'wt', to.map(a => [a.id, a.name]))}${field('Fecha', 'wd', todayStr(), 'type="date"')}
+      ${field('Monto', 'wa', res.left || '', 'class="amount-in" inputmode="decimal" placeholder="$0"')}${sel('Sale de', 'wf', from.map(a => [a.id, `${a.name} · ${fmt(b[a.id])}`]))}${sel('Llega a', 'wt', to.map(a => [a.id, a.name]))}${field('Fecha', 'wd', todayStr(), `type="date" max="${todayStr()}"`)}
       <p class="small" id="wi"></p><p class="err" id="we"></p><div class="btns"><button class="btn" id="wo">Registrar transferencia</button></div>`, sh => {
       const read = () => ({ acc: $('#wf', sh).value, to: $('#wt', sh).value, amt: num($('#wa', sh).value), date: $('#wd', sh).value || todayStr() });
       const info = () => { const c = R.checkWithdraw(S(), read()); $('#wi', sh).innerHTML = c.max == null ? '' : `Máximo sin tocar tu capital protegido: ${M(c.max)}${c.fromReserve ? ` · ${M(c.fromReserve)} salen de tu reserva` : ''}`; };
@@ -201,7 +201,7 @@ export function wealthUI(ctx) {
           ${d.available > 0 ? kv('Hoy: disfrutar / sigue invertido', `<span>${M(q.now)} / ${M(q.stays)}</span>`) : ''}
           ${kv(`Patrimonio en ${years(Y)}`, M(a.v))}${a.real != null ? kv('En pesos de hoy', M(a.real)) : ''}
           ${q.reinvest < 100 ? kv('Disfrutado en total', M(a.enjoyed)) + kv('Patrimonio que dejas de tener', M(-a.cost)) : ''}
-          ${more('Más detalle', `${kv('Aporta el interés compuesto', M(a.compound))}${q.reinvest < 100 ? kv('Costo de no reinvertir, aparte de lo disfrutado', M(a.costNet)) : ''}
+          ${more('Más detalle', `${kv('Ganado por rendimientos reinvertidos', M(a.compound))}${q.reinvest < 100 ? kv('Costo de no reinvertir, aparte de lo disfrutado', M(a.costNet)) : ''}
             ${d.protected != null ? kv(d.mode === 'real' ? 'Conserva tu poder de compra' : 'Conserva tu capital protegido', a.keeps ? '<span class="pos">Sí</span>' : '<span class="neg">No</span>') : ''}
             ${q.target !== undefined && num($('#dt', sh).value) > 0 ? kv('Llegas a tu meta en', q.target == null ? na('Más de 60 años') : `<span>${q.target === 0 ? 'Ya la alcanzaste' : years(q.target)}</span>`) : ''}
             ${g && q.now > 0 ? kv(`Hoy cubriría de tu meta "${esc(g[0].name)}"`, `<span>${Math.min(100, Math.round(q.now / g[1] * 100))}% de lo que falta</span>`) : ''}`)}</div>`; }).join('')}
@@ -347,7 +347,7 @@ export function wealthUI(ctx) {
           ${a.future.map((_, i) => row(`Patrimonio en ${years(a.future[i].y)}`, q => M(q.future[i].v))).join('')}</tbody></table>
           ${b.breaks > 0 ? `<p class="note warn">Reduciría tu capital protegido en ${M(b.breaks)}.</p>` : b.protected != null ? `<p class="note">Tu capital protegido (${M(b.protected)}) se conserva.</p>` : '<p class="note">Sin capital de referencia no se puede saber si toca tu capital.</p>'}
           ${b.out ? `<p class="small">${M(b.out)} saldrían a tu dinero personal.</p>` : ''}
-          <p class="small">Rendimiento ${a.afterTax && b.afterTax ? 'después de ISR retenido' : 'antes de impuestos en al menos una parte'}. ${b.noRate ? `${M(b.noRate)} no tienen tasa registrada y cuentan como 0.` : ''}</p>${more('Supuestos', notes(['Las tasas se mantienen; una promoción solo cuenta mientras está vigente.', ...b.notes], ''))}`;
+          <p class="small">Rendimiento ${a.afterTax && b.afterTax ? 'después de ISR retenido' : 'antes de impuestos: falta el dato fiscal de alguna cuenta'}. ${b.noRate ? `${M(b.noRate)} no tienen tasa registrada y cuentan como 0.` : ''}</p>${more('Supuestos', notes(['Las tasas se mantienen; una promoción solo cuenta mientras está vigente.', ...b.notes], ''))}`;
       };
       const set = o => { re = !!o?.reinvest; $('#mt', sh).value = o?.to || ''; if (o?.to) { $('#mf', sh).value = o.from; $('#ma', sh).value = r2(o.amt); } else $('#ma', sh).value = ''; draw(); };
       $$('[data-pz]', sh).forEach(b => b.onclick = () => { $$('[data-pz]', sh).forEach(z => z.setAttribute('aria-pressed', z === b)); set(presets[+b.dataset.pz][1]); });
