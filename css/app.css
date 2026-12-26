@@ -54,6 +54,7 @@ button.item:active{background:var(--fill)}
 .item .tx{flex:1;display:grid;gap:1px}
 .item .tx b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .item .tx span{font-size:14px;color:var(--g2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item.wrap .tx span{white-space:normal}
 .item .amt{font-weight:600;text-align:right}
 .item .amt small{display:block;font-size:13px;font-weight:400;color:var(--g2)}
 .day{font-size:13px;color:var(--g2);padding:18px 0 6px;font-weight:600}
