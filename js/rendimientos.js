@@ -1,0 +1,395 @@
+// Motor de rendimientos. Funciones puras y deterministas sobre el estado de la app:
+// solo leen los movimientos registrados; ninguna estimación se convierte en dinero.
+//
+// Ideas que lo sostienen:
+//  1. El dinero existe una sola vez. "Capital", "reservado" o "para disfrutar" son etiquetas
+//     sobre el mismo patrimonio, nunca se suman a él.
+//  2. Margen = lo que vale hoy tu patrimonio − el capital que proteges. Como parte del valor actual,
+//     ya descuenta pérdidas y retiros anteriores: un rendimiento no puede repartirse dos veces.
+//  3. Una ganancia no realizada es patrimonio, no efectivo: se muestra aparte y no se reparte.
+//  4. Si falta un dato se dice; no se supone.
+import * as C from './core.js';
+const { r2, todayStr, addDays, diffDays, monthStart, monthOf, liveTx, uid, now } = C;
+
+const accById = (s, id) => s.accounts.find(a => a.id === id);
+const isPat = a => !!a && a.block === 'patrimonio';
+const sum = (a, f = x => x) => r2(a.reduce((x, y) => x + f(y), 0));
+const pos = n => Math.max(0, n);
+
+export const wealth = s => (s.wealth ||= C.emptyWealth());
+// Parámetros: { clave: { v, date, upd } }
+export const cfg = (s, k, def = null) => s.wealth?.cfg?.[k]?.v ?? def;
+export const cfgDate = (s, k) => s.wealth?.cfg?.[k]?.date || null;
+export function setCfg(s, k, v, date = todayStr()) {
+  const w = wealth(s);
+  if ((w.cfg[k]?.v ?? null) === (v ?? null) && (w.cfg[k]?.date || null) === date) return;
+  w.cfg = { ...w.cfg, [k]: { v: v ?? null, date, upd: now() } };
+}
+export const inflation = s => s.settings?.infl?.pct ?? null;
+
+// ---------- Movimientos que no son capital ni rendimiento claro ----------
+// Costos de la cuenta (ISR retenido, comisiones): ajuste negativo marcado. No es gasto personal.
+export const COST_SUBS = { isr: 'ISR retenido', comision_cta: 'Comisión de la cuenta' };
+const isInitial = t => t.kind === 'ajuste' && (t.sub === 'inicial' || t.sub === 'inicial_rend');
+export function costs(s, asOf = todayStr(), from = null) {
+  const o = { isr: 0, comision_cta: 0 };
+  for (const t of liveTx(s)) if (t.kind === 'ajuste' && t.sub in COST_SUBS && t.date <= asOf && (!from || t.date > from) && isPat(accById(s, t.acc))) o[t.sub] = r2(o[t.sub] - t.amt);
+  return { ...o, total: r2(o.isr + o.comision_cta) };
+}
+const unclassified = (s, asOf) => sum(liveTx(s).filter(t => t.kind === 'ajuste' && !isInitial(t) && !(t.sub in COST_SUBS) && t.date <= asOf && isPat(accById(s, t.acc))), t => t.amt);
+
+// ---------- Posiciones: ganancia no realizada por posición ----------
+// basis: 'costo' (costo conocido) | 'registro' (solo se sabe desde que la registraste) | null
+export function positionGains(s, asOf = todayStr()) {
+  return Object.values(C.holdings(s, asOf)).filter(p => p.qty > 0 && isPat(accById(s, p.acc))).map(p => {
+    let gain = null, basis = null;
+    if (p.unrealized != null) { gain = p.unrealized; basis = 'costo'; }
+    else if (p.value != null && p.costPending) {
+      if (p.usd.any) { if (p.usd.baseKnown) { gain = r2(p.value - p.usd.baseMxn); basis = 'registro'; } }
+      else { gain = r2(p.value - p.cost); basis = 'registro'; }
+    }
+    return { ticker: p.ticker, acc: p.acc, qty: p.qty, value: p.value ?? p.cost, priced: p.value != null, gain, basis };
+  });
+}
+
+// ---------- Capital de referencia ----------
+// Dinero que entró menos capital que salió (saldos iniciales a su valor al registrarlos).
+const netFlow = bd => r2(bd.start + bd.newContrib);
+const firstDate = s => liveTx(s).filter(t => isPat(accById(s, t.acc)) || isPat(accById(s, t.to))).map(t => t.date).sort()[0] || null;
+export const refHistory = s => (s.wealth?.refs || []).filter(r => !r.del).slice().sort((a, b) => a.at - b.at);
+export const activeRef = s => { const r = refHistory(s).at(-1); return r && !r.off ? r : null; };
+
+// Foto del patrimonio en la fecha elegida. Solo hay precios actuales: en una fecha pasada con
+// posiciones no se conoce el valor real y no se inventa.
+function snapshot(s, date) {
+  const bd = C.patrimonyBreakdown(s, date), g = positionGains(s, date);
+  const today = date === todayStr();
+  const known = today ? !bd.estimated : !g.length;
+  return {
+    flow: netFlow(bd), adj: unclassified(s, date), cashed: confirmedBetween(s, '0000-01-01', date).total,
+    value: known ? bd.value : null, generated: known ? bd.generated : null,
+    pos: today ? Object.fromEntries(g.filter(x => x.gain != null).map(x => [x.ticker, { qty: x.qty, gain: x.gain }])) : {}
+  };
+}
+export function previewReference(s, { date = todayStr(), capital, protect = null }) {
+  const errs = [], warns = [];
+  const first = firstDate(s);
+  if (!first) errs.push('Aún no tienes capital patrimonial registrado.');
+  if (!(capital > 0)) errs.push('Escribe un capital de referencia mayor a cero.');
+  if (protect != null && !(protect >= 0)) errs.push('El capital a proteger no es válido.');
+  if (!/^\d{4}-\d\d-\d\d$/.test(date || '')) errs.push('Falta la fecha.');
+  else if (date > todayStr()) errs.push('La fecha no puede ser futura.');
+  else if (first && date < first) errs.push(`Tus registros empiezan el ${first}: no se puede medir desde antes.`);
+  if (errs.length) return { errs, warns, snap: null, ref: null };
+  const snap = snapshot(s, date);
+  const ref = { id: 'preview', at: now(), date, capital: r2(capital), protect: protect == null ? null : r2(protect), snap };
+  if (snap.value == null) warns.push('En esa fecha tenías inversiones y la app no conoce su precio de entonces: el rendimiento desde esa fecha solo contará lo cobrado y lo vendido.');
+  if (protect != null && protect < capital) warns.push('Proteges menos que tu referencia: para no repartir capital como si fuera rendimiento, se usa la referencia como mínimo.');
+  if (snap.value != null && capital > snap.value) warns.push('Tu referencia es mayor que el valor de esa fecha: no habrá margen hasta recuperar la diferencia.');
+  // ¿La nueva referencia esconde una pérdida o vuelve "ganancia" lo que era capital?
+  const prev = activeRef(s);
+  let lowers = 0;
+  if (prev) {
+    const a = protectedBase(s, prev, todayStr()).nominal, b = protectedBase(s, ref, todayStr()).nominal;
+    if (b < a - 0.01) { lowers = r2(a - b); warns.push(`Queda $${lowers.toLocaleString('es-MX')} por debajo de tu referencia anterior. Esa diferencia no es rendimiento: la referencia anterior se conserva en el historial y se sigue comparando.`); }
+  }
+  const pat = C.patrimony(s);
+  if (!pat.histUnknown && protectedBase(s, ref, todayStr()).nominal < pat.netContrib - 0.01) warns.push('Es menor al capital que registraste como aportado. Tu capital histórico conocido sigue mandando.');
+  return { errs, warns, snap, ref, lowers };
+}
+// Se agrega al historial; nunca reemplaza ni borra las anteriores, ni toca saldos o movimientos.
+export function setReference(s, p) {
+  const v = previewReference(s, p);
+  if (v.errs.length) return v;
+  const ref = { ...v.ref, id: uid(), upd: v.ref.at, note: (p.note || '').trim() || null };
+  wealth(s).refs = [...(s.wealth.refs || []), ref];
+  s.log.push({ at: ref.at, op: 'referencia', id: ref.id });
+  return { ...v, ref };
+}
+export function clearReference(s) {
+  if (!activeRef(s)) return null;
+  const at = now(), x = { id: uid(), at, upd: at, off: true, date: todayStr() };
+  wealth(s).refs = [...s.wealth.refs, x]; s.log.push({ at, op: 'referencia', id: x.id });
+  return x;
+}
+const grow = (from, to, infl) => Math.pow(1 + infl / 100, pos(diffDays(from, to)) / 365);
+// Flujos de capital con fecha (para actualizar cada peso por inflación desde que entró)
+function datedFlows(s, after, asOf, atCost) {
+  const out = [];
+  for (const t of liveTx(s)) {
+    if (t.date > asOf || (after && t.date <= after)) continue;
+    const a = isPat(accById(s, t.acc)), b = isPat(accById(s, t.to));
+    if (a && t.kind === 'ajuste' && (t.sub === 'inicial' || (t.sub === 'inicial_rend' && !atCost))) out.push([t.date, t.amt]);
+    if (a && t.kind === 'posicion') out.push([t.date, atCost ? (t.cost > 0 ? t.cost : t.valIni || 0) : (t.valIni > 0 ? t.valIni : t.cost || 0)]);
+    if (a && t.kind === 'ingreso') out.push([t.date, t.amt]);
+    if (t.kind === 'transfer' && b && !a) out.push([t.date, t.amt]);
+    if (t.kind === 'transfer' && a && !b && t.sub !== 'retiro_rend') out.push([t.date, -t.amt]);
+  }
+  return out;
+}
+// Capital protegido con una referencia: referencia (o el monto mayor que elijas) + aportaciones − retiros de capital
+export function protectedBase(s, ref, asOf = todayStr(), infl = null) {
+  const start = Math.max(ref.capital, ref.protect || 0);
+  const flow = r2(netFlow(C.patrimonyBreakdown(s, asOf)) - ref.snap.flow);
+  const nominal = pos(r2(start + flow));
+  let index = 0;
+  if (infl != null) {
+    index = start * (grow(ref.date, asOf, infl) - 1);
+    for (const [d, v] of datedFlows(s, ref.date, asOf, false)) index += v * (grow(d, asOf, infl) - 1);
+  }
+  return { start, flow, nominal, index: r2(pos(index)), total: r2(nominal + pos(r2(index))) };
+}
+
+// ---------- Reservas para disfrutar ----------
+// Reservar es apartar con una etiqueta; el dinero sigue en tu patrimonio. Lo reservado baja solo
+// cuando de verdad lo retiras (transferencia marcada con fromReserve).
+export const reserveList = s => (s.wealth?.reserves || []).filter(r => !r.del);
+const reserveUse = t => (t.kind === 'transfer' && t.sub === 'retiro_rend' && t.fromReserve > 0 ? Math.min(t.amt, t.fromReserve) : 0);
+export function reserved(s) {
+  const made = sum(reserveList(s), r => r.amt);
+  const used = sum(liveTx(s).filter(t => isPat(accById(s, t.acc)) && !isPat(accById(s, t.to))), reserveUse);
+  return { made, used, left: pos(r2(made - used)) };
+}
+
+// ---------- Rendimiento generado, por origen ----------
+export function yields(s, asOf = todayStr()) {
+  const bd = C.patrimonyBreakdown(s, asOf), f = C.patrimonyFlows(s, null, asOf), h = Object.values(C.holdings(s, asOf)).filter(p => isPat(accById(s, p.acc)));
+  const sold = h.flatMap(p => p.sold), gains = positionGains(s, asOf), k = costs(s, asOf), adj = unclassified(s, asOf);
+  const ref = activeRef(s);
+  const out = {
+    value: bd.value, estimated: bd.estimated,
+    interest: f.intereses, dividends: f.dividendos,
+    realizedGain: sum(sold, x => pos(x.res)), realizedLoss: sum(sold, x => Math.min(0, x.res)), realizedPending: h.some(p => p.realizedPending),
+    unrealizedGain: sum(gains, x => pos(x.gain || 0)), unrealizedLoss: sum(gains, x => Math.min(0, x.gain || 0)), unrealizedPending: gains.filter(x => x.basis !== 'costo').map(x => x.ticker),
+    fx: bd.splitUnknown ? null : bd.fxEffect,
+    fees: r2(sum(h, p => p.fees) + k.comision_cta), feesUSD: sum(h, p => p.usd.fees), taxes: k.isr, accFees: k.comision_cta, adj,
+    generated: bd.generated, before: bd.histKnown, beforeUnknown: bd.capUnknown,
+    withdrawn: r2(f.retirosRend), spentDirect: f.gastosPagados, reinvested: bd.reinvested,
+    capKnown: bd.capKnown, start: bd.start, contributed: r2(f.aportaciones + f.ingresosDirectos), capitalOut: f.retirosCap
+  };
+  // Lo que explica el resultado de tus inversiones (precio y tipo de cambio) es el resto: así todo suma exacto
+  out.market = r2(out.generated - out.interest - out.dividends - out.adj + k.total);
+  if (ref) {
+    const cashed = r2(confirmedBetween(s, '0000-01-01', asOf).total - ref.snap.cashed);
+    out.sinceRef = { date: ref.date, generated: ref.snap.generated != null ? r2(bd.generated - ref.snap.generated) : null, cashed, contributed: 0, capitalOut: 0 };
+    for (const [, v] of datedFlows(s, ref.date, asOf, false)) if (v > 0) out.sinceRef.contributed = r2(out.sinceRef.contributed + v); else out.sinceRef.capitalOut = r2(out.sinceRef.capitalOut - v);
+    // Lo que ya excedía tu referencia ese día. No se puede afirmar qué parte fue rendimiento.
+    out.sinceRef.surplusBefore = ref.snap.value != null ? r2(ref.snap.value - ref.capital) : null;
+  }
+  return out;
+}
+
+// Rendimiento confirmado (cobrado o realizado) en un periodo: nada estimado
+export function confirmedBetween(s, from, to) {
+  const f = C.patrimonyFlows(s, from, to);
+  const real = sum(Object.values(C.holdings(s, to)).filter(p => isPat(accById(s, p.acc))).flatMap(p => p.sold).filter(x => x.date >= from), x => x.res);
+  const k = costs(s, to, addDays(from, -1)).total;
+  return { interest: f.intereses, dividends: f.dividendos, realized: real, costs: k, total: r2(f.intereses + f.dividendos + real - k) };
+}
+
+// ---------- Dinero trabajando ----------
+// earning: con tasa registrada · invested: en posiciones · idle: sin rendimiento registrado
+export function working(s, asOf = todayStr()) {
+  const v = C.accountValues(s, asOf), rows = [];
+  for (const a of s.accounts) {
+    if (!isPat(a) || a.archived) continue;
+    const x = v[a.id], cash = pos(x.cash), r = { acc: a, value: x.value, earning: 0, invested: 0, idle: 0, unknown: 0, yearly: 0 };
+    if (a.type === 'inversion') {
+      const usd = sum(positionGains(s, asOf).filter(p => p.acc === a.id && (p.ticker === C.CASH_USD || s.assets[p.ticker]?.cls === 'efectivo')), p => p.value);
+      r.invested = r2(x.pos - usd); r.idle = r2(cash + usd);
+    } else if (a.type === 'ahorro') {
+      const rate = C.rateAt(a, asOf);
+      if (rate == null) r.unknown = cash;
+      else {
+        const inside = a.limit > 0 ? Math.min(cash, a.limit) : cash, over = r2(cash - inside);
+        if (rate > 0) r.earning = inside; else r.idle = inside;
+        if (over > 0) { if (a.rateOver == null) r.unknown = over; else if (a.rateOver > 0) r.earning = r2(r.earning + over); else r.idle = r2(r.idle + over); }
+        r.yearly = r2(inside * rate / 100 + over * (a.rateOver || 0) / 100);
+      }
+    } else r.unknown = pos(x.value);
+    rows.push(r);
+  }
+  const t = k => sum(rows, r => r[k]);
+  const out = { rows, earning: t('earning'), invested: t('invested'), idle: t('idle'), unknown: t('unknown'), yearly: t('yearly') };
+  out.working = r2(out.earning + out.invested);
+  out.rate = out.earning > 0 ? out.yearly / out.earning * 100 : null; // tasa promedio de lo que tiene tasa
+  // Estimado con las tasas que registraste, antes de impuestos y sin reinvertir. Las inversiones no se estiman.
+  out.est = out.yearly > 0 ? { daily: r2(out.yearly / 365), weekly: r2(out.yearly / 365 * 7), monthly: r2(out.yearly / 12), yearly: out.yearly } : null;
+  return out;
+}
+
+// ---------- Dinero disponible para disfrutar ----------
+// lines explica cada paso. available = null cuando no se puede determinar.
+export function distributable(s, asOf = todayStr()) {
+  const bd = C.patrimonyBreakdown(s, asOf), pt = C.patrimony(s, asOf), ref = activeRef(s);
+  const mode = cfg(s, 'protectMode', 'nominal'), infl = inflation(s), gains = positionGains(s, asOf);
+  const limits = [], missing = [];
+  const res = reserved(s), liquid = bd.liquidNow;
+  const out = { mode, value: bd.value, ref, reserved: res, liquid, limits, missing, lines: [], available: null, status: 'pendiente', basis: null, protected: null };
+  const histKnown = !pt.histUnknown;
+  if (!ref && !histKnown) {
+    missing.push('No se conoce cuánto capital aportaste. Elige un capital de referencia para poder evaluar retiros.');
+    return out;
+  }
+  if (mode === 'real' && infl == null) { missing.push('Elegiste proteger tu poder adquisitivo: falta la inflación anual.'); return out; }
+  const adjAll = unclassified(s, asOf);
+  // Cada forma de medir el capital da un margen; manda la más conservadora
+  const measure = (basis, base, index, unreal, adj) => {
+    const prot = r2(base + index), surplus = r2(bd.value - prot);
+    return { basis, base, index, protected: prot, surplus, unreal, adj: pos(adj), margin: r2(surplus - unreal - pos(adj)) };
+  };
+  const cands = [];
+  if (ref) {
+    const pb = protectedBase(s, ref, asOf, mode === 'real' ? infl : null);
+    // Parte de la referencia que ya eran ganancias no realizadas ese día: hoy es capital, no se descuenta otra vez
+    const g0 = sum(Object.values(ref.snap.pos), p => pos(p.gain)), book0 = ref.snap.value != null ? r2(ref.snap.value - g0) : null;
+    const cons = book0 != null && g0 > 0 ? Math.min(1, pos(ref.capital - book0) / g0) : 0;
+    const unreal = sum(gains, p => { const o = ref.snap.pos[p.ticker]; return pos((p.gain || 0) - (o ? pos(o.gain) * cons * Math.min(1, p.qty / o.qty) : 0)); });
+    cands.push(measure('referencia', pb.nominal, pb.index, unreal, adjAll - ref.snap.adj));
+  }
+  const gAll = sum(gains, p => pos(p.gain || 0));
+  if (histKnown) {
+    const idx = mode === 'real' ? r2(pos(datedFlows(s, null, asOf, true).reduce((x, [d, v]) => x + v * (grow(d, asOf, infl) - 1), 0))) : 0;
+    cands.push(measure('historico', pt.netContrib, idx, gAll, adjAll));
+  } else {
+    // Aunque falte parte del capital, nunca se reparte por debajo de lo que sí se sabe que aportaste
+    const floor = pos(r2(bd.capKnown + bd.newContrib));
+    if (floor > 0) cands.push(measure('conocido', floor, 0, gAll, adjAll));
+  }
+  const m = cands.reduce((a, b) => (b.margin < a.margin ? b : a));
+  const tax = cfg(s, 'taxReserve') || 0;
+  const margin = r2(m.margin - tax);              // rendimiento realizado por encima de lo protegido
+  const free = r2(margin - res.left);
+  const cash = r2(liquid - res.left);
+  Object.assign(out, {
+    basis: m.basis, protected: m.protected, base: m.base, index: m.index, surplus: m.surplus, unrealized: m.unreal, unclassified: m.adj, tax, margin,
+    available: pos(Math.min(free, cash)), cappedByCash: free > 0 && cash < free,
+    reserveShort: pos(r2(res.left - pos(Math.min(margin, liquid)))), // reserva que ya no está cubierta (por pérdidas posteriores o falta de efectivo)
+    measures: cands
+  });
+  out.status = out.available > 0 ? 'disponible' : m.surplus <= 0 ? 'sin_margen' : margin <= 0 ? 'no_realizado' : free <= 0 ? 'reservado' : 'sin_efectivo';
+  out.lines = [
+    ['Tu patrimonio hoy', bd.value],
+    [m.basis === 'referencia' ? 'Capital de referencia y aportaciones posteriores' : m.basis === 'historico' ? 'Capital que aportaste' : 'Capital aportado que sí se conoce', -m.base],
+    ...(m.index ? [['Ajuste por inflación para conservar su valor', -m.index]] : []),
+    ...(m.unreal ? [['Ganancias no realizadas (no son efectivo)', -m.unreal]] : []),
+    ...(m.adj ? [['Ajustes sin clasificar', -m.adj]] : []),
+    ...(tax ? [['Impuestos que quieres apartar', -tax]] : []),
+    ...(res.left ? [['Ya reservado para disfrutar', -res.left]] : [])
+  ];
+  if (!histKnown) limits.push(`Tu capital histórico es desconocido: el cálculo se mide contra ${ref ? 'la referencia que elegiste' : 'lo que sí se conoce'} y no demuestra cuánto has ganado en total.`);
+  if (!tax) limits.push('No se descuentan impuestos: la app no conoce tu situación fiscal. Puedes apartar un monto.');
+  // Lo que ya excedía tu referencia el día que la elegiste no se sabe si era rendimiento o capital
+  out.uncertain = !histKnown && ref ? Math.min(out.available, ref.snap.value == null ? out.available : pos(r2(ref.snap.value - Math.max(ref.capital, ref.protect || 0)))) : 0;
+  if (out.uncertain > 0) limits.push('Parte del disponible ya estaba por encima de tu referencia cuando la elegiste: podría ser capital que aportaste, no rendimiento.');
+  if (bd.estimated) limits.push('Falta el precio de alguna inversión: se usó su costo.');
+  if (gains.some(p => p.priced && p.gain == null)) limits.push('No se conoce el costo de alguna inversión: su ganancia no realizada no se puede separar.');
+  if (ref && ref.snap.value == null) limits.push('No se conoce el valor de tus inversiones en la fecha de referencia: se descuentan todas sus ganancias no realizadas.');
+  if (mode === 'real') limits.push(`Inflación supuesta de ${infl}% anual constante.`);
+  if (m.adj) limits.push('Hay ajustes de saldo sin clasificar. Si fueron rendimientos, regístralos como tales para que cuenten.');
+  // Comparación contra referencias anteriores: cambiar la fecha no borra lo que pasó
+  out.vsPrevious = refHistory(s).filter(r => !r.off && r.id !== ref?.id).map(r => ({ date: r.date, at: r.at, capital: r.capital, surplus: r2(bd.value - protectedBase(s, r, asOf).nominal) }));
+  return out;
+}
+
+// Reinversión mínima: lo que falta para que el capital protegido conserve su poder de compra.
+export function reinvestNeed(s, asOf = todayStr()) {
+  const d = distributable(s, asOf), infl = inflation(s);
+  if (d.available == null) return { need: null, why: d.missing[0] };
+  if (infl == null) return { need: null, why: 'Agrega la inflación anual para saberlo.' };
+  if (d.mode === 'real') return { need: 0, included: true, yearly: r2(d.protected * infl / 100), why: 'Lo necesario ya está descontado del disponible.' };
+  const ref = d.basis === 'referencia' ? protectedBase(s, d.ref, asOf, infl).index : d.basis === 'historico' ? r2(pos(datedFlows(s, null, asOf, true).reduce((x, [a, v]) => x + v * (grow(a, asOf, infl) - 1), 0))) : null;
+  return { need: ref == null ? null : Math.min(d.available, ref), yearly: r2(d.protected * infl / 100), why: 'Para que tu capital compre lo mismo que cuando lo pusiste.' };
+}
+
+// ---------- Acciones (siempre las inicia la persona) ----------
+export function reserve(s, amt, note = '') {
+  const d = distributable(s); amt = r2(amt || 0);
+  if (!(amt > 0)) return { err: 'Escribe un monto mayor a cero.' };
+  if (d.available == null) return { err: d.missing[0] };
+  if (amt > d.available + 0.001) return { err: d.available > 0 ? 'Es más de lo que puedes disfrutar sin tocar tu capital protegido.' : 'Hoy no hay margen para reservar sin reducir tu capital protegido.' };
+  const at = now(), x = { id: uid(), at, upd: at, date: todayStr(), amt, note: note.trim() || null };
+  wealth(s).reserves = [...(s.wealth.reserves || []), x]; s.log.push({ at, op: 'reserva', id: x.id });
+  return { reserve: x };
+}
+// Libera (regresa a "sigue invertido") hasta lo que quede reservado
+export function release(s, amt) {
+  const left = reserved(s).left; amt = Math.min(r2(amt || 0), left);
+  if (!(amt > 0)) return { err: 'No hay nada que liberar.' };
+  const at = now(), x = { id: uid(), at, upd: at, date: todayStr(), amt: -amt, note: 'Liberado' };
+  wealth(s).reserves = [...s.wealth.reserves, x]; s.log.push({ at, op: 'reserva', id: x.id });
+  return { reserve: x };
+}
+// Retiro real: UNA transferencia de patrimonio a otro bloque. No es ingreso ni gasto; lo que compres después sí será gasto.
+export function checkWithdraw(s, { acc, to, amt, date = todayStr() }) {
+  const a = accById(s, acc), b = accById(s, to), errs = [];
+  amt = r2(amt || 0);
+  if (!isPat(a) || !['ahorro', 'inversion'].includes(a?.type)) errs.push('Elige de qué cuenta patrimonial sale.');
+  if (!b || isPat(b) || !['debito', 'efectivo', 'ahorro'].includes(b.type)) errs.push('Elige a qué cuenta de uso personal llega.');
+  if (!(amt > 0)) errs.push('Escribe un monto mayor a cero.');
+  if (errs.length) return { errs, touches: 0 };
+  if (amt > (C.balances(s)[acc] || 0) + 0.001) errs.push(`${a.name} no tiene ese efectivo.`);
+  if (a.liq === 'congelada') errs.push(`${a.name} está congelada: revisa su vencimiento.`);
+  const d = distributable(s), left = reserved(s).left;
+  // La reserva solo respalda un retiro mientras siga cubierta por rendimientos
+  const covered = pos(r2(left - (d.reserveShort || 0)));
+  const max = d.available == null ? null : r2(d.available + covered);
+  const use = Math.min(amt, covered);
+  return { errs, max, touches: max == null ? amt : pos(r2(amt - max)), undetermined: max == null, fromReserve: use, tx: { kind: 'transfer', sub: 'retiro_rend', acc, to, amt, date, desc: 'Rendimientos para disfrutar', ...(use > 0 ? { fromReserve: use } : {}) } };
+}
+export function withdraw(s, p) {
+  const c = checkWithdraw(s, p);
+  if (!c.errs.length && c.undetermined) c.errs.push('Aún no se puede saber cuánto es rendimiento: elige un capital de referencia.');
+  if (!c.errs.length && c.touches > 0) c.errs.push('Ese monto reduciría tu capital protegido.');
+  if (c.errs.length) return c;
+  return { ...c, saved: C.addTx(s, c.tx) };
+}
+export function addCost(s, { acc, sub, amt, date = todayStr() }) {
+  if (!(sub in COST_SUBS) || !accById(s, acc) || !(amt > 0)) return null;
+  return C.addTx(s, { kind: 'ajuste', sub, acc, amt: -Math.abs(amt), date, desc: COST_SUBS[sub] });
+}
+
+// ---------- Escenarios de distribución ----------
+export const SCENARIOS = [100, 90, 80, 70];
+export const HORIZONS = [1, 5, 10, 20];
+// Un solo supuesto de rendimiento, elegido por la persona. enjoyPct se aplica a lo disponible hoy
+// y a cada rendimiento futuro; en meses con pérdida no se reparte nada, y después solo se
+// reparte lo que supera el máximo anterior (primero se recuperan las pérdidas).
+export function simulate({ start, available = 0, enjoyPct = 0, annualPct, inflPct = null, monthly = 0, years = 20, protectedCap = null, protectMode = 'nominal' }) {
+  const e = Math.min(100, Math.max(0, enjoyPct)) / 100, rm = Math.pow(1 + annualPct / 100, 1 / 12) - 1, pm = inflPct == null ? null : Math.pow(1 + inflPct / 100, 1 / 12) - 1;
+  const now0 = r2(available * e);
+  let v = start - now0, enjoyed = now0, mark = v, cap = protectedCap, gen = 0, enjoyedReal = now0;
+  const pts = [{ y: 0, v: r2(v), real: r2(v), enjoyed: now0, enjoyedReal: now0, generated: 0, cap: cap == null ? null : r2(cap), keeps: cap == null ? null : v >= cap - 0.01 }];
+  for (let m = 1; m <= years * 12; m++) {
+    const y = v * rm; v += y; gen += y;
+    if (cap != null && protectMode === 'real' && pm != null) cap *= 1 + pm;
+    if (protectMode === 'real' && pm != null) mark *= 1 + pm; // primero se conserva el poder de compra
+    const take = pos(v - mark) * e; v -= take; enjoyed += take;
+    if (pm != null) enjoyedReal += take / Math.pow(1 + pm, m);
+    mark = Math.max(mark, v);
+    v += monthly; mark += monthly; if (cap != null) cap += monthly;
+    if (m % 12 === 0) pts.push({ y: m / 12, v: r2(v), real: pm == null ? null : r2(v / Math.pow(1 + pm, m)), enjoyed: r2(enjoyed), enjoyedReal: pm == null ? null : r2(enjoyedReal), generated: r2(gen), cap: cap == null ? null : r2(cap), keeps: cap == null ? null : v >= cap - 0.01 });
+  }
+  return { now: now0, stays: r2(available - now0), pts };
+}
+export function scenarios(p, custom = null) {
+  const list = [...SCENARIOS]; if (custom != null && !list.includes(custom)) list.push(custom);
+  const base = simulate({ ...p, enjoyPct: 0 });
+  // Sin interés sobre interés: sirve para medir cuánto aporta reinvertir
+  const rSimple = p.annualPct / 100;
+  return list.map(re => {
+    const x = simulate({ ...p, enjoyPct: 100 - re });
+    const at = HORIZONS.filter(y => y <= (p.years || 20)).map(y => {
+      const a = x.pts[y], b = base.pts[y];
+      const contrib = (p.monthly || 0) * 12 * y;
+      const simple = x.pts[0].v * rSimple * y + (p.monthly || 0) * rSimple * (12 * y * (12 * y - 1) / 2) / 12;
+      return { ...a, cost: r2(b.v - a.v), costNet: r2(b.v - a.v - a.enjoyed), costReal: b.real == null ? null : r2(b.real - a.real), compound: pos(r2(a.v - x.pts[0].v - contrib - simple * re / 100)), growth: r2(a.v - x.pts[0].v - contrib) };
+    });
+    return { reinvest: re, now: x.now, stays: x.stays, at, target: p.target > 0 ? yearsTo(p.target, { ...p, enjoyPct: 100 - re }) : null };
+  });
+}
+// Años para llegar a una meta de patrimonio (null si no se alcanza en 60 años)
+export function yearsTo(target, p) {
+  const x = simulate({ ...p, years: 60 }); const hit = x.pts.find(q => q.v >= target);
+  return hit ? hit.y : null;
+}

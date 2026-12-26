@@ -57,6 +57,22 @@ function adopt(win, lose) {
   return extra.length ? { ...win, tx: [...win.tx, ...extra] } : win;
 }
 const byUpd = fallbackNewer => (x, y) => { const a = x.upd || 0, b = y.upd || 0; return b > a ? y : a > b ? x : fallbackNewer(x, y); };
+// Motor de rendimientos: se une por elemento. Las referencias y reservas nunca se pierden aunque
+// un dispositivo con una versión anterior haya elegido la copia completa del otro lado.
+export function mergeWealth(a, b) {
+  if (!a || !b) return a || b || { refs: [], reserves: [], products: [], cfg: {} };
+  const pick = byUpd((x, y) => (JSON.stringify(y) > JSON.stringify(x) ? y : x));
+  const out = { ...a, ...b };
+  for (const k of ['refs', 'reserves', 'products']) out[k] = unionBy(a[k], b[k], pick).sort((x, y) => (x.at || 0) - (y.at || 0) || String(x.id).localeCompare(String(y.id)));
+  // Parámetros: cada uno lleva su propia hora
+  const ca = a.cfg || {}, cb = b.cfg || {}, cfg = {};
+  for (const k of [...new Set([...Object.keys(ca), ...Object.keys(cb)])].sort()) {
+    const x = ca[k], y = cb[k];
+    cfg[k] = !x ? y : !y ? x : pick(x, y);
+  }
+  out.cfg = cfg;
+  return out;
+}
 export function merge(local, remote) {
   if (!remote) return local;
   if (!local) return remote;
@@ -88,6 +104,7 @@ export function merge(local, remote) {
   for (const [k, p] of Object.entries(remote.prices || {})) if (!out.prices[k] || (p.date || '') > (out.prices[k].date || '')) out.prices[k] = p;
   const seen = new Set();
   out.log = [...(local.log || []), ...(remote.log || [])].filter(l => { const k = l.at + l.op + l.id; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.at - b.at).slice(-1000);
+  out.wealth = mergeWealth(local.wealth, remote.wealth);
   out.created = [local.created, remote.created].filter(Boolean).sort()[0];
   out.savedAt = Math.max(local.savedAt || 0, remote.savedAt || 0);
   return out;

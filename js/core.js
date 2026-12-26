@@ -70,6 +70,8 @@ export const KIND_LABEL = {
 };
 
 // ---------- Estado ----------
+// Vive aparte (no en settings) para que un dispositivo con una versión anterior lo conserve sin entenderlo
+export const emptyWealth = () => ({ refs: [], reserves: [], products: [], cfg: {} });
 export function emptyState() {
   return {
     v: 1,
@@ -91,7 +93,8 @@ export function emptyState() {
     etfWeights: {},      // ETF -> {TICKER: {pct, date}}
     goals: [],
     learn: {},           // palabra -> {cat, acc}
-    log: []
+    log: [],
+    wealth: emptyWealth() // capital de referencia, reservas, instrumentos y parámetros del motor de rendimientos
   };
 }
 
@@ -142,7 +145,7 @@ export function holdings(s, upTo = null) {
   const h = {};
   const txs = liveTx(s).filter(t => (['compra', 'venta', 'dividendo', 'posicion'].includes(t.kind) || touchesUsd(t)) && (!upTo || t.date <= upTo))
     .sort((a, b) => a.date.localeCompare(b.date) || (a.kind === 'posicion' ? -1 : 0) - (b.kind === 'posicion' ? -1 : 0) || a.ts - b.ts);
-  const get = (k, acc) => h[k] ||= { ticker: k, acc, qty: 0, cost: 0, realized: 0, dividends: 0, fees: 0, buys: 0, sells: 0, history: [],
+  const get = (k, acc) => h[k] ||= { ticker: k, acc, qty: 0, cost: 0, realized: 0, dividends: 0, fees: 0, buys: 0, sells: 0, history: [], sold: [],
     usd: { any: false, cost: 0, costKnown: true, base: 0, baseMxn: 0, baseKnown: true, realized: 0, realizedKnown: true, dividends: 0, fees: 0, rsAsset: 0, rsFx: 0, rsKnown: true } };
   // Quita la fracción f de una posición en USD y devuelve su costo y su base
   const take = (p, f) => {
@@ -178,7 +181,7 @@ export function holdings(s, upTo = null) {
       if (inUsd) { add(c, t.usd, true, t.amt, t.usd, t.amt); c.qty = r6(c.qty + t.usd); }
       else {
         const { part } = spend(acc, t.usd);
-        if (part.mxn != null) c.realized = r2(c.realized + t.amt - part.mxn); else c.realizedPending = true;
+        if (part.mxn != null) { c.realized = r2(c.realized + t.amt - part.mxn); c.sold.push({ id: t.id, date: t.date, res: r2(t.amt - part.mxn) }); } else c.realizedPending = true;
         realizeSince(c, t.amt, part, t.amt / t.usd);
       }
       continue;
@@ -204,7 +207,7 @@ export function holdings(s, upTo = null) {
         const part = take(p, f);
         p.qty = r6(p.qty - q); if (p.qty <= 1e-8) p.qty = 0;
         if (part.costKnown) u.realized = r2(u.realized + net - part.usd); else u.realizedKnown = false;
-        if (fx && part.mxn != null) p.realized = r2(p.realized + net * fx - part.mxn); else p.realizedPending = true;
+        if (fx && part.mxn != null) { p.realized = r2(p.realized + net * fx - part.mxn); p.sold.push({ id: t.id, date: t.date, res: r2(net * fx - part.mxn) }); } else p.realizedPending = true;
         realizeSince(p, fx ? net * fx : null, part, fx);
         const c = cashOf(t.acc); add(c, net, true, fx ? r2(net * fx) : null, net, fx ? r2(net * fx) : null); c.qty = r6(c.qty + net);
         u.fees = r2(u.fees + fee); p.sells++;
@@ -231,6 +234,8 @@ export function holdings(s, upTo = null) {
       const q = Math.min(t.qty, p.qty);
       const basis = r2(avg * q);
       p.realized = r2(p.realized + (t.amt - (t.fee || 0)) - basis);
+      if (p.costPending) p.realizedPending = true; // costo original desconocido: el resultado solo es desde que la registraste
+      p.sold.push({ id: t.id, date: t.date, res: r2(t.amt - (t.fee || 0) - basis) });
       p.cost = r2(p.cost - basis); p.qty = +(p.qty - q).toFixed(8); p.fees = r2(p.fees + (t.fee || 0)); p.sells++;
       if (p.qty <= 1e-8) { p.qty = 0; p.cost = 0; }
     } else {
