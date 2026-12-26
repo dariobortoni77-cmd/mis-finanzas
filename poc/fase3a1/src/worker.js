@@ -65,6 +65,8 @@ async function parte(env, cual, p, tam) {
   }
 }
 
+const quema = n => { let x = 1; for (let i = 0; i < n; i++) x = Math.imul(x, 1664525) + 1013904223 | 0; return x; };
+
 const ESC = {
   control: async env => { await (await env.PROVEEDOR.fetch('https://proveedor.invalid/nada')).text(); return {}; },
   // Recibir y dejar listo el archivo como lo hace el enlace a D1, sin llamar a D1.
@@ -82,14 +84,17 @@ const ESC = {
     const x = JSON.parse(await descarga(env, v)).results.filter(r => r.c >= 5 && r.c * r.v >= 1e6).sort((a, b) => b.c * b.v - a.c * a.v).slice(0, 1500).map(r => [r.T, r.o, r.c, r.v]);
     return { n: x.length, s: JSON.stringify({ sql: Q.CARGA, params: [JSON.stringify(x)] }).length };
   },
-  mitad: async (env, v, m) => { const p = m % 2, t = await parte(env, v, p, 7e5); return { p, b: t.length, s: JSON.stringify({ sql: Q.CARGA, params: [t] }).length }; },
+  // Alternativa: leer una parte por corrida. m2 = 2 partes de 700 KB; m4 = 4 de 350 KB.
+  mitad: async (env, v, m) => { const [n, tam] = v === 'm2' ? [2, 7e5] : [4, 3.5e5], p = Math.floor(m / 2) % n, t = await parte(env, 'a.gz', p, tam); return { p, b: t.length, s: JSON.stringify({ sql: Q.CARGA, params: [t] }).length }; },
+  // Gasta CPU a propósito para saber dónde corta Cloudflare de verdad.
+  quema: async (env, v) => ({ x: quema(+v) }),
   aviso: async env => {
     if (!await igual('Bearer ' + env.LLAVE, 'Bearer ' + env.LLAVE)) throw Error('llave');
     const p = await env.REAL.prepare(Q.PAQUETE).bind(1).first('j'), a = await aviso(env);
     return { p: (await new Response(`{"precios":${p}}`).text()).length, a };
   },
   fallas: async (env, v) => { const r = await carga(env.REAL, await descarga(env, v), '2027-02-01', 30); if (r.sesion === false) return { festivo: true }; throw Error('GUARDÓ'); },
-  objeto: async env => env.OBJ.get(env.OBJ.idFromName('unico')).noche()
+  objeto: async (env, v) => env.OBJ.get(env.OBJ.idFromName('unico')).noche(v)
 };
 
 export default {
@@ -109,8 +114,8 @@ export class Nocturno extends DurableObject {
     ctx.blockConcurrencyWhile(async () => { for (const s of ESQUEMA.split(';')) if (s.trim()) this.sql.exec(s); });
   }
   uno(q, ...b) { const c = this.sql.exec(q, ...b), f = c.toArray(); this.l += c.rowsRead; this.e += c.rowsWritten; return f; }
-  async noche() {
-    this.l = this.e = 0; const fria = this.vez++ === 0, t = await descarga(this.env, 'a.gz');
+  async noche(v) {
+    this.l = this.e = 0; if (v === 'quema') quema(1e9); const fria = this.vez++ === 0, t = await descarga(this.env, 'a.gz');
     if (!this.uno('SELECT count(*) n FROM simbolos')[0].n) this.siembra(t);
     return this.ctx.storage.transactionSync(() => {
       const v = this.uno(REVISA, t, '2026-12-28')[0], k = decide(v, '2026-12-28');

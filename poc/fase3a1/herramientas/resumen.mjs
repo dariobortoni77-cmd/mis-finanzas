@@ -1,7 +1,7 @@
 // Une la analítica de Cloudflare (CPU real) con la bitácora de cada corrida. node herramientas/resumen.mjs [archivo]
-import fs from 'node:fs'; import { RONDAS } from './arma.mjs';
+import fs from 'node:fs'; import { RONDAS, TODOS } from './arma.mjs';
 const { g, c } = JSON.parse(fs.readFileSync(process.argv[2] || new URL('../estado/medido.json', import.meta.url)));
-const conf = Object.fromEntries([...RONDAS[1], ...RONDAS[2]].map(e => [e[0], e])), q = (a, p) => a.length ? a[Math.min(a.length - 1, Math.ceil(p * a.length) - 1)] : NaN, f = x => Number.isFinite(x) ? x.toFixed(1) : '-';
+const conf = Object.fromEntries(TODOS.map(e => [e[0], e])), q = (a, p) => a.length ? a[Math.min(a.length - 1, Math.ceil(p * a.length) - 1)] : NaN, f = x => Number.isFinite(x) ? x.toFixed(1) : '-';
 const filas = [], usados = new Set();
 for (const x of g) {
   const t = Date.parse(x.t); let r = null; // corrida cuyo intervalo queda más cerca de la hora registrada

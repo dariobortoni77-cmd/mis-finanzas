@@ -1,6 +1,6 @@
 // Prueba en Cloudflare real, solo por API REST. Uso: node herramientas/nube.mjs <listar|crear|ronda N|frio MIN|medir|escala|limpiar>
 // La identificación de la cuenta se guarda en estado/ (ignorado por git). La clave la pone el entorno; aquí va un valor falso.
-import fs from 'node:fs'; import { arma, E, CORRIDAS, esquema, HISTORIA, universo, RONDAS } from './arma.mjs';
+import fs from 'node:fs'; import { arma, E, CORRIDAS, esquema, HISTORIA, universo, RONDAS, TODOS } from './arma.mjs';
 const P = 'prueba-3a-', API = 'https://api.cloudflare.com/client/v4', F = E + 'nube.json';
 const S = fs.existsSync(F) ? JSON.parse(fs.readFileSync(F)) : {}, guarda = () => fs.writeFileSync(F, JSON.stringify(S));
 const H = { Authorization: 'Bearer ' + (process.env.CLOUDFLARE_API_TOKEN || 'x'.repeat(40)) }, espera = ms => new Promise(r => setTimeout(r, ms));
@@ -50,28 +50,32 @@ if (orden === 'crear') {
   console.log('proveedor, arranque ms', await sube('proveedor', A.proveedor, 'proveedor.js', [], {}, A.modulos)); await cierra('proveedor');
 }
 if (orden === 'ronda') {
-  const otras = [...RONDAS[1], ...RONDAS[2]].map(x => x[0]).filter(n => S.activos?.includes(n)); for (const n of otras) await cron(n, []);
+  const otras = TODOS.map(x => x[0]).filter(n => S.activos?.includes(n)); for (const n of otras) await cron(n, []);
   for (const e of RONDAS[arg]) { console.log(e[0], 'arranque ms', await subeEsc(e, !S['ya_' + e[0]])); S['ya_' + e[0]] = 1; await cierra(e[0]); await cron(e[0], [e[2] === 1 ? '* * * * *' : `*/${e[2]} * * * *`]); }
   S.activos = RONDAS[arg].map(e => e[0]); S['ronda' + arg] = Date.now(); guarda(); console.log((await listar()).tareas);
 }
 if (orden === 'parar') { for (const n of S.activos ?? []) await cron(n, []); S.activos = []; guarda(); }
 if (orden === 'frio') { // republica cada 4 minutos (segundo 20 de un minuto impar) para forzar arranques en frío
   const fin = Date.now() + arg * 6e4; while (Date.now() < fin) { const m = Date.now() / 6e4, sig = (Math.floor((m - 1.34) / 4) + 1) * 4 + 1.34; await espera((sig - m) * 6e4); if (!S.activos) break;
-    for (const e of [...RONDAS[1], ...RONDAS[2]].filter(e => S.activos.includes(e[0]))) await subeEsc(e).catch(x => console.log(new Date().toISOString(), x.message)); } console.log('fin');
+    for (const e of TODOS.filter(e => S.activos.includes(e[0]))) await subeEsc(e).catch(x => console.log(new Date().toISOString(), x.message)); } console.log('fin');
 }
-if (orden === 'medir') {
-  const q = `query($a:string,$d:Time,$h:Time){viewer{accounts(filter:{accountTag:$a}){workersInvocationsAdaptive(limit:10000,filter:{scriptName_like:"${P}%",datetime_geq:$d,datetime_leq:$h}){sum{requests errors subrequests}avg{sampleInterval}quantiles{cpuTimeP50 cpuTimeP99 wallTimeP50}dimensions{datetime scriptName status}}}}}`;
-  const r = await fetch(API + '/graphql', { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ query: q, variables: { a: S.cta, d: new Date(S.ronda1 - 6e5).toISOString(), h: new Date().toISOString() } }) }), j = await r.json();
-  if (j.errors) throw Error(JSON.stringify(j.errors).replaceAll(S.cta, '…'));
-  const g = j.data.viewer.accounts[0].workersInvocationsAdaptive.map(x => ({ s: x.dimensions.scriptName.slice(P.length), t: x.dimensions.datetime, st: x.dimensions.status, n: x.sum.requests, e: x.sum.errors, muestra: x.avg.sampleInterval, c: x.quantiles.cpuTimeP50 / 1000, c99: x.quantiles.cpuTimeP99 / 1000, w: x.quantiles.wallTimeP50 / 1000 }));
-  const c = (await sql('real', 'SELECT * FROM corridas')).results; fs.writeFileSync(E + 'medido.json', JSON.stringify({ g, c })); console.log(g.length, 'grupos,', c.length, 'corridas');
+if (orden === 'medir') { // se identifica por versión: en Workers nuevos la analítica tarda en mostrar el nombre
+  const de = {}; for (const n of [...TODOS.map(e => e[0]), 'proveedor']) for (let p = 1; p < 9; p++) { const l = (await api('GET', `${C}/workers/scripts/${P}${n}/versions?per_page=100&page=${p}`, null, true))?.items ?? []; for (const x of l) de[x.id] = n; if (l.length < 100) break; }
+  S.versiones = { ...S.versiones, ...de }; guarda();
+  const gql = async cuerpo => { const j = await api('POST', '/graphql', { query: `{viewer{accounts(filter:{accountTag:"${S.cta}"}){${cuerpo}}}}` }); if (j.errors) throw Error(JSON.stringify(j.errors).replaceAll(S.cta, '…')); return (j.data ?? j).viewer.accounts[0]; };
+  const d = new Date(S.ronda1 - 6e5).toISOString(), g = []; let desde = d;
+  for (;;) { const l = (await gql(`workersInvocationsAdaptive(limit:5000,orderBy:[datetime_ASC],filter:{datetime_gt:"${desde}"}){sum{requests errors}avg{sampleInterval}quantiles{cpuTimeP50 wallTimeP50}dimensions{datetime scriptVersion status}}`)).workersInvocationsAdaptive;
+    g.push(...l.map(x => ({ s: S.versiones[x.dimensions.scriptVersion] ?? '?', t: x.dimensions.datetime, st: x.dimensions.status, n: x.sum.requests, muestra: x.avg.sampleInterval, c: x.quantiles.cpuTimeP50 / 1000, w: x.quantiles.wallTimeP50 / 1000 }))); if (l.length < 5000) break; desde = l.at(-1).dimensions.datetime; }
+  const obj = await gql(`durableObjectsPeriodicGroups(limit:1000,filter:{datetimeMinute_geq:"${d}"}){sum{cpuTime rowsRead rowsWritten duration}dimensions{datetimeMinute}}`).catch(e => e.message);
+  const d1 = await gql(`d1AnalyticsAdaptiveGroups(limit:50,filter:{date_geq:"${d.slice(0, 10)}"}){sum{rowsRead rowsWritten}dimensions{date}}`);
+  const c = (await sql('real', 'SELECT * FROM corridas')).results; fs.writeFileSync(E + 'medido.json', JSON.stringify({ g, c, obj, d1 })); console.log(g.length, 'grupos,', c.length, 'corridas', JSON.stringify(d1), typeof obj === 'string' ? obj : JSON.stringify(obj).slice(0, 700));
 }
 if (orden === 'escala') { // radar leyendo 1,500 x 252 filas: 1,500 empresas virtuales sobre las 100 reales, sin escribir
   const Q = (await import('../../fase3a/src/sql.js')).METRICAS.replace(/^INSERT OR REPLACE INTO metricas\s*/, '').replace('FROM simbolos s CROSS JOIN cierres h ON h.id = s.id', `FROM (SELECT a.id * 100 + b.id id, b.id base FROM simbolos b CROSS JOIN (SELECT id FROM simbolos LIMIT 15) a) s CROSS JOIN cierres h ON h.id = s.base`);
   for (let i = 0; i < (+arg || 2); i++) { const r = await sql('hist', `SELECT count(*) n FROM (${Q})`, [252]); console.log(r.results, r.meta); }
 }
 if (orden === 'limpiar') {
-  for (const n of [...RONDAS[1], ...RONDAS[2]].map(e => e[0]).concat('proveedor')) { await cron(n, []).catch(() => {}); console.log(n, await api('DELETE', `${C}/workers/scripts/${P}${n}?force=true`, null, true) === null ? 'no estaba' : 'borrado'); }
+  for (const n of TODOS.map(e => e[0]).concat('proveedor')) { await cron(n, []).catch(() => {}); console.log(n, await api('DELETE', `${C}/workers/scripts/${P}${n}?force=true`, null, true) === null ? 'no estaba' : 'borrado'); }
   for (const d of (await api('GET', C + '/d1/database')).filter(d => d.uuid === S.real || d.uuid === S.hist)) { await api('DELETE', `${C}/d1/database/${d.uuid}`); console.log(d.name, 'borrada'); }
   console.log(await listar());
 }

@@ -21,5 +21,7 @@ export const universo = n => fs.readFileSync(new URL('../../fase3a/src/sql.js', 
 // Escenarios: [nombre, variantes, cada cuántos minutos, D1]
 export const RONDAS = {
   1: [['control', 'x', 1], ['mover', 'a.gz,b.gz', 1], ['interpretar', 'a.gz', 1], ['carga', 'a.gz,a.gz,b.gz', 2], ['noche', 'a.gz', 2]],
-  2: [['externo', 'x', 1], ['mitad', 'a.gz', 1], ['aviso', 'x', 1], ['objeto', 'a.gz', 2], ['fallas', 'danada,incompleta,500,festivo', 2]]
+  2: [['externo', 'x', 1], ['mitad', 'm2,m4', 1], ['aviso', 'x', 1], ['objeto', 'a.gz,a.gz,a.gz,quema', 2], ['quema', '2e7,5e7,1e8,3e8', 1]],
+  3: [['fallas', 'danada,incompleta,500,festivo', 1]]
 };
+export const TODOS = Object.values(RONDAS).flat();

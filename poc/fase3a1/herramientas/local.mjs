@@ -1,7 +1,7 @@
 // Ensayo local (simulador oficial): corre cada escenario y muestra resultado y filas leídas/escritas.
-import { Miniflare, convertV4MiniflareOptions } from 'miniflare'; import { arma, CORRIDAS, esquema, HISTORIA, universo, RONDAS } from './arma.mjs';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare'; import { arma, CORRIDAS, esquema, HISTORIA, universo, RONDAS, TODOS } from './arma.mjs';
 const A = arma(); console.log(A.tam);
-const base = { modules: true, compatibilityDate: '2026-12-01' }, todos = [...RONDAS[1], ...RONDAS[2]], M0 = Math.floor(Date.UTC(2026, 11, 28) / 6e4);
+const base = { modules: true, compatibilityDate: '2026-12-01' }, todos = TODOS, M0 = Math.floor(Date.UTC(2026, 11, 28) / 6e4);
 const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
   ...todos.map(([n, vs, paso]) => ({ ...base, name: n, modules: [{ type: 'ESModule', path: 'worker.js', contents: A.worker }],
     bindings: { ESCENARIO: n, VARIANTES: vs, PASO: String(paso), M0: String(M0), EXTERNO: 'https://registry.npmjs.org/knex', ...A.secretos },
