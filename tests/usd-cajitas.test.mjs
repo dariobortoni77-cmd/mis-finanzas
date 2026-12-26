@@ -236,6 +236,13 @@ test('Sin duplicaciones: dinero + posiciones + rendimientos cuadran con el valor
   assert.equal(bd.dividends, 72);
   near(bd.value, bd.start + bd.generated, 0.02);
 });
+test('No se mezclan pesos y dólares en el costo de una misma posición', () => {
+  const s = withPos();
+  assert.match(C.validateTx(s, { kind: 'compra', acc: 'bro', ticker: 'ACC', qty: 1, amt: 900, date: '2026-12-05' }).join(' '), /en dólares/);
+  C.addTx(s, { kind: 'compra', acc: 'bro', ticker: 'MXA', qty: 1, amt: 100, date: '2026-12-05' });
+  assert.match(C.validateTx(s, { kind: 'compra', cur: 'USD', acc: 'bro', ticker: 'MXA', qty: 1, usd: 5, date: '2026-12-05' }).join(' '), /en pesos/);
+  assert.deepEqual(C.validateTx(s, { kind: 'compra', acc: 'bro', ticker: 'MXA', qty: 1, amt: 100, date: '2026-12-06' }), []);
+});
 test('Compatibilidad con datos de la versión 1.7 (sin campos nuevos)', () => {
   const s = C.emptyState(); s.created = '2026-12-01';
   s.accounts.push({ id: 'inv', name: 'Inv', type: 'inversion', block: 'patrimonio' }, { id: 'cj', name: 'Ahorro', type: 'ahorro', block: 'patrimonio', rate: 7, rateDate: '2026-11-01' });

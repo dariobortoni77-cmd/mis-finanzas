@@ -640,9 +640,16 @@ function validateUsd(s, t) {
   }
   return e;
 }
+// Una posición se lleva en una sola moneda: mezclarlas falsearía su costo promedio
+const heldIn = (s, t, usd) => liveTx(s).some(x => x.id !== t.id && x.ticker === t.ticker && ['compra', 'posicion'].includes(x.kind) && (x.cur === 'USD') === usd);
 export function validateTx(s, t) {
-  if (isUsdOp(t)) return validateUsd(s, t);
+  if (isUsdOp(t)) {
+    const e = validateUsd(s, t);
+    if (['compra', 'venta'].includes(t.kind) && t.ticker && heldIn(s, t, false)) e.push(`${t.ticker} está registrada en pesos: usa "Registrar compra o venta".`);
+    return e;
+  }
   const e = [];
+  if (['compra', 'venta'].includes(t.kind) && t.ticker && heldIn(s, t, true)) e.push(`${t.ticker} está registrada en dólares: usa "Operación en dólares".`);
   if (t.kind === 'posicion') {
     // Inversión que ya tenías: no mueve efectivo
     if (!t.ticker) e.push('Escribe el ticker.');
