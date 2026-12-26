@@ -132,8 +132,22 @@ export function holdings(s, upTo = null) {
     .sort((a, b) => a.date.localeCompare(b.date) || (a.kind === 'posicion' ? -1 : 0) - (b.kind === 'posicion' ? -1 : 0) || a.ts - b.ts);
   for (const t of txs) {
     const k = t.ticker;
-    const p = h[k] ||= { ticker: k, acc: t.acc, qty: 0, cost: 0, realized: 0, dividends: 0, fees: 0, buys: 0, sells: 0, history: [] };
+    const p = h[k] ||= { ticker: k, acc: t.acc, qty: 0, cost: 0, realized: 0, dividends: 0, fees: 0, buys: 0, sells: 0, history: [],
+      // Seguimiento en dólares: costo histórico en USD y valor base (al empezar a usar la app o al comprar) en USD y MXN
+      usd: { cost: 0, costKnown: true, costMxnKnown: true, base: 0, baseMxn: 0, any: false } };
     p.history.push(t);
+    const u = p.usd, preQty = p.qty;
+    if (t.cur === 'USD' && (t.kind === 'posicion' || t.kind === 'compra')) {
+      u.any = true;
+      const cUsd = t.kind === 'posicion' ? t.costUSD : t.usd;
+      if (cUsd > 0) u.cost = r2(u.cost + cUsd); else u.costKnown = false;
+      if (t.kind === 'posicion') { if (!(t.cost > 0)) u.costMxnKnown = false; u.base = +(u.base + (t.valIniUSD || 0)).toFixed(6); u.baseMxn = r2(u.baseMxn + (t.valIni || 0)); }
+      else { u.base = r2(u.base + (t.usd || 0)); u.baseMxn = r2(u.baseMxn + t.amt + (t.fee || 0)); }
+    }
+    if (t.kind === 'venta' && u.any && preQty > 0) {
+      const f = 1 - Math.min(t.qty, preQty) / preQty;
+      u.cost = r2(u.cost * f); u.base = r2(u.base * f); u.baseMxn = r2(u.baseMxn * f);
+    }
     if (t.kind === 'posicion') {
       // Costo conocido: costo histórico. Desconocido: se usa el valor al registrarla y se marca pendiente.
       p.qty += t.qty; p.cost = r2(p.cost + (t.cost > 0 ? t.cost : (t.valIni || 0)));
@@ -162,6 +176,23 @@ export function holdings(s, upTo = null) {
     p.value = (pr && fx) ? r2(p.qty * pr.price * fx) : null; // null = sin precio confirmado
     p.unrealized = p.value == null || p.costPending ? null : r2(p.value - p.cost);
     p.pct = p.value == null || !p.cost || p.costPending ? null : (p.value - p.cost) / p.cost;
+    // Dólares: separa el rendimiento del activo del efecto del tipo de cambio
+    const u = p.usd;
+    if (u.any && cur === 'USD' && pr && p.qty > 0) {
+      u.price = pr.price; u.value = r2(p.qty * pr.price); u.fx = fx || null;
+      u.avg = u.costKnown && p.qty ? u.cost / p.qty : null;
+      u.pnl = u.costKnown ? r2(u.value - u.cost) : null;                        // ganancia del activo en USD (histórica)
+      u.pnlPct = u.costKnown && u.cost ? u.pnl / u.cost : null;
+      if (fx) {
+        // Desde la base (al registrarla o comprarla): efecto del activo vs efecto cambiario
+        // (suman exactamente el cambio en pesos: valor de hoy − valor base en pesos)
+        const baseNow = r2(u.base * fx);
+        u.sinceAsset = r2(p.value - baseNow);
+        u.sinceFx = r2(baseNow - u.baseMxn);
+        // Histórico en pesos solo si se conoce el tipo de cambio de compra
+        u.histFx = u.costKnown && u.costMxnKnown ? r2(u.cost * fx - p.cost) : null;
+      }
+    }
   }
   return h;
 }
@@ -480,7 +511,7 @@ export function patrimonySeries(s, months = 12, date = todayStr()) {
 export function exposure(s) {
   const h = holdings(s);
   let total = 0; const direct = {};
-  for (const p of Object.values(h)) { if (!p.qty) continue; const v = p.value ?? p.cost; total += v; direct[p.ticker] = v; }
+  for (const p of Object.values(h)) { if (!p.qty || s.assets[p.ticker]?.cls === 'efectivo') continue; const v = p.value ?? p.cost; total += v; direct[p.ticker] = v; }
   const real = { ...direct };
   for (const [etf, w] of Object.entries(s.etfWeights)) {
     if (!direct[etf]) continue;
@@ -580,6 +611,122 @@ export function reconcile(s, accId, realBalance, date = todayStr(), mode = 'ajus
   if (mode === 'aportacion' && diff > 0 && other) return addTx(s, { kind: 'transfer', sub: sub || 'inversion', acc: other, to: accId, amt: diff, date, desc: 'Aportación (cuadre con saldo real)' });
   if (mode === 'retiro' && diff < 0 && other) return addTx(s, { kind: 'transfer', sub: sub || 'retiro_rend', acc: accId, to: other, amt: -diff, date, desc: 'Retiro (cuadre con saldo real)' });
   return addTx(s, { kind: 'ajuste', sub: 'conciliacion', acc: accId, amt: diff, date, desc: 'Conciliación con saldo real' });
+}
+
+// Saldo calculado vs. saldo reportado por la institución. No corrige nada: solo compara y sugiere.
+export function reconRows(s, asOf = todayStr()) {
+  const v = accountValues(s, asOf), h = holdings(s, asOf);
+  return s.accounts.filter(a => !a.archived).map(a => {
+    const x = v[a.id], calc = a.type === 'inversion' ? x.value : x.cash;
+    const rep = a.reported || null;
+    const diff = rep ? r2(rep.amt - calc) : null;
+    let hint = '';
+    if (diff) {
+      const up = diff > 0;
+      if (a.type === 'ahorro') hint = up ? 'Probablemente rendimientos que aún no registras.' : 'Un retiro, comisión o retención de impuestos sin registrar.';
+      else if (a.type === 'inversion') {
+        const dates = Object.values(h).filter(p => p.acc === a.id && p.qty > 0).map(p => p.priceDate).filter(Boolean).sort();
+        hint = `Precios o tipo de cambio desactualizados${dates.length ? ` (precios del ${dates[0]})` : ''}, rendimientos del efectivo, dividendos o comisiones sin registrar.`;
+      } else if (a.type === 'credito') hint = 'Cargos o pagos sin registrar, o cargos que el banco aún no aplica.';
+      else hint = up ? 'Un ingreso o reembolso sin registrar.' : 'Un gasto sin registrar.';
+    }
+    return { acc: a, calc, estimated: a.type === 'inversion' && x.estimated, reported: rep?.amt ?? null, date: rep?.date || null, diff, hint };
+  });
+}
+
+// Convierte el saldo global de una casa de bolsa en sus componentes, sin crear dinero ni rendimientos:
+// el saldo inicial se reemplaza por el efectivo en pesos y cada posición se registra como "posición inicial"
+// (no mueve efectivo). Así el valor de la cuenta sale de sus componentes y no se duplica.
+// comp = { fx, mxnCash, usdCash, rows: [{ ticker, cls, market, qty, avgUSD, priceUSD, fxBuy }] }
+export function splitBalance(s, accId, comp) {
+  const a = accById(s, accId);
+  const errs = [];
+  if (a?.type !== 'inversion') errs.push('Solo aplica a cuentas de casa de bolsa.');
+  const ini = liveTx(s).find(t => t.acc === accId && t.kind === 'ajuste' && t.sub === 'inicial');
+  if (!ini) errs.push('Esta cuenta no tiene saldo inicial que desglosar. Agrega tus posiciones una por una.');
+  if (Object.values(holdings(s)).some(p => p.acc === accId && p.qty > 0)) errs.push('La cuenta ya tiene posiciones: agrégalas o edítalas una por una.');
+  const rows = (comp.rows || []).filter(r => r.ticker);
+  const needFx = rows.length || comp.usdCash > 0;
+  if (needFx && !(comp.fx > 0)) errs.push('Escribe el tipo de cambio de hoy.');
+  for (const r of rows) {
+    if (!(r.qty > 0)) errs.push(`Indica los títulos de ${r.ticker}.`);
+    if (!(r.priceUSD > 0)) errs.push(`Indica el precio actual de ${r.ticker} en dólares.`);
+  }
+  if (!(comp.mxnCash >= 0)) errs.push('Indica el efectivo en pesos (0 si no tienes).');
+  if (errs.length) return { errs };
+  const fx = comp.fx || null, d = ini.date, today = todayStr();
+  const otherCash = r2((balances(s)[accId] || 0) - ini.amt);
+  const newIni = r2(comp.mxnCash - otherCash);
+  // Mismo redondeo que la valuación de posiciones, para que el total cuadre al centavo
+  const lots = rows.map(r => ({ ...r, ticker: r.ticker.toUpperCase(), valUSD: +(r.qty * r.priceUSD).toFixed(6), valMXN: r2(r.qty * r.priceUSD * fx) }));
+  if (comp.usdCash > 0) lots.push({ ticker: 'USD', cls: 'efectivo', market: 'Efectivo', qty: comp.usdCash, avgUSD: 1, priceUSD: 1, valUSD: r2(comp.usdCash), valMXN: r2(comp.usdCash * fx), fxBuy: null });
+  const total = r2(comp.mxnCash + lots.reduce((x, l) => x + l.valMXN, 0));
+  const before = r2(accountValues(s)[accId].value);
+  if (comp.dryRun) return { total, before, diff: r2(total - before), newIni };
+  updateTx(s, ini.id, { amt: newIni, desc: 'Saldo inicial (efectivo en pesos, desglosado)' });
+  for (const l of lots) {
+    const x = { kind: 'posicion', ticker: l.ticker, qty: l.qty, acc: accId, date: d, desc: 'Posición inicial (desglose del saldo)', amt: 0, cur: 'USD', valIniUSD: l.valUSD, valIni: l.valMXN, fxIni: fx };
+    if (l.avgUSD > 0) x.costUSD = r2(l.qty * l.avgUSD);
+    if (x.costUSD && l.fxBuy > 0) { x.cost = r2(x.costUSD * l.fxBuy); x.fxBuy = l.fxBuy; }
+    addTx(s, x);
+    s.assets[l.ticker] = { ...(s.assets[l.ticker] || {}), name: s.assets[l.ticker]?.name || (l.ticker === 'USD' ? 'Efectivo en dólares' : l.ticker), cls: l.cls || 'accion', market: l.market || 'EE.UU.', cur: 'USD' };
+    s.prices[l.ticker] = { price: l.priceUSD, cur: 'USD', date: today };
+  }
+  if (fx) s.fx.USD = { rate: fx, date: today };
+  return { total, before, diff: r2(total - before), newIni };
+}
+
+// Rendimientos del capital patrimonial separados por origen. Nunca supone que el saldo inicial fue capital aportado.
+export function patrimonyBreakdown(s, asOf = todayStr()) {
+  const f = patrimonyFlows(s, null, asOf), p = patrimony(s, asOf), h = holdings(s, asOf);
+  const pat = a => a && a.block === 'patrimonio';
+  let start = 0, capKnown = 0, histKnown = 0;
+  const unknown = new Set();
+  for (const t of liveTx(s)) {
+    if (t.date > asOf) continue;
+    const a = accById(s, t.acc); if (!pat(a)) continue;
+    if (t.kind === 'ajuste' && (t.sub === 'inicial' || t.sub === 'inicial_rend')) {
+      start = r2(start + t.amt);
+      if (t.sub === 'inicial_rend') histKnown = r2(histKnown + t.amt);
+      else if (a.capUnknown) unknown.add(a.name); else capKnown = r2(capKnown + t.amt);
+    }
+    if (t.kind === 'posicion') {
+      const v = t.valIni > 0 ? t.valIni : (t.cost || 0);
+      start = r2(start + v);
+      if (t.cost > 0) { capKnown = r2(capKnown + t.cost); histKnown = r2(histKnown + v - t.cost); }
+      else unknown.add(`${t.ticker} (${a.name})`);
+    }
+  }
+  const newNet = r2(f.aportaciones + f.ingresosDirectos - f.retirosCap);
+  // Lo generado desde que usas la app, incluido lo que ya retiraste o gastaste
+  const generated = r2(p.value - start - newNet + f.retirosRend + f.gastosPagados);
+  let fxEff = 0, assetEff = 0, mxnPos = 0;
+  for (const x of Object.values(h)) {
+    if (!pat(accById(s, x.acc)) || !x.qty) continue;
+    if (x.usd.any && x.usd.sinceFx != null) { fxEff += x.usd.sinceFx; assetEff += x.usd.sinceAsset; }
+    else if (x.value != null) mxnPos += x.value - (x.history.filter(t => t.kind === 'posicion').reduce((a, t) => a + (t.valIni || t.cost || 0), 0) + x.history.filter(t => t.kind === 'compra').reduce((a, t) => a + t.amt + (t.fee || 0), 0));
+  }
+  return {
+    value: p.value, start, capKnown, capUnknown: [...unknown], histKnown,
+    newContrib: newNet, generated, retired: r2(f.retirosRend + f.gastosPagados), reinvested: r2(generated - f.retirosRend - f.gastosPagados),
+    interest: f.intereses, dividends: f.dividendos, realized: p.realized,
+    assetEffect: r2(assetEff + mxnPos), fxEffect: r2(fxEff), estimated: p.estimated
+  };
+}
+
+// Reparto de un monto entre opciones de ahorro (Cajitas): primero la de mayor tasa, respetando límites.
+// options: [{ name, rate, limit }] — todo configurable por el usuario.
+export function allocateSavings(amount, options) {
+  const opts = options.filter(o => o.rate > 0).map(o => ({ ...o })).sort((a, b) => b.rate - a.rate);
+  let left = amount; const out = [];
+  for (const o of opts) {
+    if (left <= 0) break;
+    const put = o.limit > 0 ? Math.min(left, o.limit) : left;
+    left = r2(left - put);
+    out.push({ ...o, amount: r2(put), yld: savingsYield(put, o.rate) });
+  }
+  const tot = k => r2(out.reduce((x, o) => x + (o.yld?.[k] || 0), 0));
+  return { rows: out, unallocated: r2(left), monthly: tot('monthly'), yearly: tot('yearly') };
 }
 
 // Cambios en cierres de meses pasados
