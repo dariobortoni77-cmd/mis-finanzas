@@ -139,6 +139,26 @@ test('N4: si solo hay un ingreso suelto se pide confirmarlo, no se dice que gana
 test('N5: el ahorro sin destino se menciona mientras falte el fondo', () => { const s = lim(months(base(), 6)); start(s, 'aho', 36000); assert.ok(P.situation(s).missing.some(m => /36,000 en ahorro sin destino/.test(m))); K.savePlan(s, { kind: 'emergencia', amt: 36000, acc: 'aho' }); assert.ok(!P.situation(s).missing.some(m => /sin destino/.test(m))); });
 test('N6: lo ya reservado para disfrutar se puede retirar aunque el resto sea para oportunidades', () => { const s = pesos(base()); start(s, 'c1', 100000); tx(s, 'rendimiento', 'c1', 10000, ago(5)); assert.ok(!R.reserve(s, 5000).err); K.savePlan(s, { kind: 'oportunidad', amt: 110000, acc: 'c1' }); assert.equal(K.layers(s).by.disfrutar, 5000); assert.equal(R.checkWithdraw(s, { acc: 'c1', to: 'deb', amt: 5000 }).over, 0); assert.ok(R.checkWithdraw(s, { acc: 'c1', to: 'deb', amt: 6000 }).over > 0); assert.ok(R.withdraw(s, { acc: 'c1', to: 'deb', amt: 5000 }).saved); });
 
+// ---------- Verificación final ----------
+const pay = (s, i, amt, cat = 'Sueldo', d = '-05') => tx(s, 'ingreso', 'deb', amt, ym(i) + d, { cat });
+test('D1: un sueldo que creció, o pagado en partes desiguales, cuenta completo', () => {
+  const a = base(); for (let i = 40; i; i--) pay(a, i, i > 12 ? 5000 : 16000); assert.equal(P.record(a).income.mid, 16000); assert.equal(P.record(a).extra, 0);
+  const b = base(); for (let i = 6; i; i--) { pay(b, i, 15000); for (const d of ['-06', '-13', '-20', '-27']) pay(b, i, 500, 'Sueldo', d); } assert.equal(P.record(b).income.mid, 17000);
+  const c = base(); for (let i = 12; i; i--) pay(c, i, i > 2 ? 5000 : 18000); assert.equal(P.record(c).income.high, 18000, 'empleo nuevo de dos meses');
+  const e = base(); for (let i = 6; i; i--) { pay(e, i, 12000, 'Otros ingresos'); for (const d of ['-06', '-13']) pay(e, i, 500, 'Otros ingresos', d); } assert.equal(P.record(e).income.mid, 13000, 'otra categoría que se repite');
+});
+test('D2: aceptar una corrección a 0% y después volver a 5% no deja dinero liberado', () => {
+  const s = five(), was = enjoy(s); older(s, 3); s.settings.infl.pct = 0; G.track(s); G.markCorrection(s, G.waiting(s).find(w => w.key === 'infl').id, 'error'); older(s, 8); s.settings.infl.pct = 5; G.track(s); assert.ok(enjoy(s) < was + 1000, enjoy(s));
+});
+test('D3: la cifra vigente sí cuenta hacia adelante cuando los equipos no coincidían', () => {
+  const s = five(); s.wealth.limits = []; for (const [pct, id] of [[5, 'a'], [3, 'b']]) { s.settings.infl.pct = pct; const x = cp(s); x.wealth.limits = []; G.track(x, true); s.wealth.limits.push(...x.wealth.limits.filter(r => r.fact === 'infl').map(r => ({ ...r, id, at: r.at + (id === 'b' ? 5 : 0) }))); }
+  const at = Date.now() + 1095 * DAY, g = R.inflated(s, ago(0), C.addDays(C.todayStr(), 1095), at); assert.ok(Math.abs(g - 1.03 ** 3) < .002, g); assert.ok(R.inflated(s, ago(365)) > 1.049, 'el pasado, con la mayor');
+});
+test('D4: un sueldo viejo no oculta el ingreso de este año, y lo que se dedujo se dice', () => {
+  const s = months(base(), 6, { inc: i => (i % 2 ? 40000 : 0), cat: 'Otros ingresos' }); pay(s, 30, 9000); assert.ok(P.record(s).income.mid > 0); assert.ok(P.situation(s).missing.some(m => /como tu ingreso habitual/.test(m)));
+  assert.ok(!P.situation(months(base(), 6)).missing.some(m => /como tu ingreso habitual/.test(m)));
+});
+
 // ---------- Plazos y lo ya hecho este mes ----------
 test('M2: el plazo se cumple: 6 meses son 6 meses', () => {
   const s = months(base(), 6); lim(s); P.setPrefs(s, { order: ORD, pace: 6 }); const got = []; let has = 0, d = T;

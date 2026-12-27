@@ -86,6 +86,8 @@ Después intentó romper las correcciones y encontró siete casos más, también
 | El ahorro sin destino se pedía otra vez sin explicar | Se avisa cuánto hay para que lo asignes |
 | Lo reservado para disfrutar chocaba con oportunidades | Lo reservado va primero. Registrar un retiro de dinero apartado pide confirmar |
 
+La verificación final encontró cuatro más, uno de ellos creado por esas correcciones: un sueldo que creció con los años podía dejar de contarse. Ahora sueldo, apoyos e ingresos fijos nunca se descartan por tamaño, solo se compara con el último año, y si un ingreso se tomó como habitual por ser el único, la app lo dice. Volver a la inflación anterior anula una corrección marcada en el último año.
+
 Respaldo y regreso a la versión anterior: `docs/respaldo-y-recuperacion.md`.
 
 ## Lo que ya existía y se reutilizó

@@ -431,17 +431,22 @@ export const pendingRecurring = (s, from, to) => matchRecurring(s, from, to).pen
 //   · es sueldo o apoyo, está ligado a un ingreso fijo o su categoría tiene uno activo
 //   · llegó en al menos 3 meses y en más de 3 de cada 4 registrados
 //   · llegó en 2 meses o más y no tienes otra fuente que se repita (ingresos variables)
-// Dentro de eso, un depósito mayor a 3 veces lo usual de su categoría se toma como de una sola vez.
+// Fuera de sueldo, apoyos e ingresos fijos, un depósito mayor a 3 veces lo usual del último año se toma como de una
+// sola vez, salvo que se haya repetido en 3 meses. guess: categorías que se tomaron como habituales por ser las únicas.
 export const STEADY_CATS = ['Sueldo', 'Apoyo familiar', 'Negocio – sueldo'];
 export function extraIncome(s, asOf = todayStr()) {
   const l = liveTx(s).filter(t => t.kind === 'ingreso' && t.date <= asOf), cur = monthOf(asOf), from = monthOf(addDays(asOf, -365)), done = t => monthOf(t.date) < cur && monthOf(t.date) >= from;
   const all = new Set(liveTx(s).filter(t => ['ingreso', 'gasto'].includes(t.kind) && t.date <= asOf && done(t)).map(t => monthOf(t.date))).size, seen = {}, amts = {};
-  for (const t of l) if (t.once !== true) { (amts[t.cat] ||= []).push(t.amt); if (done(t)) (seen[t.cat] ||= new Set()).add(monthOf(t.date)); }
+  const year = addDays(asOf, -365);
+  for (const t of l) if (t.once !== true) { if (t.date > year) (amts[t.cat] ||= []).push(t.amt); if (done(t)) (seen[t.cat] ||= new Set()).add(monthOf(t.date)); }
   const fixed = new Set(s.recurring.filter(r => !r.del && r.active && r.kind === 'ingreso').map(r => r.cat)), n = c => seen[c]?.size || 0;
-  const steady = c => STEADY_CATS.includes(c) || fixed.has(c) || (n(c) >= 3 && n(c) > all * 0.75);
-  const none = !l.some(t => t.once !== true && (t.once === false || t.recur || steady(t.cat)));
+  const sure = c => STEADY_CATS.includes(c) || fixed.has(c), steady = c => sure(c) || (n(c) >= 3 && n(c) > all * 0.75);
+  const none = !l.some(t => t.date > year && t.once !== true && (t.once === false || t.recur || steady(t.cat)));
   const usual = c => { const a = (amts[c] || []).slice().sort((x, y) => x - y); return a.length >= 3 ? a[(a.length - 1) >> 1] : Infinity; };
-  return new Set(l.filter(t => (t.once != null ? t.once : !t.recur && (!(steady(t.cat) || (none && n(t.cat) >= 2)) || t.amt > usual(t.cat) * 3))).map(t => t.id));
+  const big = t => t.amt > usual(t.cat) * 3, often = c => new Set(l.filter(t => t.cat === c && t.once !== true && t.date > year && big(t)).map(t => monthOf(t.date))).size >= 3;
+  const out = new Set(l.filter(t => (t.once != null ? t.once : !t.recur && (!(steady(t.cat) || (none && n(t.cat) >= 2)) || (!sure(t.cat) && big(t) && !often(t.cat))))).map(t => t.id));
+  out.guess = none ? [...new Set(l.filter(t => t.date > year && !out.has(t.id)).map(t => t.cat))] : [];
+  return out;
 }
 export function monthStats(s, ym, uptoDay = null) {
   const from = monthStart(ym);

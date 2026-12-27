@@ -42,7 +42,7 @@ export function record(s, asOf = todayStr(), n = 12) {
     // Ingreso principal: el mayor de los que llegan en la mayoría de los meses; si ninguno llega así, el mayor
     main: sources.find(x => x.months > l.length / 2) || sources[0] || null,
     income: l.length ? { low: Math.min(...inc), mid: odd ? avg : mid, high: Math.max(...inc), avg, irregular: odd } : null, zero: inc.filter(x => !(x > 0)).length,
-    extra: sum(l, r => r.extra), extraGuessed: own.some(t => once.has(t.id) && t.once == null), direct: median(l.map(r => r.direct)) || 0,
+    guess: once.guess, extra: sum(l, r => r.extra), extraGuessed: own.some(t => once.has(t.id) && t.once == null), direct: median(l.map(r => r.direct)) || 0,
     need: median(l.map(r => r.need)), needHigh: l.length ? Math.max(...l.map(r => r.need)) : null, fun: median(l.map(r => pos(r.fun))), funLow: l.length ? pos(Math.min(...l.map(r => r.fun))) : null,
     // Gasto más grande que registraste: referencia para imaginar un imprevisto
     biggest: own.filter(t => t.kind === 'gasto' && t.date > addDays(asOf, -365)).sort((a, b) => b.amt - a.amt)[0] || null
@@ -116,6 +116,7 @@ export function situation(s, asOf = todayStr()) {
   else if (h.months < GOOD_MONTHS) missing.push(`Historial: llevas ${h.months} meses completos. Con ${GOOD_MONTHS} aparecen los gastos ocasionales.`);
   if (h.empty) missing.push(`Hay ${h.empty} ${h.empty === 1 ? 'mes sin registros' : 'meses sin registros'}: no se cuentan como meses de ingreso cero.`);
   if (need == null) missing.push('Tus gastos indispensables.');
+  if (income && !(fi > 0) && h.guess?.length) missing.push(`Se tomó ${h.guess.map(c => `"${c}"`).join(' y ')} como tu ingreso habitual porque es lo único que registraste este año. Si fue de una sola vez, ábrelo en Movimientos y márcalo.`);
   if (!unsure && h.extraGuessed && h.extra > 0) missing.push(`Se tomaron ${$(h.extra)} como ingresos de una sola vez y no cuentan como parte de tu mes. Si alguno se repite, ábrelo en Movimientos y márcalo.`);
   // El fondo se calcula con lo que declaraste: si en la realidad gastas más, alcanza para menos meses
   const under = h.months >= MIN_MONTHS && L.essential > 0 && h.need > L.essential * 1.01 ? { declared: L.essential, seen: h.need, target: r2(h.need * (L.emergencyMonths || 0)) } : null;
