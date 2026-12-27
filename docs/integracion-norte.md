@@ -2,6 +2,8 @@
 
 Comprobado contra `norte-infraestructura-2` en su versión `05fdffd`, la más reciente al 27 de diciembre de 2026. La mezcla se hizo en una copia temporal, con datos ficticios. No se publicó ni se subió.
 
+> **Actualización.** La rama `norte-integracion` ya construyó el centro, los reportes, los recordatorios y el diagnóstico (`js/norte/`). Para esas piezas manda su documento, `docs/norte-integracion.md`. No hay que volver a hacer aquí la tabla "Cambios mínimos al conectar". Sigue pendiente de este lado: escribir precios de N3 en la app, decidir si Inicio muestra Mi dinero y dar al radar datos reales.
+
 ## Resultado
 
 - Las tres ramas se juntan **sin conflictos**.
