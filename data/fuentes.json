@@ -1,0 +1,11 @@
+{
+ "nota": "Lista general de documentos públicos. No indica qué productos usa nadie. Una fuente se activa solo después de leer su aviso legal y su robots.txt.",
+ "fuentes": [
+  { "id": "bx-4500", "tipo": "banxico", "grupo": "C4500", "nombre": "Banxico · Clásica hasta $4,500", "url": "https://www.banxico.org.mx/tarjetascat/TarjetasCl%C3%A1sicas4500.pdf", "activa": true },
+  { "id": "bx-8000", "tipo": "banxico", "grupo": "C4501_8000", "nombre": "Banxico · Clásica de $4,501 a $8,000", "url": "https://www.banxico.org.mx/tarjetascat/TarjetasCl%C3%A1sicas4501_8000.pdf", "activa": true },
+  { "id": "bx-15000", "tipo": "banxico", "grupo": "C8001_15000", "nombre": "Banxico · Clásica de $8,001 a $15,000", "url": "https://www.banxico.org.mx/tarjetascat/TarjetasCl%C3%A1sicas8001_15000.pdf", "activa": true },
+  { "id": "bx-mas", "tipo": "banxico", "grupo": "C15000", "nombre": "Banxico · Clásica de más de $15,000", "url": "https://www.banxico.org.mx/tarjetascat/TarjetasCl%C3%A1sicas15000.pdf", "activa": true },
+  { "id": "bx-oro", "tipo": "banxico", "grupo": "Oro", "nombre": "Banxico · Oro", "url": "https://www.banxico.org.mx/tarjetascat/TarjetasOro.pdf", "activa": true },
+  { "id": "bx-platino", "tipo": "banxico", "grupo": "Platino", "nombre": "Banxico · Platino", "url": "https://www.banxico.org.mx/tarjetascat/TarjetasPlatino.pdf", "activa": true }
+ ]
+}

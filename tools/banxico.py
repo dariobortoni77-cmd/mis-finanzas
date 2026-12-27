@@ -4,7 +4,7 @@
 2. python3 tools/banxico.py CARPETA AAAA-MM-DD(datos al) AAAA-MM-DD(consultado)
 Se detiene si la numeración, las anualidades o el CAT no coinciden con el texto del PDF. Requiere pdftotext."""
 import re,subprocess,json,os,sys
-d,DATOS,CONSULTA=sys.argv[1].rstrip('/')+'/',sys.argv[2],sys.argv[3]
+d,DATOS,CONSULTA=sys.argv[1].rstrip('/')+'/',sys.argv[2],sys.argv[3] # un cuarto argumento escribe en otro archivo, sin tocar data/
 G=[('C4500','Clásica, límite hasta $4,500'),('C4501_8000','Clásica, límite de $4,501 a $8,000'),('C8001_15000','Clásica, límite de $8,001 a $15,000'),('C15000','Clásica, límite de más de $15,000'),('Oro','Oro'),('Platino','Platino')]
 out=[]
 for f,l in G:
@@ -49,6 +49,6 @@ for l,n,name,link,fee,cat in out:
 o={"fuente":"Banco de México y CONDUSEF, Información comparativa de costos de tarjetas de crédito","url":"https://www.banxico.org.mx/tarjetascat/TarjetasEntrada.jsp","datosAl":DATOS,"consultado":CONSULTA,"nota":"Comisión por administración del titular en pesos y CAT de publicidad en porcentaje, como los publica la fuente. No incluye recompensas, beneficios, requisitos ni tasa de interés.","columnas":["segmento","nombre","anualidad","cat"],"segmentos":g,"tarjetas":rows}
 s=json.dumps(o,ensure_ascii=False,indent=1)
 s=re.sub(r'\[\s+(\d+),\s+("(?:[^"\\]|\\.)*"),\s+([\d.]+),\s+([\d.]+)\s+\]',r'[\1, \2, \3, \4]',s)
-p=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','data','tarjetas-banxico.json')
+p=sys.argv[4] if len(sys.argv)>4 else os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','data','tarjetas-banxico.json')
 open(p,'w').write(s+'\n')
 print(len(rows),'tarjetas')
