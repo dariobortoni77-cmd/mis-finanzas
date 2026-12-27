@@ -7,6 +7,8 @@ import * as V from './vault.js';
 import * as R from './rendimientos.js';
 import { wealthUI } from './patrimonio-ui.js';
 import { decisionsUI } from './decisiones-ui.js';
+import { guideUI } from './guia-ui.js';
+import * as G from './riesgo.js';
 import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer } from './insights.js';
 
 const { todayStr, monthOf, parseD, r2, uid, BLOCKS, ACC_TYPES, TRANSFER_SUBS, KIND_LABEL, INCOME_CATS } = C;
@@ -57,6 +59,9 @@ function migrate(s) {
 let saveT;
 function save(fromSync = false) {
   if (!S || !DEK) return;
+  // Datos que mueven tus límites (inflación, clasificación, seguros): cada cambio queda en el historial
+  const noted = new Set(G.track(S).map(r => r.id)), eased = noted.size && !fromSync ? G.waiting(S).filter(w => w.until && noted.has(w.id)) : [];
+  if (eased.length) setTimeout(() => toast('Ese cambio permite más riesgo: aplica en 7 días'), 400);
   if (!fromSync) { try { C.stampChanges(prevJSON ? JSON.parse(prevJSON) : null, S); } catch (e) { /* sin versión previa */ } S.savedAt = Date.now(); }
   prevJSON = JSON.stringify(S);
   persist(VDATA, 'state', S);
@@ -1308,7 +1313,8 @@ function reconSheet() {
 }
 // ================= MOTOR DE RENDIMIENTOS =================
 const W3 = wealthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, txSheet, accSheet, acc });
-const DX = decisionsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc });
+const DX = decisionsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, goPractice: () => GX.toleranceSheet() });
+const GX = guideUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, goLimits: () => DX.wizard(0) });
 
 // ================= PLAN =================
 function vPlan() {
@@ -1330,6 +1336,8 @@ function vPlan() {
     ${goals.length ? `<div class="bars">${goals.map(g => { const st = goalStatus(g); return `<button class="bar" data-goal="${esc(g.id)}" style="padding:6px 0"><div class="t"><span><b>${esc(g.name)}</b></span><span>${M(g.saved || 0)} de ${M(g.cost)}</span></div><div class="tr"><div class="f" style="width:${Math.min(100, (g.saved || 0) / g.cost * 100).toFixed(1)}%"></div><div class="mk" style="left:${(st.expected * 100).toFixed(1)}%"></div></div><div class="small">${esc(st.text)}</div></button>`; }).join('')}</div>`
       : `<p class="note" style="margin-top:0">Crea metas como un viaje, un equipo o un fondo de emergencia. Te digo cuánto separar al mes y si vas a tiempo.</p>`}
   </div>
+
+  ${GX.section()}
 
   ${DX.section()}
 
@@ -1381,7 +1389,7 @@ function goalStatus(g) {
   return { expected, text: `Faltan ${fmt(left)} · separa ${fmt(Math.ceil(monthly))} al mes hasta ${dShort(g.date)}${behind ? ' · vas atrasado' : ''}` };
 }
 function bPlan(v) {
-  W3.bind(v); DX.bind(v);
+  W3.bind(v); DX.bind(v); GX.bind(v);
   const go2 = () => {
     const n = num($('#buyP', v).value); if (!(n > 0)) return $('#buyP', v).focus();
     const r = canIBuy(S, n);

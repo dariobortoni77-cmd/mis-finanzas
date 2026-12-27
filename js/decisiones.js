@@ -50,7 +50,7 @@ export function apply(s0, d) {
     if (d.type === 'comprar' && !G.KINDS[d.kind] && !h) errs.push('Elige qué tipo de inversión es.');
     if (errs.length) return out;
     const bro = h ? h.acc : src.type === 'inversion' ? src.id : s.accounts.find(a => a.type === 'inversion' && a.block === 'patrimonio' && !a.archived)?.id || virtual(SIM + 'bolsa', { name: 'Casa de bolsa (simulada)', type: 'inversion' });
-    if (!h && (d.kind || d.usd != null)) { G.setMeta(s, tk, d); s.assets[tk] = { ...(s.assets[tk] || {}), name: d.name || tk, cls: G.isFund(d.kind) ? 'etf' : 'accion' }; }
+    if (!h && (d.kind || d.usd != null)) { G.setMeta(s, tk, { ...d, top: d.top ?? G.metaOf(s0, tk).top }); s.assets[tk] = { ...(s.assets[tk] || {}), name: d.name || tk, cls: G.isFund(d.kind) ? 'etf' : 'accion' }; }
     if (!h) s.prices[tk] = { price: 1, cur: 'MXN', date: T };
     const unit = h ? (h.price || 0) * (fxOf(s, tk) || 0) : 1;
     if (!(unit > 0)) { errs.push(`Falta el precio de ${tk} o el tipo de cambio.`); return out; }
@@ -101,7 +101,7 @@ export function measure(s, act = G.activeLimits(s)) {
   const liquid = r2(lay.rows.filter(r => r.liquid).reduce((a, r) => a + r.amt, 0)), target = R.cfg(s, 'target') || 0;
   return {
     patrimonio: lay.patrimonio, neto: lay.neto, negocio: lay.negocio, liquid, spare: K.spare(lay), by: lay.by, short: lay.short,
-    emergency: em, risky: x.risky, usdPct: x.P > 0 ? x.usd / x.P * 100 : 0, usdUnknown: x.usdUnknown > 0, company: top(x.company), sector: top(x.sector), inst: top(x.inst),
+    emergency: em, risky: x.risky, usdPct: x.P > 0 ? x.usd / x.P * 100 : 0, usdUnknown: x.usdUnknown > 0, company: top(x.company), companyPartial: x.funds.some(f => f.top == null), companyMost: x.P > 0 && G.mostIn(x) != null ? G.mostIn(x) / x.P * 100 : null, sector: top(x.sector), inst: top(x.inst),
     mid: G.stress(s, 'fuerte', x), severe: G.stress(s, 'severa', x), floor: d.protected, margin: d.protected == null ? null : r2(d.value - d.protected), enjoy: d.available,
     goals: lay.goals, target: target > 0 ? { v: target, pct: lay.patrimonio / target * 100 } : null, checks: act ? G.check(s, act) : [], missing: x.missing, lay
   };
@@ -131,7 +131,7 @@ function topCap(s, d, act) {
   if (d.type === 'mantener') return no('No hacer nada no usa dinero.', 'nada');
   const src = acc(s, d.from), lay = K.layers(s), cash = src ? Math.min(K.freeIn(lay, src.id), pos(C.balances(s)[src.id] || 0)) : 0;
   const caps = [], cap = (label, v) => caps.push({ label, v: pos(r2(v)) });
-  const done = (code = 'ok') => { const m = caps.reduce((a, b) => (b.v < a.v ? b : a)); return { amount: Math.floor(m.v + 1e-6), caps: caps.sort((a, b) => a.v - b.v), limit: m.label, why: null, code }; };
+  const unsure = [], done = (code = 'ok') => { const m = caps.reduce((a, b) => (b.v < a.v ? b : a)); return { unsure, amount: Math.floor(m.v + 1e-6), caps: caps.sort((a, b) => a.v - b.v), limit: m.label, why: null, code }; };
   if (d.type === 'vender') { const p = held(s, d.ticker); if (!p) return no('Elige una posición que tengas.', 'dato'); if (p.value == null) return no(`Falta el precio de ${d.ticker}.`, 'dato'); return { amount: p.value, caps: [{ label: 'Lo que vale tu posición', v: p.value }], limit: 'Lo que vale tu posición', why: null, code: 'ok' }; }
   if (!src) return no('Elige de qué cuenta sale el dinero.', 'dato');
   if (src.liq === 'congelada') return no(`${src.name} está a plazo: ese dinero no está disponible.`, 'dato');
@@ -154,10 +154,11 @@ function topCap(s, d, act) {
   if (act.expired) return no('Tus límites cumplieron un año: confírmalos otra vez.', 'limites');
   const x = G.exposures(s), P = x.P, em = G.emergency(s, L, lay), cp = G.capacity(s, L, lay), fl = G.preserveFloor(s, act), biz = d.type === 'negocio';
   if (fl == null) return no('Quieres cuidar tu poder de compra: falta la inflación anual.', 'dato');
-  const tk = (d.ticker || '').trim().toUpperCase(), cur = !biz && x.list.find(p => p.ticker === tk), m = biz ? null : cur ? cur : { kind: d.kind, sector: (d.sector || '').trim() || null, usd: d.usd ?? null };
+  const tk = (d.ticker || '').trim().toUpperCase(), cur = !biz && x.list.find(p => p.ticker === tk), m = biz ? null : cur ? cur : G.withAlts(s, tk, { kind: d.kind, sector: (d.sector || '').trim() || null, usd: d.usd ?? null, top: d.top ?? G.metaOf(s, tk).top });
   const need = k => x.missing.find(q => k.includes(q.k)), bad = need(['precio', 'viejo', ...(L.maxFx != null ? ['moneda'] : [])]) || (G.stress(s, 'severa', x).missing.length ? need(['tipo', 'moneda']) : null);
   if (bad) return no(bad.msg, 'dato');
   if (biz && L.maxBusiness == null) return no('Falta tu límite total para negocios.', 'limites');
+  const all = m ? [m, ...(m.alts || [])] : [];
   if (!biz) {
     if (!tk) return no('Escribe la clave o el nombre corto de la inversión.', 'dato');
     if (!m.kind) return no('Falta decir qué tipo de inversión es.', 'dato');
@@ -185,10 +186,18 @@ function topCap(s, d, act) {
   cap(G.FIELDS.riskCapital.label, (L.riskCapital - x.risky) / (1 - q));
   // Porcentajes: la comisión también encoge el patrimonio contra el que se comparan
   const share = (key, have, w = 1, extra = '') => { if (L[key] != null && w > 0) { const t = L[key] / 100; cap(G.FIELDS[key].label + extra, (P * t - have) / (w * (1 - q) + q * t)); } };
-  if (!G.isFund(m.kind)) share('maxCompany', x.company[tk] || 0); else for (const [c, w] of Object.entries(s.etfWeights[tk] || {})) if (w?.pct) share('maxCompany', x.company[c] || 0, w.pct / 100, ` (${c} dentro del ETF)`);
-  if (m.kind !== 'etf_amplio') share('maxSector', G.at(x.sector, m.sector) + x.secUnknown);
+  // Lo que no se sabe de un ETF se cuenta con el peso de su empresa más grande; si tampoco se sabe, el límite queda sin comprobar
+  if (L.maxCompany != null) {
+    const gap = f => unsure.push({ key: 'maxCompany', label: G.FIELDS.maxCompany.label, why: `No se sabe cuánto pesa la empresa más grande dentro de ${f}.` });
+    if (all.some(q => !G.isFund(q.kind))) { const most = G.mostIn(x, tk); share('maxCompany', most ?? (x.company[tk] || 0)); if (most == null) gap(x.funds.filter(f => f.top == null && !(f.w[tk] > 0)).map(f => f.t).join(', ')); }
+    if (G.isFund(m.kind)) {
+      for (const [c, w] of Object.entries(G.weights(s, tk))) share('maxCompany', G.mostIn(x, c) ?? (x.company[c] || 0), w / 100, ` (${c} dentro del ETF)`);
+      const most = G.mostIn(x), top = Math.max(0, ...all.map(q => q.top || 0)); if (m.top > 0) share('maxCompany', most ?? Math.max(0, ...Object.values(x.company)), top / 100, ' (la más grande dentro del ETF)'); if (!(m.top > 0) || most == null) gap([...new Set([...(m.top > 0 ? [] : [tk]), ...x.funds.filter(f => f.top == null).map(f => f.t)])].join(', '));
+    }
+  }
+  for (const sec of new Map(all.filter(q => q.kind !== 'etf_amplio').map(q => [C.normTxt(q.sector || ''), q.sector])).values()) share('maxSector', G.at(x.sector, sec) + x.secUnknown);
   share('maxInstrument', x.instrument[tk] || 0);
-  if (m.usd) share('maxFx', x.usd);
+  if (all.some(q => q.usd)) share('maxFx', x.usd);
   const bro = (cur && acc(s, cur.acc)) || (src.type === 'inversion' ? src : s.accounts.find(a => a.type === 'inversion' && a.block === 'patrimonio' && !a.archived)), bi = bro ? (bro.inst || bro.name).trim() : 'Casa de bolsa';
   if (C.normTxt(bi) !== C.normTxt(src.inst || src.name).trim() || src.block !== 'patrimonio') share('maxInst', G.at(x.inst, bi), 1, ` (${bi})`);
   return done();
@@ -249,6 +258,7 @@ export function sense(s, d, max, v) {
   const why = [], res = (amount, verdict) => ({ amount, verdict, why });
   if (max.amount == null) { why.push(max.why); return res(null, 'sin_datos'); }
   if (max.amount <= 0) { why.push(`${max.limit}.`); return res(0, 'no_cabe'); }
+  if (max.unsure?.length) { why.push(...max.unsure.map(u => `${u.why} ${u.label}: sin comprobar.`), 'Complétalo antes de decidir: el dato viene en la ficha del ETF.'); return res(null, 'sin_comprobar'); }
   if (!(d.thesis || '').trim()) why.push('Escribe tu tesis: por qué debería ganar más que dejar el dinero donde está.');
   if (!(d.exitIf || '').trim()) why.push('Escribe qué te haría aceptar que te equivocaste.');
   if (d.base == null || d.pes == null) why.push('Escribe tus escenarios pesimista y base. La app no los inventa.');

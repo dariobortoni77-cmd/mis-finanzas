@@ -182,7 +182,7 @@ await test('Sector desconocido en otra posición: se cuenta en contra, no a favo
   assert.equal(D.maxAllowed(s, buy()).caps.find(c => c.label.includes('sector')).v, r2(200600 * .15 - 8000));
 });
 await test('Caber no es convenir: sin tesis no hay monto con sentido; sin ventaja es $0; nunca supera el tope', () => {
-  const s = ok(person()), f = o => D.simulate(s, buy({ amt: 30000, ...o })).sense; const full = { thesis: 'Crece', exitIf: 'Pierde clientes', pes: -50, base: 60, opt: 100 };
+  const s0 = person(); G.setMeta(s0, 'ETFA', { kind: 'etf_amplio', usd: false, top: 0.5 }); const s = ok(s0), f = o => D.simulate(s, buy({ amt: 30000, ...o })).sense; const full = { thesis: 'Crece', exitIf: 'Pierde clientes', pes: -50, base: 60, opt: 100 };
   assert.equal(f({}).amount, null); assert.equal(f({ ...full, thesis: '' }).amount, null); const z = f({ ...full, base: 10 }); assert.deepEqual([z.amount, z.verdict], [0, 'sin_ventaja']);
   assert.deepEqual([f(full).amount, f(full).verdict], [null, 'desproporcion'], 'pierdes más de lo que ganas');
   const y = f({ ...full, pes: -20 }); assert.equal(y.verdict, 'estudiar'); assert.equal(y.amount, 9000); assert.ok(y.why.at(-1).includes('no una recomendación')); assert.equal(f({ ...full, pes: 80 }).amount, null);
@@ -224,11 +224,11 @@ await test('Seguimiento: horizontes, dividendos, dólar, referencias y ruido ant
 // ================= SINCRONIZACIÓN, CIFRADO Y 1.9 =================
 await test('Dos dispositivos: el diario, los límites y los planes se unen sin perder ni duplicar', () => {
   const a = person(); a.savedAt = 1; J.record(a, 'A', dec()); const b = copy(a); J.record(a, 'A', dec({ title: 'Uno' })); J.record(b, 'B', dec({ title: 'Dos' })); ok(b); K.savePlan(a, { kind: 'compromiso', name: 'Seguro', amt: 100, acc: 'deb', date: T }); b.savedAt = 2;
-  const m = merge(a, b), n = merge(b, a); assert.equal(m.wealth.journal.length, 3); assert.equal(m.wealth.limits.length, 1); assert.equal(m.wealth.plans.length, 3); assert.ok(J.verify(m).ok); assert.deepEqual(m.wealth, n.wealth); assert.deepEqual(merge(m, b).wealth, m.wealth);
+  const m = merge(a, b), n = merge(b, a); assert.equal(m.wealth.journal.length, 3); assert.equal(G.history(m).length, 1); assert.equal(m.wealth.plans.length, 3); assert.ok(J.verify(m).ok); assert.deepEqual(m.wealth, n.wealth); assert.deepEqual(merge(m, b).wealth, m.wealth);
   const bad = copy(b); bad.wealth.journal[0].thesis = 'zzz'; assert.ok(J.verify(merge(a, bad)).ok, 'una copia alterada no reemplaza la buena'); assert.ok(J.verify(merge(bad, a)).ok);
 });
 await test('Restaurar en un dispositivo conserva lo que el otro registró después', () => {
-  const a = person(); a.savedAt = 1; const b = copy(a); a.resetAt = C.now(); J.record(b, 'B', dec()); ok(b); const m = merge(a, b); assert.equal(m.wealth.journal.length, 1); assert.equal(m.wealth.limits.length, 1);
+  const a = person(); a.savedAt = 1; const b = copy(a); a.resetAt = C.now(); J.record(b, 'B', dec()); ok(b); const m = merge(a, b); assert.equal(m.wealth.journal.length, 1); assert.equal(G.history(m).length, 1);
 });
 await test('Cifrado de ida y vuelta con todo lo nuevo; nada legible', async () => {
   const s = ok(person()); J.record(s, 'A', dec()); const salt = newSalt(), key = await deriveKey('clave ficticia', salt), t = await seal(s, key, salt); assert.ok(!/Empresa Ficticia|lossIdea|Colegiatura/.test(t)); const o = await open(t, key); assert.deepEqual(o, s); assert.ok(J.verify(o).ok);
@@ -277,7 +277,7 @@ await test('9 · En la crisis solo se pierde el efectivo sin seguro que de verda
   const u = calm(person()); u.accounts.find(a => a.id === 'aho').guarantee = 'ninguna'; ok(u); assert.equal(D.simulate(u, { type: 'mantener' }).crisis.before.cash, 154600);
 });
 await test('10 y 17 · ETF sin desglose o inversión sin precio: no se afirma que cumples', () => {
-  const s = ok(person()), c = k => G.check(s).find(x => x.key === k).ok; assert.equal(c('maxCompany'), null); assert.ok(D.simulate(s, buy()).notes.some(n => n.includes('qué empresas hay dentro'))); s.etfWeights.ETFA = { EMP: { pct: 3 } }; assert.equal(c('maxCompany'), true);
+  const s = ok(person()), c = k => G.check(s).find(x => x.key === k).ok; assert.equal(c('maxCompany'), null); assert.ok(D.simulate(s, buy()).notes.some(n => n.includes('Exposición incompleta'))); s.etfWeights.ETFA = { EMP: { pct: 3 } }; assert.equal(c('maxCompany'), null, 'conocer una empresa no dice nada de las demás'); G.setMeta(s, 'ETFA', { kind: 'etf_amplio', usd: false, top: 7 }); assert.equal(c('maxCompany'), true);
   delete s.prices.ETFA; assert.equal(c('riskCapital'), null); assert.equal(c('lossTotal'), null);
 });
 await test('11 · Mismo sector con otra ortografía no escapa del límite', () => {
@@ -317,9 +317,10 @@ await test('10,000 estados al azar: las capas y el origen suman exacto y consult
 await test('Al azar: comprar justo el máximo nunca rompe un límite que se cumplía', () => {
   let seed = 5; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648, ri = (a, b) => r2(a + rnd() * (b - a)), pick = a => a[Math.floor(rnd() * a.length)]; let used = 0;
   for (let i = 0; i < 1500; i++) {
-    const s = person(); s.prices.ETFA.price = ri(200, 900); if (rnd() < .5) s.etfWeights.ETFA = { EMP: { pct: ri(1, 20) } }; G.setMeta(s, 'ETFA', { kind: pick(['etf_amplio', 'etf_tema']), sector: pick(['Tecnología', 'Salud']), usd: rnd() < .5 });
+    const s = person(); s.prices.ETFA.price = ri(200, 900); if (rnd() < .5) s.etfWeights.ETFA = { EMP: { pct: ri(1, 20) } }; G.setMeta(s, 'ETFA', { kind: pick(['etf_amplio', 'etf_tema']), sector: pick(['Tecnología', 'Salud']), usd: rnd() < .5, top: rnd() < .5 ? ri(1, 30) : null });
     const v = { ...LIM, lossIdea: ri(1000, 60000), lossTotal: ri(60000, 150000), riskCapital: ri(60000, 200000), liquidMin: ri(0, 50000), neededSoon: ri(0, 40000), preserveNominal: ri(0, 40000), maxCompany: ri(1, 15), maxSector: ri(15, 60), maxInstrument: ri(10, 60), maxInst: ri(30, 95), maxFx: ri(5, 95) };
     if (!G.approve(s, v, { ack: true }).saved) continue;
+    if (rnd() < .4) { s.wealth.limits = s.wealth.limits.map(r => (r.fact ? { ...r, at: r.at - 3 * DAY } : r)); G.setMeta(s, 'ETFA', { kind: pick(['etf_amplio', 'accion', 'etf_tema']), sector: pick(['Salud', 'Banca']), usd: rnd() < .5, top: ri(1, 30) }); G.track(s); }
     s.accounts.push({ id: 'x', name: 'Otra', type: 'ahorro', block: 'patrimonio', capKnown: true, ...pick([{}, { guarantee: 'ninguna' }, { liq: 'congelada' }]) }); if (rnd() < .3) K.savePlan(s, { kind: 'oportunidad', amt: 9000, acc: 'deb' });
     const k = rnd(), d = k < .15 ? { type: 'cambiar', from: 'c1', to: pick(['x', 'deb', 'bro']) } : k < .3 ? { type: 'retirar', from: 'c1', to: 'deb' } : k < .4 ? { type: 'gasto', from: pick(['c1', 'deb']) } : k < .5 ? { type: 'negocio', from: 'c1' } : rnd() < .3 ? { type: 'incrementar', ticker: 'ETFA', from: pick(['c1', 'bro', 'deb']), feePct: ri(0, 2) } : buy({ kind: pick(['accion', 'etf_amplio', 'etf_tema']), usd: rnd() < .5, from: pick(['c1', 'deb']), feePct: ri(0, 2) }); const m = D.maxAllowed(s, d); if (!m.amount) continue;
     const x = D.simulate(s, { ...d, amt: m.amount }); assert.deepEqual(x.errs, []); assert.deepEqual(x.broken.filter(b => x.before.checks.find(c => c.key === b.key)?.ok !== false).map(b => [b.label, b.limit, b.value]), [], JSON.stringify([d, m.limit, v])); used++;

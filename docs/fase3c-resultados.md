@@ -10,7 +10,9 @@ Rama `fase3c-motor`. Versión `2.0-pruebas`. **Sin publicar.** Solo datos fictic
 | Límites | `js/riesgo.js` | Preguntas guiadas, contradicciones, disposición contra capacidad |
 | Simulador | `js/decisiones.js` | Ocho decisiones sobre una copia, antes y después, contra no hacer nada |
 | Diario | `js/diario.js` | Registro que no se edita, con huella y seguimiento a ocho plazos |
-| Pantallas | `js/decisiones-ui.js` | Sección "Decisiones" en Plan y acceso desde Inversiones |
+| Reparto y emergencias | `js/reparto.js` | Cuánto ahorrar, invertir, disfrutar, reinvertir y apartar; fondo de emergencia por escenarios |
+| Práctica de riesgo | `js/tolerancia.js` | Cinco caídas en pesos para descubrir la tolerancia, sin dinero real |
+| Pantallas | `js/decisiones-ui.js`, `js/guia-ui.js` | Secciones "Tu guía" y "Decisiones" en Plan |
 
 ## Reglas
 
@@ -25,14 +27,60 @@ Rama `fase3c-motor`. Versión `2.0-pruebas`. **Sin publicar.** Solo datos fictic
 
 Encontró 17 defectos: 6 de gravedad alta, 7 media y 4 baja. Todos corregidos y con prueba propia en `tests/decisiones.test.mjs`. Uno estaba en el motor de la 1.9: comprar en pesos títulos de una posición en dólares sin costo conocido aparecía como ganancia.
 
+## Espera de 7 días sobre los datos
+
+Antes, bajar la inflación o reclasificar una inversión cambiaba los límites al instante. Ahora esos datos quedan en el mismo historial que solo crece: inflación, tipo, sector, dependencia del dólar, contenido de ETF, seguro e institución de una cuenta y valor de la UDI.
+
+| Caso | Cuándo aplica |
+|---|---|
+| Completar un dato que faltaba | Hoy |
+| Un cambio más estricto | Hoy |
+| Arreglar un dato recién capturado, o deshacer un cambio, en menos de 24 horas | Hoy |
+| Cualquier otro cambio que permita más riesgo | En 7 días; mientras tanto cuenta también el dato anterior |
+| Nueva cifra de inflación | Desde hoy hacia adelante; lo que el piso ya creció no se borra |
+| Inflación mal capturada, marcada como corrección con su motivo | Recalcula hacia atrás a los 7 días |
+| Cambiar un límite | Es cambio de política: se aprueba en el asistente; 7 días si acepta más riesgo |
+
+Marcar "corrección" no acorta la espera: la app no puede distinguirla de un cambio de opinión.
+
+## ETF incompletos
+
+Se puede capturar el peso de la empresa más grande del ETF (viene en su ficha). Con ese dato se calcula lo máximo que podría haber de cualquier empresa. Sin él, el límite por empresa aparece "Sin comprobar", el simulador no da un monto como seguro y "¿cuánto tendría sentido?" queda vacío.
+
+## Reparto
+
+Sin porcentajes. Orden: lo indispensable, lo que ya se debe y después los objetivos en el orden elegido. Cada uno recibe lo que le falta para cumplirse. Se calcula para el mes más bajo registrado y para un mes típico (mediana). Con menos de 3 meses completos, sin fondo de emergencia aprobado o sin orden elegido, es provisional y dice qué falta. Los 3 y 6 meses mínimos son criterio de esta app. Si el fondo de emergencia no está definido, lo que sobra se dirige ahí. Nada cambia saldos; "Ahorrar $X este mes" solo cambia, al tocarlo, el ahorro mensual que ya existía.
+
+## Práctica de riesgo
+
+Episodios del S&P 500 desde agosto de 2000, octubre de 2007, enero de 2020 y diciembre de 2021, hasta recuperar su nivel. Fuente: serie mensual de Robert Shiller publicada en github.com/datasets/s-and-p-500. El quinto caso es ficticio y no se recupera. El resultado propone la mayor pérdida aguantada por debajo de la primera venta; queda como borrador.
+
+## Lo que ya existía y se reutilizó
+
+Disponible para gastar, estadísticas por mes, clasificación de gastos, metas, ingresos fijos, ahorro mensual, meta de patrimonio, rendimientos disponibles, necesidad de reinversión y avisos de oportunidades locales.
+
+## Lo que merece una fase propia: investigar inversiones
+
+Los avisos actuales solo usan datos capturados en la app. Investigar el mercado cada día exige:
+
+1. Un servicio que consulte fuentes mientras la app está cerrada: depende del resultado de la prueba de Cloudflare.
+2. Fuentes con permiso de uso para precios, reportes y tasas, idealmente gratuitas.
+3. Un filtro y un crítico que descarten datos viejos o contradictorios, y que puedan concluir "hoy no hay nada".
+4. Que el servicio nunca reciba saldos, límites ni nombres: solo una lista pública de claves. El cruce con los límites ocurre en el dispositivo.
+5. Un periodo de prueba en el diario, sin dinero, antes de confiar en sus conclusiones.
+
+Primera entrega sugerida: tasas oficiales y precios de cierre, con una explicación de tres líneas (qué es, qué puede salir mal, por qué hoy). Lo intradía sigue pospuesto.
+
 ## Limitaciones
 
 - Las caídas son supuestos fijos, no pronósticos.
 - Precios, sector, tipo, comisión e impuesto se capturan a mano.
-- Los ETF sin desglose no cuentan en el límite por empresa; se avisa.
 - Una cuenta sin seguro registrado no se cuenta como pérdida; se avisa.
 - Lo ya invertido en negocios solo lo limita el tope de negocios.
-- Bajar la inflación registrada o cambiar el tipo de una inversión modifica los límites al instante.
+- La app no puede saber si un dato capturado es cierto. La espera impide cambiarlo por impulso, no mentir desde el principio.
+- El cálculo de retiros ("disponible para disfrutar") usa la inflación vigente, como en la 1.9: la espera de 7 días protege los límites de riesgo, no ese cálculo.
+- El reparto depende de que los gastos estén bien clasificados como indispensables o no.
+- La práctica usa promedios mensuales de un solo mercado, en dólares y sin dividendos.
 - Borrar el último registro del diario directamente del archivo no se detecta.
 - El seguimiento se captura a mano hasta que haya precios automáticos.
 - La comparación usa años completos.
