@@ -1,6 +1,6 @@
 # N1 · Cuentas y tarjetas
 
-Rama `n1-cuentas-tarjetas`. Sin publicar. Todo se probó con datos ficticios.
+Publicada como versión 2.1. Todo se probó con datos ficticios.
 
 ## Qué responde
 - **¿Me conviene mi tarjeta?** Conservar, usar mejor las que hay, dejar una, agregar, cambiar o combinar. También "No cambies nada".
