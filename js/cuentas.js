@@ -132,7 +132,7 @@ export function review(s, { days = 365, asOf = todayStr(), hold = {} } = {}) {
       // Lo que se queda sin protección indicada, más lo que ya se puso con seguro ahí, no debe aumentar el exceso
       if (!o.guarantee) for (const q of put.keys()) if (insured(q) && place(q) === place(o) && O.coverage(q.guarantee, m) != null) r = Math.min(r, Math.max(O.coverage(q.guarantee, m), before(q)) - held(base, q) - placedAt(put, z => shares(z, q)));
       if (insured(o) && cov != null) r = cov - held(base, o) - placedAt(put, q => shares(q, o));
-      if (block === 'patrimonio' && cap != null && o.guarantee !== 'gobierno') r = Math.min(r, cap / 100 * x.P - instOut(o) - placedAt(put, q => norm(q.inst || q.name) === norm(o.inst || o.name)));
+      if (block === 'patrimonio' && cap != null && o.guarantee !== 'gobierno') r = Math.min(r, cap / 100 * x.P - instOut(o) - placedAt(put, q => q.guarantee !== 'gobierno' && norm(q.inst || q.name) === norm(o.inst || o.name)));
       return r2(r);
     };
     // Todo en la misma base: después de impuestos solo si se sabe el dato de todas las opciones en juego
@@ -143,7 +143,7 @@ export function review(s, { days = 365, asOf = todayStr(), hold = {} } = {}) {
         const cov = O.coverage(r.o.guarantee, m);
         if (insured(r.o) && cov != null && !seen.has(key(r.o))) { seen.add(key(r.o)); const over = r2(held(base, r.o) + placedAt(put, q => shares(q, r.o)) - cov); if (over > 0.01) l.push({ type: 'proteccion', amount: over, text: `${pesos(over)} quedan arriba del monto protegido en ${r.o.inst || r.o.name}.` }); }
         if (alert(r.o)) l.push({ type: 'institucion', amount: r.amount, text: assess(s, r.o.inst || r.o.name, asOf).why });
-        if (block === 'patrimonio' && cap != null && r.o.guarantee !== 'gobierno') { const k = norm(r.o.inst || r.o.name), over = r2(instOut(r.o) + placedAt(put, q => norm(q.inst || q.name) === k) - cap / 100 * x.P); if (over > 0.01 && !seen.has('c' + k)) { seen.add('c' + k); l.push({ type: 'concentracion', amount: over, text: `${r.o.inst || r.o.name} pasa del ${cap}% por institución que aprobaste.` }); } }
+        if (block === 'patrimonio' && cap != null && r.o.guarantee !== 'gobierno') { const k = norm(r.o.inst || r.o.name), over = r2(instOut(r.o) + placedAt(put, q => q.guarantee !== 'gobierno' && norm(q.inst || q.name) === k) - cap / 100 * x.P); if (over > 0.01 && !seen.has('c' + k)) { seen.add('c' + k); l.push({ type: 'concentracion', amount: over, text: `${r.o.inst || r.o.name} pasa del ${cap}% por institución que aprobaste.` }); } }
       }
       return l;
     };
@@ -157,7 +157,7 @@ export function review(s, { days = 365, asOf = todayStr(), hold = {} } = {}) {
       const more = [...put.keys()].find(o => insured(o) && O.coverage(o.guarantee, m) != null && held(base, o) + placedAt(put, z => shares(z, o)) > Math.max(O.coverage(o.guarantee, m), before(o)) + 0.01);
       if (more && tries < 8) return spread(use, { ...cut, [key(more)]: r2((cut[key(more)] || 0) + held(base, more) + placedAt(put, z => shares(z, more)) - Math.max(O.coverage(more.guarantee, m), before(more))) }, tries + 1);
       // Lo que no cupo en otro lado y se queda también cuenta para tu máximo por institución
-      const k0 = o => norm(o.inst || o.name), capOver = o => (block !== 'patrimonio' || cap == null || o.guarantee === 'gobierno' ? 0 : r2(instOut(o) + placedAt(put, q => k0(q) === k0(o)) - Math.max(cap / 100 * x.P, instOut(o) + (inPool[k0(o)] || 0)))), full = !more && [...put.keys()].find(o => capOver(o) > 0.01);
+      const k0 = o => norm(o.inst || o.name), capOver = o => (block !== 'patrimonio' || cap == null || o.guarantee === 'gobierno' ? 0 : r2(instOut(o) + placedAt(put, q => q.guarantee !== 'gobierno' && k0(q) === k0(o)) - Math.max(cap / 100 * x.P, instOut(o) + (inPool[k0(o)] || 0)))), full = !more && [...put.keys()].find(o => capOver(o) > 0.01);
       if (full && tries < 8) return spread(use, { ...cut, ['i|' + k0(full)]: r2((cut['i|' + k0(full)] || 0) + capOver(full)) }, tries + 1);
       if (more || full) return mk('reparto', cur); // no se logró repartir sin aumentar el exceso: todo se queda donde está
       return mk('reparto', [...put].map(([o, v]) => ({ o, amount: v })));

@@ -47,12 +47,16 @@ Si la mejor opción tiene un dato vencido y hay otra buena y vigente, propone la
 - Usa las tasas que registras. No descarga nada.
 - El ISR es la retención estimada, no tu declaración anual.
 - No sabe si tu casa de bolsa ya paga algo por el efectivo: lo advierte.
-
 - No elige siempre el camino con menos transferencias: puede sugerir sacar dinero de una cuenta y meter otro ahí.
 - Si registras una cuenta cuyo excedente gana más que la tasa principal (muy raro), el total puede variar un poco.
 
+- El reparto no cuenta los CETES para tu máximo por institución, pero el panel de riesgo sí suma los que ya tienes registrados en una cuenta. Puede salir un aviso de más; nunca uno de menos.
+- Si el dinero de hoy llena el lugar al que iría una promoción que termina, el aviso solo da la fecha.
+- Con promociones de más de 100 días puede no sugerir aún el destino.
+- Con varias cuentas y límites aprobados propone una buena opción, no siempre la mejor posible: no prueba todas las combinaciones. Lo que muestra sí es correcto.
+
 ## Pruebas
-`tests/dinero.test.mjs`: 40, incluidas 150 situaciones al azar y los casos de la revisión independiente. Datos ficticios en `tests/apoyo/persona.mjs`.
+`tests/dinero.test.mjs`: 41, incluidas 150 situaciones al azar y los casos de la revisión independiente. Datos ficticios en `tests/apoyo/persona.mjs`.
 
 ## Revisión independiente
-Otra sesión recalculó todo sin usar el código de la app. La primera versión no pasó: podía contar con espacio que no se había liberado, ignoraba dos límites en la casa de bolsa, una promoción detenía dinero de otras cuentas y ocultaba un segundo aviso de seguro. Se corrigió. En la segunda vuelta encontró que un mínimo podía cumplirse con dinero que aún no llegaba, que una opción vigente mala escondía una buena por confirmar, y que una transferencia se cobraba dos veces. En la tercera, que la corrección detenía dinero de más y que dos avisos juntos podían mandar el fondo de emergencia a plazo. Todo se corrigió y cada caso quedó como prueba.
+Otra sesión recalculó todo sin usar el código de la app. La primera versión no pasó: podía contar con espacio que no se había liberado, ignoraba dos límites en la casa de bolsa, una promoción detenía dinero de otras cuentas y ocultaba un segundo aviso de seguro. Se corrigió. En la segunda vuelta encontró que un mínimo podía cumplirse con dinero que aún no llegaba, que una opción vigente mala escondía una buena por confirmar, y que una transferencia se cobraba dos veces. En la tercera, que la corrección detenía dinero de más y que dos avisos juntos podían mandar el fondo de emergencia a plazo. En la cuarta, que los CETES contaban para tu máximo por institución y eso podía ocultar una mejora. Todo se corrigió y cada caso quedó como prueba.

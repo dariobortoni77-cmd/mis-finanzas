@@ -134,6 +134,10 @@ test('Tu máximo por institución cuenta también lo que se queda ahí porque no
   const s = base([[sav('A', { inst: 'I1', rate: 7.8, limit: 20000, rateOver: 1.8 }), 154909], [sav('B', { inst: 'I3', rate: 1.7, limit: 20000, rateOver: .2 }), 221566], [brk(), 163881]]); limits(s, { maxInst: 50 }); for (const n of ['I1', 'I3']) cat(s, n, 1, 'sofipo');
   prod(s, { name: 'P1', inst: 'I1', rate: 1.1 }); prod(s, { name: 'P2', inst: 'I1', rate: 10.1, guarantee: 'prosofipo' }); let i1 = 154909; for (const x of D.myMoney(s).hoy) for (const q of x.steps) { const [, v, f, to] = q.match(/^\$([\d,]+) de (.+) a (.+)$/), n = +v.replace(/,/g, ''); if (/^P/.test(to)) i1 += n; if (f === 'Cuenta A') i1 -= n; } assert.ok(i1 <= 540356 * .5 + 2, i1);
 });
+test('Los CETES no cuentan para tu máximo por institución', () => {
+  const total = inst => { const s = base([[sav('A', { rate: 2 }), 45000], [sav('C', { rate: 2 }), 40000], [brk(), 115000]]); L.savePlan(s, { kind: 'emergencia', amt: 10000, acc: 'A' }); limits(s, { maxInst: 40, essential: 10, emergencyMonths: 1 }); prod(s, { name: 'Alta', inst: 'Uno', rate: 10 }); prod(s, { name: 'Cetes', inst, rate: 8, guarantee: 'gobierno', termDays: 28 }); return D.myMoney(s).total.yearly; };
+  const otra = total('Tesoro'); assert.ok(otra > 0); assert.equal(total('Uno'), otra);
+});
 test('El panel no dice "Todo bien" si falta confirmar algo o no hay cuentas', () => { const s = base([[sav('A'), 200000]]); prod(s, { name: 'X', rate: 9, ...wait40 }); assert.equal(D.myMoney(s).calm, 'pendiente'); assert.equal(D.myMoney(C.emptyState()).calm, 'vacio'); });
 test('Cada institución arriba del seguro se avisa, aunque otra ya tenga aviso', () => { const s = base([[sav('A', { rate: 4 }), 3300000], [{ id: 'D', type: 'debito', block: 'cotidiano', tax: null }, 0]]); C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'D', amt: 4000000, date: ago(30) }); prod(s, { name: 'X', rate: 4 }); const t = all(D.myMoney(s)).map(x => x.title + x.why).join(' '); assert.match(t, /Banco A/); assert.match(t, /protegido en Banco D/); });
 test('Confirmado exige UDI vigente, tasa posterior, requisito de origen y categoría del banco', () => {
