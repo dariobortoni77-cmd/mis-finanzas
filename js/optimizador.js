@@ -34,14 +34,14 @@ const numOrNull = v => (v == null || v === '' || !isFinite(+v) ? null : +v);
 export function normalize(x) {
   const o = Object.fromEntries(FIELDS.map(k => [k, x[k] ?? null]));
   for (const k of ['rate', 'rateMax', 'limit', 'rateOver', 'min', 'rateAfter', 'rateNoReq', 'termDays', 'base']) o[k] = numOrNull(o[k]);
-  o.kind = KINDS[o.kind] ? o.kind : 'otro';
+  o.kind = Object.hasOwn(KINDS, o.kind) ? o.kind : 'otro';
   if (!(o.limit > 0)) o.limit = null;
   if (!(o.min > 0)) o.min = null;
   o.termDays = Math.max(0, Math.round(o.termDays || 0));
-  o.freq = FREQS[o.freq] ? o.freq : o.termDays > 0 ? 'vencimiento' : 'diaria';
+  o.freq = Object.hasOwn(FREQS, o.freq) ? o.freq : o.termDays > 0 ? 'vencimiento' : 'diaria';
   if (o.kind === 'gobierno' && !o.guarantee) o.guarantee = 'gobierno';
-  o.guarantee = GUARANTEES[o.guarantee] ? o.guarantee : null;
-  o.tax = TAXES[o.tax] ? o.tax : null;
+  o.guarantee = Object.hasOwn(GUARANTEES, o.guarantee) ? o.guarantee : null;
+  o.tax = Object.hasOwn(TAXES, o.tax) ? o.tax : null;
   // Convención de días: valores gubernamentales y pagarés cotizan sobre 360; el ahorro sobre 365
   o.base = o.base === 360 || o.base === 365 ? o.base : ['gobierno', 'pagare'].includes(o.kind) ? 360 : 365;
   if (o.kind === 'fondo') o.variable = true;

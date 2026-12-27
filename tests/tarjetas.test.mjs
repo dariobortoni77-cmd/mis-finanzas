@@ -81,8 +81,8 @@ test('Beneficios: solo cuentan los que marcaste que usas', () => {
   near(e.benefits, 900); near(e.net, 900); assert.ok(e.notes.some(n => /sin confirmar/.test(n)));
 });
 test('Intereses: $10,000 financiados al 60% más IVA = $6,960 al año', () => {
-  const e = ev({ carry: 10000, rate: 60 }, { Comida: 5000 }); near(e.interest, 6960); near(e.net, 600 - 6960);
-  assert.ok(ev({ carry: 10000 }, { Comida: 1 }).missing.includes('la tasa de interés'));
+  const e = ev({ acc: 't1', carry: 10000, rate: 60 }, { Comida: 5000 }); near(e.interest, 6960); near(e.net, 600 - 6960);
+  assert.ok(ev({ acc: 't1', carry: 10000 }, { Comida: 1 }).missing.includes('la tasa de interés'));
 });
 test('Recompensas que vencen antes de juntar el mínimo valen $0', () => {
   const x = { reward: 'puntos', base: 1, pointValue: 1, minRedeem: 500 };

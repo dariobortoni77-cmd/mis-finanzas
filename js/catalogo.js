@@ -50,7 +50,47 @@ export const TEMPLATE = JSON.stringify({
   cuentas: [{ name: 'Nombre del instrumento', inst: 'Institución', kind: 'ahorro', rate: null, termDays: 0, limit: null, rateOver: null, min: null, promoEnd: null, rateAfter: null, req: null, tax: 'retencion | exento', guarantee: 'ipab | prosofipo | gobierno | ninguna', url: 'https://pagina-oficial', verified: 'AAAA-MM-DD' }]
 }, null, 1);
 // Revisa sin guardar. Cada elemento necesita enlace seguro y fecha; nunca reemplaza un dato más reciente.
-export function readCatalog(s, text) {
+// Un dato con formato distinto se rechaza: si "1,500" se ignorara, una tarjeta con tope parecería no tenerlo
+const N = 'number', B = 'boolean', T0 = 'string', D = 'fecha', one = o => Object.keys(o);
+const RULE = { cats: 'categorias', rate: N, capUnits: N, capSpend: N, over: one(T.OVERS), until: D };
+const CARD = { name: T0, inst: T0, kind: one(T.KINDS), reward: one(T.REWARDS), pointValue: N, base: N, rules: [RULE], exclude: 'categorias', msiEarn: B, capMonth: N, capYear: N, minMonth: N, minRedeem: N, expiry: N, fee: N, feePer: ['anual', 'mensual'], feeIva: B, waive: { type: ['gasto', 'requisito'], amt: N, text: T0 }, firstFree: B, otherFees: N, rate: N, cat: N, benefits: [{ name: T0, value: N }], welcome: N, welcomeReq: T0, reqs: T0, until: D, note: T0, url: T0, verified: D };
+const ACCOUNT = { name: T0, inst: T0, kind: one(O.KINDS), rate: N, rateMax: N, freq: one(O.FREQS), termDays: N, limit: N, rateOver: N, min: N, promoEnd: D, rateAfter: N, req: T0, rateNoReq: N, penalty: T0, tax: one(O.TAXES), guarantee: one(O.GUARANTEES), variable: B, base: N, url: T0, verified: D };
+const MINE = ['acc', 'carry', 'useShare', 'reqOk', 'used', 'ok', 'src', 'id']; // si vienen, se ignoran: eso lo decides tú
+const LABEL = { inst: 'Institución', kind: 'Tipo', reward: 'Recompensas', pointValue: 'Valor del punto', base: 'Recompensa normal', rules: 'Categorías bonificadas', exclude: 'Excluidas', msiEarn: 'Recompensas a meses', capMonth: 'Tope al mes', capYear: 'Tope al año', minMonth: 'Compra mínima al mes', minRedeem: 'Mínimo para canjear', expiry: 'Vencen en meses', fee: 'Anualidad o comisión', feePer: 'Se cobra', feeIva: 'Incluye IVA', waive: 'Cómo evitarla', firstFree: 'Primer año gratis', otherFees: 'Otras comisiones', rate: 'Tasa anual (%)', cat: 'CAT (%)', benefits: 'Beneficios', welcome: 'Bono de bienvenida', welcomeReq: 'Condición del bono', reqs: 'Requisitos', until: 'Vigente hasta', rateMax: 'Tasa máxima (%)', freq: 'Pago', termDays: 'Plazo en días', limit: 'Tope de saldo', rateOver: 'Tasa arriba del tope (%)', min: 'Mínimo', promoEnd: 'Promoción hasta', rateAfter: 'Tasa después (%)', req: 'Requisito', rateNoReq: 'Tasa sin requisito (%)', penalty: 'Penalización', tax: 'Impuestos', guarantee: 'Protección', variable: 'Rendimiento variable' };
+const isObj = v => v && typeof v === 'object' && !Array.isArray(v), isDate = v => typeof v === 'string' && YMD.test(v) && !isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
+// Devuelve qué está mal, o null. Las categorías se ajustan a como se llaman en la app.
+function wrong(x, shape, cats, path = '') {
+  if (!isObj(x)) return `${path || 'El elemento'} no tiene el formato de la plantilla.`;
+  for (const [k, v] of Object.entries(x)) {
+    if (v == null || MINE.includes(k)) continue;
+    const t = Object.hasOwn(shape, k) ? shape[k] : null, at = path + k;
+    if (!t) return `No se reconoce el dato "${at}".`;
+    if (t === N && !(typeof v === N && isFinite(v) && v >= 0 && v <= 1e9)) return `"${at}" debe ser un número, sin comas ni signos.`;
+    if (t === B && typeof v !== B) return `"${at}" debe ser true o false.`;
+    if (t === T0 && (typeof v !== T0 || v.length > 2000)) return `"${at}" debe ser un texto.`;
+    if (t === D && !isDate(v)) return `"${at}" debe ser una fecha AAAA-MM-DD.`;
+    if (t === 'categorias') {
+      if (!Array.isArray(v)) return `"${at}" debe ser una lista de categorías.`;
+      for (let i = 0; i < v.length; i++) { const c = cats.find(q => norm(q) === norm(typeof v[i] === T0 ? v[i] : '')); if (!c) return `La categoría "${String(v[i]).slice(0, 40)}" no existe en la app.`; v[i] = c; }
+    } else if (Array.isArray(t) && isObj(t[0])) { if (!Array.isArray(v)) return `"${at}" debe ser una lista.`; for (const q of v) { const e = wrong(q, t[0], cats, at + '.'); if (e) return e; } }
+    else if (Array.isArray(t)) { if (!t.includes(v)) return `"${at}" debe ser: ${t.join(', ')}.`; }
+    else if (isObj(t)) { const e = wrong(v, t, cats, at + '.'); if (e) return e; }
+  }
+  if (shape === ACCOUNT && x.termDays != null && !Number.isInteger(x.termDays)) return '"termDays" debe ser un número entero de días.';
+  if (shape === ACCOUNT && x.limit === 0) return '"limit" no puede ser 0. Si no hay tope, déjalo en null.';
+  return null;
+}
+const show = (k, v) => {
+  if (v == null || (Array.isArray(v) && !v.length)) return 'sin dato';
+  if (v === true || v === false) return v ? 'sí' : 'no';
+  if (k === 'rules') return v.map(r => `${r.cats.join(', ')}: ${r.rate}${r.capUnits != null ? `, tope ${r.capUnits} al mes` : ''}${r.capSpend != null ? `, hasta $${r.capSpend} de gasto` : ''}${r.over === 'nada' ? ', arriba del tope nada' : ''}${r.until ? `, hasta ${r.until}` : ''}`).join('; ');
+  if (k === 'benefits') return v.map(b => `${b.name}${b.value != null ? ` $${b.value}` : ''}`).join(', ');
+  if (k === 'waive') return v.type === 'gasto' ? `gasto de $${v.amt}` : v.text || 'cumpliendo una condición';
+  if (['fee', 'otherFees', 'welcome', 'limit', 'min', 'minMonth', 'pointValue'].includes(k)) return '$' + v;
+  return Array.isArray(v) ? v.join(', ') : String((k === 'guarantee' ? O.GUARANTEES[v]?.label : k === 'reward' ? T.REWARDS[v] : k === 'tax' ? O.TAXES[v] : k === 'freq' ? O.FREQS[v] : k === 'kind' ? T.KINDS[v] || O.KINDS[v] : null) || v);
+};
+const changesOf = (old, item) => Object.keys(LABEL).filter(k => k in item && (old ? JSON.stringify(show(k, old[k])) !== JSON.stringify(show(k, item[k])) : item[k] != null && item[k] !== false && !(Array.isArray(item[k]) && !item[k].length))).map(k => (old ? `${LABEL[k]}: ${show(k, old[k])} → ${show(k, item[k])}` : `${LABEL[k]}: ${show(k, item[k])}`));
+export function readCatalog(s, text, cats = [...C.EXPENSE_CATS.map(c => c[0]), ...(s.customCats || [])]) {
   const out = { ok: [], bad: [], err: null };
   if (String(text || '').length > 300000) return { ...out, err: 'El texto es demasiado grande.' };
   let d; try { d = JSON.parse(text); } catch (e) { return { ...out, err: 'El texto no tiene el formato del catálogo. Usa la plantilla.' }; }
@@ -61,6 +101,7 @@ export function readCatalog(s, text) {
     if (!name) { no('No tiene nombre.'); continue; }
     if (typeof x.url !== 'string' || !/^https:\/\//i.test(x.url)) { no('Falta el enlace a la fuente oficial (https).'); continue; }
     if (!YMD.test(x.verified || '') || isNaN(Date.parse(x.verified)) || x.verified > todayStr()) { no('Falta una fecha de verificación válida.'); continue; }
+    const bad = wrong(x, kind === 'tarjeta' ? CARD : ACCOUNT, cats); if (bad) { no(bad); continue; }
     const k = kind + norm(name) + '|' + norm(x.inst); if (seen.has(k)) { no('Está repetida en el texto.'); continue; } seen.add(k);
     const old = kind === 'tarjeta' ? T.cards(s).find(c => norm(c.name) === norm(name) && (!x.inst || !c.inst || norm(c.inst) === norm(x.inst))) : O.options(s).find(o => !o.own && !o.legacy && norm(o.name) === norm(name) && norm(o.inst) === norm(x.inst));
     if (old?.verified && old.verified > x.verified) { no('Ya tienes un dato más reciente.'); continue; }
@@ -71,11 +112,12 @@ export function readCatalog(s, text) {
       const given = Object.fromEntries(Object.entries(x).filter(([, v]) => v != null));
       item = T.normalizeCard({ ...(old || {}), ...given, ...keep, src: 'archivo' });
       if (item.waive) item.waive.ok = old?.waive && old.waive.text === item.waive.text ? old.waive.ok : null;
-      item.benefits = item.benefits.map(b => ({ ...b, used: old?.benefits.find(q => norm(q.name) === norm(b.name))?.used ?? null }));
+      // Cuánto vale para ti un beneficio lo decides tú: si ya lo habías puesto, se queda tu valor
+      item.benefits = item.benefits.map(b => { const q = old?.benefits.find(q => norm(q.name) === norm(b.name)); return { ...b, value: q?.value ?? b.value, used: q?.used ?? null }; });
       errs = T.validateCard(item);
     } else { item = O.normalize({ ...(old || {}), ...Object.fromEntries(Object.entries(x).filter(([, v]) => v != null)), reqOk: old && old.req === (x.req ?? old.req) ? old.reqOk : null, src: 'archivo' }); errs = O.validateProduct(item); }
     if (errs.length) { no(errs[0]); continue; }
-    out.ok.push({ kind, item, id: old?.id || null, name, action: old ? 'Actualiza' : 'Nueva' });
+    out.ok.push({ kind, item, id: old?.id || null, name, action: old ? 'Actualiza' : 'Nueva', changes: changesOf(old, item) });
   }
   return out;
 }

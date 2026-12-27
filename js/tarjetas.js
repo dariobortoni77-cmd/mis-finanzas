@@ -25,23 +25,25 @@ export const staleDays = s => cfg(s, 'cardStale', STALE_CARD);
 // Los topes de recompensa están en la misma unidad que se gana: pesos o puntos.
 const NUMS = ['base', 'pointValue', 'capMonth', 'capYear', 'minMonth', 'minRedeem', 'expiry', 'useShare', 'fee', 'otherFees', 'rate', 'cat', 'welcome', 'carry'];
 const TEXTS = ['name', 'inst', 'acc', 'welcomeReq', 'reqs', 'until', 'url', 'verified', 'note', 'src'];
+const list = l => (Array.isArray(l) ? l : []).filter(q => q && typeof q === 'object');
 const tri = v => (v === true || v === false ? v : null);
 export function normalizeCard(x = {}) {
   const o = {};
   for (const k of TEXTS) o[k] = typeof x[k] === 'string' && x[k].trim() ? x[k].trim() : null;
   for (const k of NUMS) o[k] = numOrNull(x[k]);
-  o.kind = KINDS[x.kind] ? x.kind : 'credito';
-  o.reward = REWARDS[x.reward] ? x.reward : null;
-  o.rules = (Array.isArray(x.rules) ? x.rules : []).map(r => ({ cats: [...new Set((r.cats || []).filter(c => typeof c === 'string' && c))], rate: numOrNull(r.rate), capUnits: numOrNull(r.capUnits), capSpend: numOrNull(r.capSpend), over: OVERS[r.over] ? r.over : null, until: r.until || null })).filter(r => r.cats.length || r.rate != null);
+  o.kind = Object.hasOwn(KINDS, x.kind) ? x.kind : 'credito';
+  o.reward = Object.hasOwn(REWARDS, x.reward) ? x.reward : null;
+  o.rules = list(x.rules).map(r => ({ cats: [...new Set((Array.isArray(r.cats) ? r.cats : []).filter(c => typeof c === 'string' && c))], rate: numOrNull(r.rate), capUnits: numOrNull(r.capUnits), capSpend: numOrNull(r.capSpend), over: Object.hasOwn(OVERS, r.over) ? r.over : null, until: r.until || null })).filter(r => r.cats.length || r.rate != null);
   o.exclude = [...new Set((Array.isArray(x.exclude) ? x.exclude : []).filter(c => typeof c === 'string' && c))];
   o.msiEarn = tri(x.msiEarn);
   o.feePer = x.feePer === 'mensual' ? 'mensual' : 'anual';
   o.feeIva = tri(x.feeIva);
   const w = x.waive || {};
-  o.waive = w.type === 'gasto' || w.type === 'requisito' ? { type: w.type, amt: numOrNull(w.amt), text: w.text || null, ok: tri(w.ok) } : null;
+  o.waive = w.type === 'gasto' || w.type === 'requisito' ? { type: w.type, amt: numOrNull(w.amt), text: typeof w.text === 'string' && w.text.trim() ? w.text.trim() : null, ok: tri(w.ok) } : null;
   o.firstFree = x.firstFree === true;
-  o.benefits = (Array.isArray(x.benefits) ? x.benefits : []).map(b => ({ name: String(b.name || '').trim(), value: numOrNull(b.value), used: tri(b.used) })).filter(b => b.name);
+  o.benefits = list(x.benefits).map(b => ({ name: String(b.name || '').trim(), value: numOrNull(b.value), used: tri(b.used) })).filter(b => b.name);
   o.reqOk = tri(x.reqOk);
+  if (!o.acc) o.carry = null; // solo una tarjeta que ya tienes puede tener saldo
   o.src ||= 'manual';
   return o;
 }
@@ -87,16 +89,18 @@ export function habits(s, { base = cfg(s, 'cardBase', 'tarjeta'), skip = cfg(s, 
     return done([{ ym: null, all, by: {} }], { manual: true, base });
   }
   const own = new Set(cards(s).map(c => c.acc).filter(Boolean)), type = Object.fromEntries(s.accounts.map(a => [a.id, a]));
-  const counts = a => a && a.block !== 'negocio' && (a.type === 'credito' || own.has(a.id) || (base === 'todo' && ['debito', 'efectivo'].includes(a.type)));
-  const tx = C.liveTx(s).filter(t => ['gasto', 'reembolso'].includes(t.kind) && counts(type[t.acc]));
+  // Una cuenta archivada ya no es tuya: ni ese gasto ni esa tarjeta entran en la comparación
+  const counts = a => a && !a.archived && a.block !== 'negocio' && (a.type === 'credito' || own.has(a.id) || (base === 'todo' && ['debito', 'efectivo'].includes(a.type)));
+  const tx = C.liveTx(s).filter(t => ['gasto', 'reembolso'].includes(t.kind) && t.date <= asOf && counts(type[t.acc]));
   const spend = tx.filter(t => t.kind === 'gasto').map(t => t.date).sort();
   const last = prevMonth(monthOf(asOf));
   if (!spend.length) return done([], { base });
   let ym = monthOf(spend[0]);
   // El mes en que empezaste a usar la app está incompleto, salvo que haya empezado el día 1
   if (s.created && monthOf(s.created) === ym && s.created.slice(8) !== '01') ym = nextMonth(ym);
-  const list = []; for (; ym <= last; ym = nextMonth(ym)) list.push({ ym, all: {}, by: {} });
-  const months = list.slice(-max), at = Object.fromEntries(months.map((m, i) => [m.ym, i]));
+  // El mes en curso solo entra para que un reembolso de este mes corrija la compra de un mes anterior; después se quita
+  const list = []; for (; ym <= nextMonth(last); ym = nextMonth(ym)) list.push({ ym, all: {}, by: {} });
+  const months = list.slice(-max - 1), at = Object.fromEntries(months.map((m, i) => [m.ym, i]));
   for (const t of tx) {
     const m = months[at[monthOf(t.date)]]; if (!m) continue;
     // Lo que no aceptaría tarjeta solo se quita de lo que hoy no pagas con tarjeta
@@ -109,6 +113,7 @@ export function habits(s, { base = cfg(s, 'cardBase', 'tarjeta'), skip = cfg(s, 
     if (x.n < 0) { if (i > 0) cell(months[i - 1].by, a, c).n += x.n; x.n = 0; }
     x.n = r2(x.n); x.msi = r2(x.msi);
   }
+  months.pop();
   for (const m of months) for (const cs of Object.values(m.by)) for (const [c, x] of Object.entries(cs)) { const y = (m.all[c] ||= { n: 0, msi: 0 }); y.n = r2(y.n + x.n); y.msi = r2(y.msi + x.msi); }
   return done(months, { base });
 }
@@ -290,20 +295,29 @@ export function compareCards(s, o = {}) {
   const pool = [...own.filter(c => !ownMissing.some(x => x.card === c)), ...cand];
   // Alternativas: mejor uso de las que tienes, la mejor sola y la mejor combinación de 2 y de 3
   const memo = new Map(), plan = (id, use) => { const a = assign(use, months, opt, memo); return buildPlan(id, use, a.by, a.map, ctx); };
+  // Con más de tres: todas las tuyas, solas o con una o dos nuevas, quitando las que no aportan
+  const trim = use => { let p = plan('varias', use), again = true; while (again && p.used.length > 1) { again = false; for (const r of [...p.used].sort((a, b) => a.net - b.net)) { const q = plan('varias', p.used.filter(u => u !== r).map(u => u.card)); if (q.net >= p.net - 0.004) { p = q; again = true; break; } } } return p; };
   const better = (a, b) => (!a || b.net > a.net + 0.004 || (Math.abs(b.net - a.net) <= 0.004 && b.news.length < a.news.length) ? b : a);
   if (!ownMissing.length && own.length) out.plans.push(plan('mejor_uso', own));
   const solo = pool.map(c => plan('una', [c])), rank = solo.slice().sort((a, b) => b.net - a.net).map(p => p.used[0].card);
   const short = [...new Set([...pool.filter(c => ownIds.has(c.id)).slice(0, 4), ...rank.slice(0, 5)])]; // acota el número de combinaciones de tres
-  const groups = { una: solo, dos: subsets(pool, 2).map(u => plan('dos', u)), tres: subsets(short, 3).map(u => plan('tres', u)) };
+  const mineOk = pool.filter(c => ownIds.has(c.id)), newOk = rank.filter(c => !ownIds.has(c.id)), many = [];
+  if (mineOk.length > 3) many.push(mineOk);
+  if (mineOk.length > 2) for (const c of newOk) many.push([...mineOk, c]);
+  if (mineOk.length > 1) for (const u of subsets(newOk.slice(0, 4), 2)) many.push([...mineOk, ...u]);
+  const groups = { una: solo, dos: subsets(pool, 2).map(u => plan('dos', u)), tres: subsets(short, 3).map(u => plan('tres', u)), varias: many.map(trim) }, every = [];
   // De cada tamaño, la mejor sin contratar nada y la mejor de todas
   for (const [id, l] of Object.entries(groups)) {
-    const full = l.filter(p => p.used.every(r => r.spend > 0)), mine = full.filter(p => !p.news.length).reduce(better, null), any = full.reduce(better, null);
-    if (mine) out.plans.push({ ...mine, id: id + '_tuyas' }); if (any && any !== mine) out.plans.push(any);
+    const full = l.filter(p => p.used.every(r => r.spend > 0)); every.push(...full); const mine = full.filter(p => !p.news.length).reduce(better, null), any = full.reduce(better, null);
+    if (mine) { mine.id = id + '_tuyas'; out.plans.push(mine); } if (any && any !== mine) out.plans.push(any);
   }
-  for (const p of out.plans) { p.diff = r2(p.net - cur.net); p.diffMonthly = r2(p.diff / 12); p.effort = p.news.length * 10 + (p === cur ? 0 : 1) + p.drops.length; }
+  // La elección mira todas las opciones, no solo la mejor de cada tamaño: así una más sencilla y casi igual sí compite
+  for (const p of new Set([...out.plans, ...every])) { p.diff = r2(p.net - cur.net); p.diffMonthly = r2(p.diff / 12); p.effort = p.news.length * 10 + (p === cur ? 0 : 1) + p.drops.length; }
   // Se elige lo más sencillo; algo más complicado solo gana si aporta al menos tu mínimo por encima de lo sencillo
   const min = Math.max(out.minYear, 0.01), ok = p => p === cur || p.diff >= min;
-  let pick = cur; for (const p of out.plans.filter(p => p !== cur).sort((a, b) => a.effort - b.effort || a.used.length - b.used.length || b.net - a.net)) if (ok(p) && p.net - pick.net >= min) pick = p;
+  let pick = cur; for (const p of [...new Set([...out.plans, ...every])].filter(p => p !== cur).sort((a, b) => a.effort - b.effort || a.used.length - b.used.length || b.net - a.net)) if (ok(p) && p.net - pick.net >= min) pick = p;
+  if (!out.plans.includes(pick)) out.plans.push(pick);
+  out.incomplete = ownMissing.length > 0;
   out.pick = pick; out.best = out.plans.reduce(better, null);
   // Qué falta confirmar de lo recomendado
   for (const r of pick.rows) {
@@ -317,7 +331,8 @@ export function compareCards(s, o = {}) {
   if (hab.base === 'todo' && !hab.manual) out.reasons.push('Incluye lo que hoy pagas con débito o efectivo: supone que ahí aceptan tarjeta sin cobrarte más.');
   const debt = own.some(c => c.carry > 0) || out.payFull === false;
   const blind = [...unknown.filter(u => hab.manual || u.spend > 0).map(u => `Faltan las condiciones de ${u.name}${u.spend > 0 ? `, donde gastas ${pesos(u.spend)} al año` : ''}.`), ...ownMissing.map(x => `De ${x.card.name} falta ${x.m.join(' y ')}.`)];
-  if (debt) return say('primero_deuda', [cur.interest > 0 ? `Los intereses te cuestan ${pesos(cur.interest)} al año; tus recompensas dejan ${pesos(cur.rewards)}.` : 'Dijiste que no siempre pagas el total. Escribe en cada tarjeta el saldo que financias para calcular cuánto te cuesta.', 'Un saldo financiado también hace que tus compras nuevas generen intereses desde el primer día.', ...blind]);
+  const noRate = own.filter(c => c.carry > 0 && c.rate == null).map(c => c.name);
+  if (debt) return say('primero_deuda', [noRate.length ? `Escribe la tasa de interés de ${noRate.join(' y ')}: sin ella no se puede calcular cuánto te cuesta ese saldo.` : cur.interest > 0 ? `Los intereses te cuestan ${pesos(cur.interest)} al año; tus recompensas dejan ${pesos(cur.rewards)}.` : 'Dijiste que no siempre pagas el total. Escribe en cada tarjeta el saldo que financias para calcular cuánto te cuesta.', 'Un saldo financiado también hace que tus compras nuevas generen intereses desde el primer día.', ...blind]);
   if (blind.length) return say('falta_informacion', blind);
   for (const u of unknown) out.reasons.push(`No se consideró ${u.name}: faltan sus condiciones y no la usaste en estos meses. Revisa si te cobra anualidad.`);
   if (pick === cur) {

@@ -76,7 +76,7 @@ test('Liquidez: sin fondo de emergencia definido no propone plazos; con él, sol
   assert.deepEqual(p.pick.rows.map(r => [r.o.name, r.amount]).sort(), [['Plazo', 60000], ['Uno', 40000]]); assert.ok(p.conds.some(c => /28 días a plazo/.test(c)));
 });
 test('Un fondo que puede bajar tampoco toca lo que necesitas disponible', () => {
-  const s = state([[sav('Uno', { rate: 4 }), 100000]]); prod(s, { name: 'Fondo', kind: 'fondo', guarantee: 'ninguna', rate: 10 });
+  const s = state([[sav('Uno', { rate: 4 }), 100000]]); prod(s, { name: 'Fondo', kind: 'fondo', guarantee: 'gobierno', rate: 10 });
   assert.equal(pool(s).verdict, 'conservar'); R.setCfg(s, 'liquidKeep', 30000); near(pool(s).pick.rows.find(r => r.o.name === 'Fondo').amount, 70000);
 });
 test('Límite por institución que aprobaste: se respeta al repartir', () => {
@@ -89,9 +89,9 @@ test('Falta información: tasa desconocida, promoción sin tasa posterior y exce
   assert.equal(v({ rate: null }).verdict, 'falta_informacion'); assert.ok(/después del/.test(v({ rate: 5, promoEnd: C.addDays(TODAY, 30) }).reasons[0])); assert.ok(/arriba de \$20,000/.test(v({ rate: 5, limit: 20000 }).reasons[0]));
   assert.ok(/terminó su promoción/.test(v({ rate: 5, promoEnd: ago(3) }).reasons[0])); const p = v({ rate: 15, promoEnd: ago(3), rateAfter: 3 }); assert.equal(p.verdict, 'mover'); near(p.now.gain, comp(50000, 3));
 });
-test('Datos viejos o sin protección indicada: pide confirmar antes', () => {
-  const s = state([[sav('Uno', { rate: 4 }), 50000]]); prod(s, { name: 'Dos', rate: 9, verified: ago(31), guarantee: null, url: 'https://ejemplo.mx/tasas' });
-  const p = pool(s); assert.equal(p.verdict, 'confirmar'); assert.ok(p.confirm.some(c => /hace 31 días/.test(c))); assert.ok(p.confirm.some(c => /qué protección/.test(c)));
+test('Datos viejos: pide confirmar. Sin protección indicada: no se propone y se dice', () => {
+  const s = state([[sav('Uno', { rate: 4 }), 50000]]); prod(s, { name: 'Dos', rate: 9, verified: ago(31), url: 'https://ejemplo.mx/tasas' });
+  const p = pool(s); assert.equal(p.verdict, 'confirmar'); assert.ok(p.confirm.some(c => /hace 31 días/.test(c))); s.wealth.products[0].guarantee = null; const q = pool(s); assert.equal(q.verdict, 'conservar'); assert.ok(q.reasons.some(c => /qué protección/.test(c)));
 });
 test('Requisito sin confirmar: no se propone y se explica', () => {
   const s = state([[sav('Uno', { rate: 4 }), 50000]]); prod(s, { name: 'Dos', rate: 9, req: 'Portar nómina' }); const p = pool(s); assert.equal(p.verdict, 'conservar'); assert.ok(/Portar nómina/.test(p.skipped[0].why));

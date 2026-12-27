@@ -20,12 +20,14 @@ Rama `n1-cuentas-tarjetas`. Sin publicar. Todo se probó con datos ficticios.
 - Bono de bienvenida y primer año gratis se muestran aparte y nunca deciden.
 - Un dato que falta se pide; no se supone cero.
 - Si hay saldo financiado, primero se señala la deuda: ninguna recompensa lo compensa.
+- Compara una, dos y tres tarjetas, y también todas las propias con una o dos nuevas.
 - Gana la opción más sencilla que supere el mínimo elegido.
 - Escenarios: anualidad cobrada, sin categorías bonificadas, puntos a la mitad, el mes de menor gasto todo el año, valor mínimo del punto y saldo que anula la ventaja.
 
 ## Cálculo de cuentas
 - Solo se propone lo que esté dentro del seguro (IPAB o fondo de SOFIPOs), del límite por institución y de la liquidez necesaria.
-- Sin fondo de emergencia definido, no se propone nada a plazo ni que pueda bajar.
+- Lo que no tiene seguro, o no lo indica, no se propone; si ya hay dinero ahí, puede quedarse. Los depósitos sin protección indicada cuentan contra el tope de esa institución.
+- Sin fondo de emergencia definido, no se propone nada a plazo ni que pueda bajar, salvo que la persona indique cuánto quiere mantener disponible.
 - La categoría de capitalización de la CNBV (1 a 4) la captura la persona; la app no la calcula. Una categoría distinta de 1 es alerta; un dato de más de 120 días se marca viejo.
 
 ## Fuentes y vigencia
@@ -36,16 +38,22 @@ Rama `n1-cuentas-tarjetas`. Sin publicar. Todo se probó con datos ficticios.
 | Tasas de cuentas | Página oficial, capturada con enlace y fecha | 30 días |
 | Categoría de capitalización | CNBV, capturada | 120 días |
 
-No hay una fuente oficial con recompensas o tasas de ahorro en formato automático. Alternativa: capturarlas una vez, o copiar la plantilla, llenarla con el folleto y pegarla; la app exige enlace y fecha, muestra los cambios antes de guardar y no toca lo personal. El comparativo de Banxico se renueva cada seis meses con `tools/banxico.py`.
+No hay una fuente oficial con recompensas o tasas de ahorro en formato automático. Alternativa: capturarlas una vez, o copiar la plantilla, llenarla con el folleto y pegarla; la app exige enlace y fecha, rechaza cualquier dato con formato distinto (por ejemplo "1,500"), muestra antes → después y no toca lo personal. El comparativo de Banxico se renueva cada seis meses con `tools/banxico.py`.
 
 Desde el entorno de desarrollo no se pudieron abrir las páginas de CNBV, IPAB y CONDUSEF; sus enlaces salieron de búsquedas y conviene abrirlos una vez a mano.
 
 ## Límites conocidos
 - Cada categoría se asigna a una sola tarjeta. Repartir una categoría entre dos para exprimir topes no se propone.
 - El banco puede medir topes por fecha de corte y redondear puntos; aquí se usa el mes calendario y no se redondea.
+- La compra mínima y el gasto para evitar la anualidad cuentan todas las compras; algunos bancos excluyen meses sin intereses o ciertos giros.
+- Con más de tres tarjetas en uso no se prueban todas las combinaciones posibles.
+- El gasto de tarjetas archivadas no se toma en cuenta.
 - La aprobación, la línea de crédito y la tasa asignada las decide el banco.
 - Cancelar y contratar puede afectar el historial crediticio; no se cuantifica.
 - Un dispositivo que siga en la 2.0 abre los datos sin problema, pero no muestra esta sección. Conviene actualizar los dos.
+
+## Revisión independiente
+Otro agente recalculó todo sin usar estas pruebas: 20,000 tarjetas y casi 2,000 comparaciones al azar contra su propia implementación. La aritmética coincidió; encontró 16 defectos de criterio, captura y presentación, tres graves. Todos están corregidos, con regresiones en `tests/revision-n1.test.mjs`.
 
 ## Pruebas
 `tests/tarjetas.test.mjs`, `tests/cuentas.test.mjs` y `tests/catalogo.test.mjs`, además de las suites anteriores.
