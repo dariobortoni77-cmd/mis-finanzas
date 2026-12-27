@@ -100,4 +100,32 @@ test('Las condiciones anteriores se consultan y no entran al cálculo', () => {
   const s = C.emptyState(); put(s, { name: 'A', base: 1, fee: 500, verified: ago(200) }); const c = up(s, { reward: 'cashback', base: 2, fee: 500, verified: TODAY }); assert.equal(c.hist.length, 1); assert.equal(c.hist[0].was.base, 1); assert.equal(c.hist[0].verified, ago(200)); assert.ok(!('fee' in c.hist[0].was));
   assert.equal(T.evalCard(c, [{ Comida: { n: 1000, msi: 0 } }]).rewards, 240);
 });
+// ---------- Hallazgos de la revisión independiente ----------
+test('Un texto más viejo no pisa datos nuevos del otro grupo', () => {
+  const s = C.emptyState(); put(s, { name: 'A', base: 1, capMonth: 300, rules: [{ cats: ['Viajes'], rate: 5 }], fee: 500, rate: 60, feeAt: ago(80), verified: TODAY });
+  let c = up(s, { fee: 900, capMonth: 50, rules: [{ cats: ['Viajes'], rate: 9 }], verified: ago(60) }); assert.equal(c.fee, 900); assert.equal(c.capMonth, 300); assert.equal(c.rules[0].rate, 5); assert.equal(c.feeAt, ago(60)); assert.equal(c.verified, TODAY);
+  const q = C.emptyState(); put(q, { name: 'A', base: 1, fee: 500, rate: 60, feeAt: ago(1), verified: ago(80) }); c = up(q, { base: 2, reward: 'cashback', rate: 20, waive: { type: 'gasto', amt: 5 }, verified: ago(60) }); assert.equal(c.rate, 60); assert.equal(c.waive, null); assert.equal(c.base, 2); assert.equal(c.feeAt, ago(1)); assert.equal(c.verified, ago(60));
+  const r = K.readCatalog(q, JSON.stringify({ tarjetas: [{ name: 'A', url: 'https://ejemplo.mx/a', base: 9, reward: 'cashback', verified: ago(70) }] })); assert.equal(r.ok.length, 0); assert.match(r.bad[0].why, /más reciente/);
+});
+test('Un texto incompleto no vuelve reciente lo que no menciona', () => {
+  const s = C.emptyState(); put(s, { name: 'A', base: 1, capMonth: 900, rules: [{ cats: ['Viajes'], rate: 9 }], verified: ago(200) }); const r = K.readCatalog(s, JSON.stringify({ tarjetas: [{ name: 'A', url: 'https://ejemplo.mx/a', base: 1, verified: TODAY }] })); assert.match(r.ok[0].only, /No menciona.*Categorías bonificadas.*Tope al mes/);
+  let c = up(s, { base: 1, verified: TODAY }); assert.equal(c.verified, ago(200)); c = up(s, { base: 1, capMonth: 900, rules: [], verified: TODAY }); assert.equal(c.verified, TODAY); assert.equal(c.rules.length, 0);
+  const q = C.emptyState(); put(q, { name: 'A', base: null, reward: null, fee: 500, verified: null }); c = up(q, { base: 1, reward: 'cashback', verified: TODAY }); assert.equal(c.verified, TODAY); assert.ok(T.isStale(q, c)); assert.match(T.staleParts(q, c)[0].text, /anualidad.*no tienen fecha/); assert.equal(K.pending(q)[0].age, null);
+  const a = money([[sav('Uno', { rate: 5 }), 50000]]); prod(a, { name: 'P', inst: 'B', rate: 12, verified: ago(400) }); const send = x => K.applyCatalog(a, K.readCatalog(a, JSON.stringify({ cuentas: [{ name: 'P', inst: 'B', url: 'https://ejemplo.mx/p', verified: TODAY, ...x }] })));
+  send({ min: 100 }); assert.equal(a.wealth.products[0].verified, ago(400)); assert.equal(A.review(a).pools[0].verdict, 'confirmar'); send({ rate: 12, min: 100 }); assert.equal(a.wealth.products[0].verified, TODAY);
+  O.ingestQuotes(a, 'x', [{ name: 'P', inst: 'B', min: 5, verified: TODAY }]); assert.equal(a.wealth.products[0].verified, TODAY);
+});
+test('Beneficio repetido en tarjetas que no usas: deja la que cuesta y conserva la otra', () => {
+  for (const [fee, now, diff] of [[2000, 2900, 1900], [3000, 1900, 2900]]) {
+    const s = spend([['A', 'Comida', 1e4]]); for (const n of ['X', 'Y']) s.accounts.push({ id: n, name: n, type: 'credito', block: 'cotidiano' }); const b = v => [{ name: 'Salas', value: v, used: true }]; put(s, { name: 'A', acc: 'A', base: 2 }); put(s, { name: 'X', acc: 'X', fee, feeIva: true, benefits: b(2500) }); put(s, { name: 'Y', acc: 'Y', benefits: b(2400) });
+    const r = T.compareCards(s); near(r.current.net, now); near(r.pick.net, 4800); near(r.pick.diff, diff); assert.deepEqual(r.pick.drops.map(d => d.card.name), ['X']); near(r.pick.drops[0].saves, diff);
+  }
+  const s = spend([['A', 'Comida', 1e4]]); put(s, { name: 'A', acc: 'A', base: 2 }); put(s, { name: 'N', benefits: [{ name: 'Salas', value: 2000, used: true }] }); near(T.compareCards(s).pick.net, 4400);
+});
+test('Sin dato de ISR, o con fechas imposibles, no se concluye', () => {
+  const s = money([[sav('Uno', { rate: 10, tax: 'retencion' }), 100000]]); prod(s, { name: 'Dos', rate: 9.8 }); assert.equal(A.review(s).pools[0].verdict, 'por_confirmar'); assert.equal(O.compare(s, { amount: 1e5, currentId: 'acc:Uno' }).rows.find(r => r.o.name === 'Dos').vs.verdict, 'por_confirmar'); R.setCfg(s, 'isr', 0.9); assert.equal(A.review(s).pools[0].verdict, 'mover');
+  assert.ok(O.saveProduct(s, { name: 'F', rate: 5, verified: '2099-01-01' }).errs.length); assert.ok(O.isStale({ verified: '2099-01-01' })); assert.equal(O.saveProduct(s, { name: 'G', rate: 5 }).product.verified, null);
+});
+test('El mínimo para cambiar se escribe por mes y así se compara', () => { const s = money([[sav('Uno', { rate: 5 }), 100000]]); prod(s, { name: 'Dos', rate: 5.5 }); R.setCfg(s, 'minGain', 100); assert.equal(O.compare(s, { amount: 1e5, currentId: 'acc:Uno' }).rows.find(r => r.o.name === 'Dos').vs.verdict, 'trivial'); assert.equal(A.review(s).pools[0].verdict, 'conservar'); });
+test('Si se recomienda un cambio, avisa qué alternativas estaban vencidas', () => { const s = money([[sav('Uno', { rate: 2 }), 100000]]); prod(s, { name: 'Dos', rate: 8 }); prod(s, { name: 'Vieja', rate: 7.9, verified: ago(400) }); const p = A.review(s).pools[0]; assert.equal(p.verdict, 'mover'); assert.ok(p.reasons.some(r => /tasas vencidas de Vieja/.test(r))); });
 console.log(`\n${passed} pruebas pasaron`);

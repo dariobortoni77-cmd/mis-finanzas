@@ -958,7 +958,7 @@ export function allocateSavings(amount, options) {
     if (left <= 0) break;
     const put = o.limit > 0 ? Math.min(left, o.limit) : left;
     left = r2(left - put);
-    out.push({ ...o, amount: r2(put), yld: savingsYield(put, o.rate) });
+    out.push({ ...o, amount: r2(put), yld: savingsYield(put, o.rate, o.limit) });
   }
   const tot = k => r2(out.reduce((x, o) => x + (o.yld?.[k] || 0), 0));
   return { rows: out, unallocated: r2(left), monthly: tot('monthly'), yearly: tot('yearly') };

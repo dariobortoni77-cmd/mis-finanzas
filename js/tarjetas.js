@@ -41,6 +41,7 @@ export function normalizeCard(x = {}) {
   const w = x.waive || {};
   o.waive = w.type === 'gasto' || w.type === 'requisito' ? { type: w.type, amt: numOrNull(w.amt), text: typeof w.text === 'string' && w.text.trim() ? w.text.trim() : null, ok: tri(w.ok) } : null;
   o.firstFree = x.firstFree === true;
+  if (x.feeUndated === true && !o.feeAt) o.feeUndated = true; // la anualidad es de una fecha desconocida, distinta de la de las recompensas
   o.benefits = list(x.benefits).map(b => ({ name: String(b.name || '').trim(), value: numOrNull(b.value), used: tri(b.used) })).filter(b => b.name);
   o.reqOk = tri(x.reqOk);
   if (!o.acc) o.carry = null; // solo una tarjeta que ya tienes puede tener saldo
@@ -207,7 +208,7 @@ export function evalCard(c, months, { iva = IVA, from = todayStr(), full = false
 }
 // Cada dato vence por su cuenta: la anualidad puede venir de Banxico con una fecha y las recompensas del folleto con otra
 export function staleParts(s, c, asOf = todayStr()) {
-  const max = staleDays(s), parts = c.feeAt ? [{ what: 'La anualidad y los costos', at: c.feeAt }, { what: 'Las recompensas y condiciones', at: c.verified }] : [{ what: 'Las condiciones', at: c.verified }];
+  const max = staleDays(s), parts = c.feeAt || c.feeUndated ? [{ what: 'La anualidad y los costos', at: c.feeAt }, { what: 'Las recompensas y condiciones', at: c.verified }] : [{ what: 'Las condiciones', at: c.verified }];
   return parts.map(p => ({ ...p, age: p.at ? diffDays(p.at, asOf) : null })).filter(p => p.age == null || p.age > max)
     .map(p => ({ ...p, text: `${p.what} de ${c.name} ${p.age == null ? 'no tienen fecha de verificación' : `son datos de hace ${p.age} días`}.` }));
 }
@@ -253,17 +254,24 @@ const subsets = (l, n) => (n === 0 ? [[]] : l.length < n ? [] : [...subsets(l.sl
 // Un plan: qué tarjetas usas, con cuál pagas cada cosa y qué pasa con las que ya no usas
 function buildPlan(id, use, by, map, ctx) {
   // Un mismo beneficio en dos tarjetas se usa una vez: cuenta solo en la que más vale
-  const counted = b => b.used === true && b.value > 0, owner = new Map(), rest = ctx.own.filter(c => !use.includes(c));
-  for (const l of [use, rest]) { const top = new Map(); for (const c of l) for (const b of c.benefits.filter(counted)) { const k = norm(b.name); if (!owner.has(k) && !(top.get(k)?.v >= b.value)) top.set(k, { c, v: b.value }); } for (const [k, x] of top) owner.set(k, x.c); }
+  const counted = b => b.used === true && b.value > 0, rest = ctx.own.filter(c => !use.includes(c));
+  // Qué pasa con las que no usas: se quedan si no cuestan (o si aún debes en ellas). Las que cuestan se prueban juntas,
+  // porque un beneficio repetido puede hacer que valga la pena conservar una y dejar la otra
+  const bare = c => { let v = ctx.bare.get(c.id); if (v == null) ctx.bare.set(c.id, v = evalCard({ ...c, benefits: [] }, ctx.empty, ctx.opt).net); return v; };
+  const perks = l => { const top = new Map(); for (const c of l) for (const b of c.benefits.filter(counted)) { const k = norm(b.name); if (!(top.get(k)?.v >= b.value)) top.set(k, { c, v: b.value }); } return top; };
+  const worth = l => { let t = 0; for (const c of l) t += bare(c); for (const x of perks([...use, ...l]).values()) t += x.v; return t; };
+  const stay = rest.filter(c => ctx.locked.has(c.id) || bare(c) >= 0), maybe = rest.filter(c => !stay.includes(c)); let kept = stay, top = worth(stay);
+  for (let n = 1; n < 2 ** Math.min(maybe.length, 10); n++) { const l = [...stay, ...maybe.filter((_, i) => n >> i & 1)], v = worth(l); if (v > top + 0.004 || (v > top - 0.004 && l.length > kept.length)) { top = Math.max(top, v); kept = l; } }
+  const owner = new Map([...perks([...use, ...kept])].map(([k, x]) => [k, x.c]));
   const val = (c, months) => {
     const dup = c.benefits.filter(b => counted(b) && owner.get(norm(b.name)) !== c), calc = dup.length ? { ...c, benefits: c.benefits.filter(b => !dup.includes(b)) } : c, e = evalCard(calc, months, ctx.opt);
     return { ...e, calc, notes: dup.length ? [...e.notes, `${dup.map(b => b.name).join(', ')}: ya se cuenta en otra tarjeta.`] : e.notes };
   };
   const rows = use.map(c => ({ card: c, role: 'usar', own: ctx.ownIds.has(c.id), isNew: !ctx.ownIds.has(c.id), ...val(c, by[c.id]) }));
+  for (const r of rows) if (r.isNew && !(r.spend > 0)) r.notes = [...r.notes, 'Solo aporta por sus beneficios: no conviene pagar con ella.'];
   for (const c of rest) {
     const e = val(c, ctx.empty), locked = ctx.locked.has(c.id);
-    // Sin usarla: si no cuesta (o aún debes en ella) se queda; si cuesta, dejarla ahorra ese costo
-    rows.push(locked || e.net >= 0 ? { card: c, role: locked ? 'pendiente' : 'guardar', own: true, isNew: false, ...e } : { card: c, role: 'dejar', own: true, isNew: false, saves: r2(-e.net), ...e, fee: 0, other: 0, benefits: 0, interest: 0, net: 0, monthly: 0 });
+    rows.push(kept.includes(c) ? { card: c, role: locked ? 'pendiente' : 'guardar', own: true, isNew: false, ...e } : { card: c, role: 'dejar', own: true, isNew: false, saves: r2(top - worth([...kept, c])), ...e, fee: 0, other: 0, benefits: 0, interest: 0, net: 0, monthly: 0 });
   }
   const sum = k => r2(rows.reduce((a, r) => a + r[k], 0)), net = sum('net');
   return { id, map, by, rows, used: rows.filter(r => r.role === 'usar'), news: rows.filter(r => r.isNew), drops: rows.filter(r => r.role === 'dejar'), rewards: sum('rewards'), benefits: sum('benefits'), fee: sum('fee'), other: sum('other'), interest: sum('interest'), net, monthly: r2(net / 12) };
@@ -292,7 +300,7 @@ export function compareCards(s, o = {}) {
   // Con deuda que genera intereses o meses pendientes, una tarjeta no se puede dejar todavía
   const msi = Object.fromEntries(own.filter(c => c.kind === 'credito').map(c => [c.id, C.cardStatus(s, c.acc, asOf)]));
   const locked = new Set(own.filter(c => c.carry > 0 || msi[c.id]?.msiPending > 0).map(c => c.id));
-  const ctx = { own, ownIds, locked, empty, opt }, out = { asOf, iva, habits: hab, own, unknown, plans: [], skipped: [], locked: own.filter(c => locked.has(c.id)), minYear: r2((cfg(s, 'minGain', 0) || 0) * 12), minSet: cfg(s, 'minGain') != null, payFull: cfg(s, 'payFull'), reasons: [], confirm: [] };
+  const ctx = { own, ownIds, locked, empty, opt, bare: new Map() }, out = { asOf, iva, habits: hab, own, unknown, plans: [], skipped: [], locked: own.filter(c => locked.has(c.id)), minYear: r2((cfg(s, 'minGain', 0) || 0) * 12), minSet: cfg(s, 'minGain') != null, payFull: cfg(s, 'payFull'), reasons: [], confirm: [] };
   const cand = [];
   for (const c of cand0) {
     const miss = evalCard(c, empty, opt).missing;
@@ -329,7 +337,7 @@ export function compareCards(s, o = {}) {
   const groups = { una: solo, dos: subsets(pool, 2).map(u => plan('dos', u)), tres: subsets(short, 3).map(u => plan('tres', u)), varias: many.map(trim) }, every = [];
   // De cada tamaño, la mejor sin contratar nada y la mejor de todas
   for (const [id, l] of Object.entries(groups)) {
-    const full = l.filter(p => p.used.every(r => r.spend > 0)); every.push(...full); const mine = full.filter(p => !p.news.length).reduce(better, null), any = full.reduce(better, null);
+    const full = l.filter(p => p.used.every(r => r.spend > 0 || (r.isNew && r.benefits > 0 && r.net > 0))); every.push(...full); const mine = full.filter(p => !p.news.length).reduce(better, null), any = full.reduce(better, null);
     if (mine) { mine.id = id + '_tuyas'; out.plans.push(mine); } if (any && any !== mine) out.plans.push(any);
   }
   // La elección mira todas las opciones, no solo la mejor de cada tamaño: así una más sencilla y casi igual sí compite
@@ -363,6 +371,8 @@ export function compareCards(s, o = {}) {
     const lack = out.skipped.filter(q => /^Falta /.test(q.why)).length; if (lack) out.reasons.push(`${lack === 1 ? 'Una tarjeta registrada no se comparó' : `${lack} tarjetas registradas no se compararon`} porque le${lack === 1 ? ' faltan' : 's faltan'} datos.`);
     return say(out.confirm.length ? 'por_confirmar' : 'conservar', [!b || b.diff <= 0 ? 'Con tus gastos, ninguna alternativa registrada te deja más.' : `La mejor alternativa te dejaría ${pesos(b.diffMonthly)} más al mes: menos de los ${pesos(out.minYear / 12)} que pusiste como mínimo para cambiar.`]);
   }
+  // Una alternativa vencida no cambia la recomendación, pero hoy podría dar más de lo que dice su registro
+  const aged = cand.filter(c => !pick.rows.some(r => r.card.id === c.id) && isStale(s, c, asOf)); if (aged.length) out.reasons.push(`También se comparó con datos vencidos de ${aged.map(c => c.name).join(', ')}: si cambiaron, podría haber una opción mejor.`);
   out.change = pick.news.length ? (pick.used.length > 1 ? 'combinar' : own.length ? 'cambiar' : 'agregar') : pick.used.length < cur.used.length && pick.drops.length ? 'dejar' : 'usar_mejor';
   if (!out.minSet) out.reasons.push('No has dicho desde cuánto te vale la pena cambiar: ponlo en los datos del análisis para ignorar diferencias pequeñas.');
   return say(out.confirm.length ? 'confirmar' : out.change);

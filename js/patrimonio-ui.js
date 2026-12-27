@@ -269,7 +269,7 @@ export function wealthUI(ctx) {
     const isNew = !o; o = o || { kind: 'ahorro', freq: 'diaria', verified: todayStr() };
     openSheet(isNew ? 'Nuevo instrumento' : o.name, `
       ${sel('Tipo', 'kk', Object.entries(O.KINDS), o.kind)}${field('Nombre', 'kn', o.name, 'placeholder="Ej. CETES 28 días"')}
-      <div class="row2">${field('Tasa anual (%)', 'kr', o.rate)}${field('Verificada el', 'kv', o.verified || todayStr(), 'type="date"')}</div>
+      <div class="row2">${field('Tasa anual (%)', 'kr', o.rate)}${field('Verificada el', 'kv', o.name ? o.verified || '' : todayStr(), `type="date" max="${todayStr()}"`)}</div>
       <div class="row2">${field('Días a plazo (0 = disponible)', 'kd', o.termDays || 0)}${sel('Pago', 'kf', Object.entries(O.FREQS), o.freq)}</div>
       <div class="row2">${sel('Protección', 'kg', gOpts, o.guarantee)}${sel('Impuestos', 'kt', tOpts, o.tax)}</div>
       ${more('Topes, promoción y requisitos', `${field('Institución', 'ki', o.inst, 'placeholder="Banco o financiera"')}
@@ -295,7 +295,7 @@ export function wealthUI(ctx) {
     openSheet(a.name, `<p class="lbl" style="margin-bottom:12px">Tasa ${p1(C.rateAt(a, todayStr()))}${a.limit ? ` hasta ${M(a.limit)}` : ''}. Estos datos permiten compararla con justicia.</p>
       <div class="row2">${sel('Protección', 'qg', gOpts, a.guarantee)}${sel('Impuestos', 'qt', tOpts, a.tax)}</div>
       <div class="row2">${field('Promoción vigente hasta', 'qp', a.promoEnd, 'type="date"')}${field('Tasa después (%)', 'qa', a.rateAfter)}</div>
-      ${field('Tasa verificada el', 'qv', a.verified || a.rateDate || '', 'type="date"')}
+      ${field('Tasa verificada el', 'qv', a.verified || a.rateDate || '', `type="date" max="${todayStr()}"`)}
       ${a.req ? `<label class="toggle"><span>Este mes ya cumplí: ${esc(a.req)}</span><input type="checkbox" class="sw" id="qr" ${a.reqMonth === monthOf(todayStr()) ? 'checked' : ''}></label>${field('Tasa sin cumplirlo (%)', 'qz', a.rateNoReq)}` : ''}
       <div class="btns" style="margin-top:12px"><button class="btn" id="qo">Guardar</button><button class="btn sec2" id="qe">Editar tasa, tope y requisito</button></div>`, sh => {
       on(sh, '#qo', () => {

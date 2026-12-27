@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as C from '../js/core.js';
 import * as R from '../js/rendimientos.js';
 import * as O from '../js/optimizador.js';
+const TODAY = C.todayStr();
 let passed = 0;
 const test = (n, f) => { try { f(); passed++; console.log('✓', n); } catch (e) { console.error('✗', n, '\n ', e.stack); process.exitCode = 1; } };
 const T = C.todayStr(), ago = n => C.addDays(T, -n), inn = n => C.addDays(T, n);
@@ -44,11 +45,11 @@ test('Tope promocional, tasa del excedente y fin de la promoción', () => {
 });
 test('Comparar: una tasa mayor nunca se declara superior por sí sola', () => {
   const s = base();
-  O.saveProduct(s, { name: 'Financiera X', kind: 'otro', rate: 14, guarantee: 'prosofipo', tax: 'retencion' });
-  O.saveProduct(s, { name: 'Sin datos', kind: 'ahorro', rate: 15 });
-  O.saveProduct(s, { name: 'Gemela', kind: 'ahorro', rate: 7, guarantee: 'ipab', tax: 'retencion' });
-  O.saveProduct(s, { name: 'Casi igual', kind: 'ahorro', rate: 6.01, guarantee: 'ipab', tax: 'retencion' });
-  O.saveProduct(s, { name: 'A plazo', kind: 'gobierno', rate: 8, termDays: 91, tax: 'retencion' });
+  O.saveProduct(s, { name: 'Financiera X', kind: 'otro', rate: 14, guarantee: 'prosofipo', tax: 'retencion', verified: TODAY });
+  O.saveProduct(s, { name: 'Sin datos', kind: 'ahorro', rate: 15, verified: TODAY });
+  O.saveProduct(s, { name: 'Gemela', kind: 'ahorro', rate: 7, guarantee: 'ipab', tax: 'retencion', verified: TODAY });
+  O.saveProduct(s, { name: 'Casi igual', kind: 'ahorro', rate: 6.01, guarantee: 'ipab', tax: 'retencion', verified: TODAY });
+  O.saveProduct(s, { name: 'A plazo', kind: 'gobierno', rate: 8, termDays: 91, tax: 'retencion', verified: TODAY });
   R.setCfg(s, 'minGain', 50);
   const c = O.compare(s, { amount: 100000, currentId: 'acc:a' }), v = n => c.rows.find(r => r.o.name === n).vs;
   assert.equal(v('Financiera X').verdict, 'gana_mas_con_cambios'); assert.ok(v('Financiera X').worse.includes('menor protección'));
