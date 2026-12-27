@@ -79,7 +79,7 @@ export function productsUI(ctx) {
   function cardSheet(c0, back = cardsSheet) {
     const s = S(), isNew = !c0.id; let d = { ...T.normalizeCard(c0), id: c0.id };
     if (isNew && !c0.verified) d.verified = todayStr();
-    let fee0 = d.fee, cat0 = d.cat; // si cambias estos datos a mano, dejan de ser los de la fuente anterior
+    let fee0 = d.fee; // si cambias estos datos a mano, dejan de ser los de la fuente anterior
     const draw = () => {
       const pts = d.reward === 'puntos', unit = pts ? 'puntos por cada $100' : '% de la compra', cu = pts ? 'puntos' : '$', mine = s.accounts.filter(a => ['credito', 'debito'].includes(a.type) && !a.archived && (a.id === d.acc || !T.cards(s).some(c => c.acc === a.id)));
       const chip = (g, c, k) => `<button type="button" class="chip" data-${g}="${esc(c)}"${k != null ? ` data-k="${k}"` : ''} aria-pressed="${g === 'x' ? d.exclude.includes(c) : d.rules[k].cats.includes(c)}">${esc(c)}</button>`;
@@ -112,7 +112,7 @@ export function productsUI(ctx) {
           ${d.acc ? '' : `<label class="toggle"><span>Primer año sin anualidad</span><input type="checkbox" class="sw" id="cff" ${d.firstFree ? 'checked' : ''}></label><div class="row2" style="margin-top:12px">${field('Bono de bienvenida ($)', 'cwl', d.welcome)}${field('Qué piden para el bono', 'cwr', d.welcomeReq, 'type="text"')}</div>`}`, !!(d.reqs || d.until))}
         <h3 class="h3">Fuente</h3>
         <div class="row2">${field('Enlace oficial', 'cu', d.url, 'placeholder="https://" inputmode="url"')}${field(d.feeAt ? 'Recompensas verificadas el' : 'Verificada el', 'cvd', d.verified, `type="date" max="${todayStr()}"`)}</div>
-        ${d.feeAt ? `<p class="small">Anualidad y costos: datos al ${esc(dY(d.feeAt))} · ${link(d.feeUrl, 'fuente')}.${T.staleParts(s, d).some(p => p.at === d.feeAt) ? ' Son históricos: sirven de referencia, no para decidir.' : ''}</p><label class="toggle"><span>Ya confirmé la anualidad con el banco</span><input type="checkbox" class="sw" id="cfn"></label>` : ''}
+        ${d.feeAt || d.feeUndated ? `<p class="small">Anualidad y costos: ${d.feeAt ? `datos al ${esc(dY(d.feeAt))}${d.feeUrl ? ` · ${link(d.feeUrl, 'fuente')}` : ''}` : 'sin fecha de verificación'}.${d.feeAt && T.staleParts(s, d).some(p => p.at === d.feeAt) ? ' Son históricos: sirven de referencia, no para decidir.' : ''}</p><label class="toggle"><span>Ya confirmé la anualidad con el banco</span><input type="checkbox" class="sw" id="cfn"></label>` : ''}
         ${d.note ? `<p class="small">${esc(d.note)}</p>` : ''}${c0.hist?.length ? more(`Condiciones anteriores (${c0.hist.length})`, c0.hist.slice().reverse().map(h => `<p class="small"><b>Hasta el ${esc(dY(h.until))}</b></p>${Object.entries(h.was).map(([k, v]) => kv(esc(K.LABELS[k] || k), `<span class="small">${tx(K.show(k, v))}</span>`)).join('')}`).join('') + '<p class="small">Solo para consultar: no se usan en ningún cálculo.</p>') : ''}
         <p class="err" id="ce"></p><div class="btns"><button class="btn" id="cx">Guardar</button>${isNew ? '' : '<button class="btn danger" id="cdel">Eliminar condiciones</button>'}</div>`, mount);
     };
@@ -122,7 +122,7 @@ export function productsUI(ctx) {
       set('name', t('cn')); set('inst', t('ci')); set('kind', t('ck')); set('acc', t('ca')); set('reward', t('cr')); set('base', n('cb')); set('pointValue', n('cv')); set('useShare', n('cs'));
       set('capMonth', n('cm')); set('capYear', n('cy')); set('minMonth', n('cmm')); set('msiEarn', b('cmsi')); set('minRedeem', n('cmr')); set('expiry', n('cex'));
       set('fee', n('cf')); set('feePer', t('cfp')); set('feeIva', b('cfi')); set('rate', n('crt')); set('cat', n('cct')); set('otherFees', n('cof')); set('carry', n('cca')); set('reqs', t('crq')); set('reqOk', b('cro')); set('until', t('cun')); set('welcome', n('cwl')); set('welcomeReq', t('cwr')); set('url', t('cu')); set('verified', t('cvd'));
-      if (d.feeAt && (d.fee !== fee0 || d.cat !== cat0 || $('#cfn', sh)?.checked)) d.feeAt = d.feeUrl = null;
+      if ((d.feeAt || d.feeUndated) && (d.fee !== fee0 || $('#cfn', sh)?.checked)) { d.feeAt = d.verified === todayStr() ? null : todayStr(); d.feeUrl = null; d.feeUndated = false; }
       const ff = $('#cff', sh); if (ff) d.firstFree = ff.checked;
       const w = t('cw'); d.waive = w ? { type: w, amt: n('cwa') ?? (d.waive?.type === w ? d.waive.amt : null), text: t('cwt') ?? (d.waive?.type === w ? d.waive.text : null), ok: $('#cwo', sh) ? b('cwo') : d.waive?.type === w ? d.waive.ok : null } : null;
       d.rules.forEach((r, k) => { if ($(`#r${k}r`, sh)) Object.assign(r, { rate: n(`r${k}r`), until: t(`r${k}u`), capUnits: n(`r${k}c`), capSpend: n(`r${k}s`), over: t(`r${k}o`) }); });
@@ -142,7 +142,7 @@ export function productsUI(ctx) {
         try {
           const cat = await K.banxico(), l = K.search(cat, q.value);
           o.innerHTML = q.value.trim().length < 2 ? '' : l.length ? `<div class="list" style="margin-bottom:14px">${l.map((c, i) => `<button type="button" class="item wrap" data-b="${i}"><span class="tx"><b>${esc(c.name)}</b><span>${esc(c.segment)} · anualidad $${esc(c.fee.toLocaleString('es-MX'))} · CAT ${esc(c.cat)}%</span></span></button>`).join('')}</div>` : '<p class="small" style="margin-bottom:12px">No está en el comparativo. Captura los datos de su folleto.</p>';
-          $$('[data-b]', o).forEach(b => b.onclick = () => { read(sh); d = { ...d, ...K.fromBanxico(l[+b.dataset.b], cat) }; fee0 = d.fee; cat0 = d.cat; draw(); });
+          $$('[data-b]', o).forEach(b => b.onclick = () => { read(sh); d = { ...d, ...K.fromBanxico(l[+b.dataset.b], cat) }; fee0 = d.fee; draw(); });
         } catch (e) { o.innerHTML = '<p class="small" style="margin-bottom:12px">No se pudo abrir el comparativo. Puedes capturar los datos a mano.</p>'; }
       };
       on(sh, '#cx', () => { read(sh); const r = T.saveCard(S(), d, d.id); if (r.errs.length) return $('#ce', sh).textContent = r.errs[0]; closeSheet(); rerender(); back(); toast('Tarjeta guardada'); });
@@ -208,7 +208,7 @@ export function productsUI(ctx) {
       const show = () => {
         const amt = num($('#pa', sh).value); if (!(amt > 0)) return $('#po', sh).innerHTML = '<p class="note">Escribe el monto.</p>';
         const l = T.bestFor(S(), { cat: $('#pc', sh).value, amt, msi: $('#pm', sh).checked });
-        $('#po', sh).innerHTML = l.map((r, i) => `<div class="scn${r.avoid ? ' off' : ''}"><div class="lnk"><b>${esc(r.card.name)}${i === 0 && !r.avoid && r.value > 0 && !(l[1]?.value === r.value) ? ` <span class="pill">${l.some(q => q.stale) ? 'Quizá la que más da' : 'La que más da'}</span>` : ''}</b><span>${r.value == null ? '—' : M(r.value)}</span></div>
+        $('#po', sh).innerHTML = l.map((r, i) => `<div class="scn${r.avoid ? ' off' : ''}"><div class="lnk"><b>${esc(r.card.name)}${i === 0 && !r.avoid && r.value > 0 && !(l[1]?.value === r.value) ? ` <span class="pill">${l.some(q => q.stale || (q.value == null && !q.avoid)) ? 'Quizá la que más da' : 'La que más da'}</span>` : ''}</b><span>${r.value == null ? '—' : M(r.value)}</span></div>
           <p class="small">${r.value == null ? 'Faltan datos de sus recompensas.' : `${p2(r.value / amt * 100)} de regreso`}${r.payBy ? ` · la pagas hasta el ${esc(dY(r.payBy))}` : ''}</p>${list(r.notes)}</div>`).join('');
       };
       sh.oninput = () => { if ($('#po', sh)) show(); }; show();

@@ -184,7 +184,10 @@ export function review(s, { days = 365, asOf = todayStr() } = {}) {
       if (now0.risks.length) pool.reasons.push('No hay registrada una alternativa que baje ese riesgo.');
       // Con tasas vencidas no se puede afirmar que lo mejor sea no hacer nada
       const old = [...new Map([...cur.map(c => c.o), ...list].filter(o => !o.assumed && O.isStale(o, asOf)).map(o => [o.id, o])).values()];
-      if (old.length) { pool.verdict = 'por_confirmar'; pool.confirm = old.map(o => `Confirma la tasa de ${o.name}${o.verified ? ` (la verificaste hace ${diffDays(o.verified, asOf)} días)` : ' (no tiene fecha de verificación)'}.`); }
+      pool.confirm = old.map(o => `Confirma la tasa de ${o.name}${o.verified ? ` (la verificaste hace ${diffDays(o.verified, asOf)} días)` : ' (no tiene fecha de verificación)'}.`);
+      // Sin el dato de ISR, una opción que retiene y otra que no podrían cambiar de lugar
+      const taxes = new Set(list.filter(o => !o.assumed).map(o => o.tax || '')); if (!taxed && list.some(o => !cur.some(c => c.o === o)) && (taxes.size > 1 || taxes.has(''))) pool.confirm.push('Falta un dato de impuestos: la comparación es antes de ISR y podría cambiar.');
+      if (pool.confirm.length) pool.verdict = 'por_confirmar';
     } else {
       // Movimientos de lo que baja a lo que sube
       const want = new Map(pick.rows.map(r => [r.o.id, r])), give = cur.map(c => ({ o: c.o, v: pos(r2(c.amount - (want.get(c.o.id)?.amount || 0))) })).filter(g => g.v > 0);
@@ -208,6 +211,7 @@ export function review(s, { days = 365, asOf = todayStr() } = {}) {
       pool.confirm = [...new Set(pool.confirm)]; pool.conds = [...new Set(pool.conds)];
       pool.change = protect ? 'proteger' : pick.rows.length > 1 ? 'combinar' : 'mover';
       pool.verdict = pool.confirm.length && !protect ? 'confirmar' : pool.change;
+      const aged = list.filter(o => !o.assumed && O.isStale(o, asOf) && !pick.rows.some(r => r.o === o) && !cur.some(c => c.o === o)); if (aged.length) pool.reasons.push(`También se comparó con tasas vencidas de ${aged.map(o => o.name).join(', ')}: si cambiaron, podría haber una opción mejor.`);
       if (protect && pick.diff < 0) pool.reasons.push(`Bajar ese riesgo te costaría ${pesos(-pick.yearly)} al año.`);
       for (const r of pick.risks) pool.reasons.push('Aun así: ' + r.text);
       // Lo recomendado ocupa espacio para el siguiente bloque

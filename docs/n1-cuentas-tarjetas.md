@@ -81,5 +81,20 @@ Desde el entorno de desarrollo no se pudieron abrir las páginas de CNBV, IPAB y
 ## Revisión independiente
 Otro agente recalculó todo sin usar estas pruebas: 20,000 tarjetas y casi 2,000 comparaciones al azar contra su propia implementación. La aritmética coincidió; encontró 16 defectos de criterio, captura y presentación, tres graves. Todos están corregidos, con regresiones en `tests/revision-n1.test.mjs`. Una segunda ronda confirmó los arreglos, cubrió límite por institución, alertas, saldo mínimo de 90 días y restauración, y señaló siete detalles menores: seis corregidos y uno documentado en los límites.
 
+### Revisión final de los cálculos corregidos
+Otro agente escribió su propio cálculo día por día y lo comparó con la app: 2,100 situaciones al azar en cuentas (diferencia máxima, 2.5 centavos), 7,039 comparaciones y 1,961 repartos. Sin violaciones de seguro, topes ni conservación del dinero. Encontró fallas en lo que rodea al cálculo, ya corregidas:
+- Un texto viejo podía sobrescribir datos nuevos del otro grupo, y uno incompleto volvía reciente lo que no mencionaba. Ahora solo renueva la fecha si trae todas las condiciones que ya tenías; la vista previa dice cuáles faltan.
+- Un beneficio repetido en dos tarjetas que no usas podía dar un falso "No cambies nada".
+- Una tarjeta útil solo por sus beneficios no se proponía.
+- Sin el dato de ISR, o con una fecha futura, se concluía de más.
+- El comparador medía tu mínimo mensual contra la ganancia de todo el año.
+- "Rendimiento real" de la lista de ahorro ignoraba el tope.
+
+Tras corregir, 1,800 situaciones de tarjetas y 800 de cuentas volvieron a pasar sin ningún plan sobrestimado ni subestimado.
+
+**Límites que quedan**
+- Al terminar una promoción, no se sabe si el tope sigue para la tasa normal. Antes de que termine se supone que sí; ya terminada, que no. Falta capturarlo del folleto.
+- El aviso de proteger dinero sin seguro se mantiene firme aunque la categoría de la CNBV sea antigua: es el lado prudente. Los datos por confirmar aparecen debajo.
+
 ## Pruebas
 `tests/tarjetas.test.mjs`, `tests/cuentas.test.mjs`, `tests/catalogo.test.mjs` y `tests/cierre-n1.test.mjs`, además de las suites anteriores.

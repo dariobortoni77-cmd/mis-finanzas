@@ -96,6 +96,7 @@ export const show = (k, v) => {
   return Array.isArray(v) ? v.join(', ') : String((k === 'guarantee' ? O.GUARANTEES[v]?.label : k === 'reward' ? T.REWARDS[v] : k === 'tax' ? O.TAXES[v] : k === 'freq' ? O.FREQS[v] : k === 'kind' ? T.KINDS[v] || O.KINDS[v] : null) || v);
 };
 const changesOf = (old, item, kind) => Object.keys(LABEL).filter(k => k in item && !(k === 'base' && kind === 'cuenta') && (old ? JSON.stringify(show(k, old[k])) !== JSON.stringify(show(k, item[k])) : item[k] != null && item[k] !== false && !(Array.isArray(item[k]) && !item[k].length))).map(k => (old ? `${LABEL[k]}: ${show(k, old[k])} → ${show(k, item[k])}` : `${LABEL[k]}: ${show(k, item[k])}`));
+const COSTS = ['fee', 'feePer', 'feeIva', 'waive', 'firstFree', 'otherFees', 'rate', 'cat'], PERKS = Object.keys(CARD).filter(k => !COSTS.includes(k) && !['name', 'inst', 'kind', 'url', 'verified', 'note'].includes(k));
 export function readCatalog(s, text, cats = [...C.EXPENSE_CATS.map(c => c[0]), ...(s.customCats || [])]) {
   const out = { ok: [], bad: [], err: null };
   if (String(text || '').length > 300000) return { ...out, err: 'El texto es demasiado grande.' };
@@ -110,27 +111,35 @@ export function readCatalog(s, text, cats = [...C.EXPENSE_CATS.map(c => c[0]), .
     const bad = wrong(x, kind === 'tarjeta' ? CARD : ACCOUNT, cats); if (bad) { no(bad); continue; }
     const k = kind + norm(name) + '|' + norm(x.inst); if (seen.has(k)) { no('Está repetida en el texto.'); continue; } seen.add(k);
     const old = kind === 'tarjeta' ? T.cards(s).find(c => norm(c.name) === norm(name) && (!x.inst || !c.inst || norm(c.inst) === norm(x.inst))) : O.options(s).find(o => !o.own && !o.legacy && norm(o.name) === norm(name) && norm(o.inst) === norm(x.inst));
-    // Cada grupo conserva su fecha: un texto que solo trae la anualidad no vuelve recientes las recompensas, ni al revés
-    const costs = kind === 'tarjeta' && x.fee != null, rest = x.reward === 'ninguna' || (x.base != null && !!(x.reward || old?.reward)), oldFee = old?.feeAt || old?.verified;
-    if (kind === 'tarjeta' && old ? (costs && oldFee > x.verified) || ((rest || !costs) && old.verified > x.verified) : old?.verified > x.verified) { no('Ya tienes un dato más reciente.'); continue; }
+    // Cada grupo conserva su fecha. Un texto más viejo que un grupo no lo toca, y uno incompleto no lo vuelve reciente:
+    // solo renueva la fecha si trae el dato principal y todas las condiciones de ese grupo que ya tenías
+    const src = kind === 'tarjeta' ? { ...x } : x, skipped = [], lacks = [], drop = l => { for (const k of l) delete src[k]; }, has = l => l.some(k => src[k] != null), set = v => v != null && v !== false && !(Array.isArray(v) && !v.length);
+    const renews = (main, l) => { if (!main) return false; const m = old ? l.filter(k => set(old[k]) && src[k] == null) : []; lacks.push(...m); return !m.length; };
+    let costs = false, rest = false; const feeDate = old && !old.feeUndated ? old.feeAt || old.verified : null;
+    if (kind === 'tarjeta') {
+      if (old && has(COSTS) && feeDate > x.verified) { drop(COSTS); skipped.push('la anualidad y los costos'); }
+      if (old && has(PERKS) && old.verified > x.verified) { drop(PERKS); skipped.push('las recompensas y condiciones'); }
+      if (skipped.length && !has(COSTS) && !has(PERKS)) { no('Ya tienes un dato más reciente.'); continue; }
+      costs = renews(src.fee != null, ['waive', 'otherFees']); rest = renews(src.reward === 'ninguna' || (src.base != null && !!(src.reward || old?.reward)), src.reward === 'ninguna' ? [] : ['rules', 'exclude', 'msiEarn', 'capMonth', 'capYear', 'minMonth', 'minRedeem', 'expiry', 'until']);
+    } else { if (old?.verified > x.verified) { no('Ya tienes un dato más reciente.'); continue; } rest = renews(x.rate != null, ['limit', 'rateOver', 'min', 'promoEnd', 'rateAfter', 'req', 'rateNoReq']); }
     // Lo tuyo no se toca: a qué cuenta corresponde, saldo que financias, qué beneficios usas y qué requisitos cumples
     let item, errs;
     if (kind === 'tarjeta') {
       const keep = old ? { acc: old.acc, carry: old.carry, useShare: old.useShare, reqOk: old.reqOk, pointValue: old.pointValue ?? x.pointValue } : { acc: null, carry: null, useShare: null, reqOk: null };
-      const given = Object.fromEntries(Object.entries(x).filter(([, v]) => v != null));
+      const given = Object.fromEntries(Object.entries(src).filter(([, v]) => v != null));
       item = T.normalizeCard({ ...(old || {}), ...given, ...keep, src: 'archivo' });
       if (item.waive) item.waive.ok = old?.waive && old.waive.text === item.waive.text ? old.waive.ok : null;
       // Cuánto vale para ti un beneficio lo decides tú: si ya lo habías puesto, se queda tu valor
       item.benefits = item.benefits.map(b => { const q = old?.benefits.find(q => norm(q.name) === norm(b.name)); return { ...b, value: q?.value ?? b.value, used: q?.used ?? null }; });
       if (old) item.benefits.push(...old.benefits.filter(q => !item.benefits.some(b => norm(b.name) === norm(q.name)))); // los que tú anotaste y el texto no menciona se quedan
-      if (rest) item.verified = x.verified; else { item.verified = old?.verified ?? null; item.url = old?.url ?? null; }
-      if (!rest && costs) { item.feeAt = x.verified; item.feeUrl = x.url; }
-      else if (costs) item.feeAt = item.feeUrl = null;
-      else if (rest) { item.feeAt = old ? oldFee ?? null : null; item.feeUrl = item.feeAt ? old.feeUrl || old.url : null; if (item.feeAt === item.verified) item.feeAt = item.feeUrl = null; }
+      item.verified = rest ? x.verified : old?.verified ?? null; if (!rest) item.url = old?.url ?? null;
+      // La fecha de los costos solo se guarda aparte cuando difiere de la general; si no se conoce, se dice
+      const at = costs ? x.verified : feeDate, url = costs ? x.url : old?.feeUrl || old?.url || null, cost = item.fee != null;
+      item.feeUndated = cost && !at && !!item.verified; item.feeAt = cost && at && at !== item.verified ? at : null; item.feeUrl = item.feeAt ? url : null;
       errs = T.validateCard(item);
-    } else { item = O.normalize({ ...(old || {}), ...Object.fromEntries(Object.entries(x).filter(([, v]) => v != null)), reqOk: old && old.req === (x.req ?? old.req) ? old.reqOk : null, src: 'archivo' }); errs = O.validateProduct(item); }
+    } else { item = O.normalize({ ...(old || {}), ...Object.fromEntries(Object.entries(x).filter(([, v]) => v != null)), reqOk: old && old.req === (x.req ?? old.req) ? old.reqOk : null, src: 'archivo' }); if (!rest) { item.verified = old?.verified ?? null; item.url = old?.url ?? x.url; } errs = O.validateProduct(item); }
     if (errs.length) { no(errs[0]); continue; }
-    out.ok.push({ kind, item, id: old?.id || null, name, action: old ? 'Actualiza' : 'Nueva', changes: changesOf(old, item, kind), only: kind !== 'tarjeta' || (costs && rest) ? null : costs ? 'Renueva solo la fecha de la anualidad y los costos' : rest ? 'Renueva solo la fecha de las recompensas y condiciones' : 'No renueva ninguna fecha: el texto trae datos sueltos', date: x.verified, src: x.url });
+    out.ok.push({ kind, item, id: old?.id || null, name, action: old ? 'Actualiza' : 'Nueva', changes: changesOf(old, item, kind), only: [skipped.length ? `No se usó ${skipped.join(' ni ')}: ya tienes algo más reciente.` : '', (kind === 'tarjeta' ? costs && rest : rest) ? '' : costs ? 'Renueva solo la fecha de la anualidad y los costos.' : rest ? 'Renueva solo la fecha de las recompensas y condiciones.' : 'No renueva ninguna fecha: el texto trae datos sueltos.', lacks.length ? `No menciona lo que ya tenías en: ${lacks.map(k => LABEL[k] || k).join(', ')}.` : ''].filter(Boolean).join(' ') || null, date: x.verified, src: x.url });
   }
   return out;
 }
