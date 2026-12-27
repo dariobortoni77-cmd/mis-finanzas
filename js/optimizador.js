@@ -93,7 +93,7 @@ export function fromAccount(s, a) {
 // Los requisitos suelen ser mensuales: "cumplido" vale para el mes en que lo marcaste
 const reqMet = a => (!a.req ? null : a.reqMonth === monthOf(todayStr()) ? true : a.reqMonth === undefined ? null : false);
 export const setReqMet = (a, ok) => { a.reqMonth = ok ? monthOf(todayStr()) : ''; };
-const savers = s => s.accounts.filter(a => a.type === 'ahorro' && !a.archived && ['patrimonio', 'ahorro'].includes(a.block));
+export const savers = s => s.accounts.filter(a => a.type === 'ahorro' && !a.archived && ['patrimonio', 'ahorro'].includes(a.block));
 export function options(s) {
   const prods = (s.wealth?.products || []).filter(p => !p.del).map(p => ({ ...normalize(p), id: p.id, hist: p.hist || [] }));
   // Opciones guardadas con el comparador de la versión 1.8
@@ -227,7 +227,8 @@ export const VERDICTS = {
 
 // ---------- Reparto de un monto ----------
 // Llena primero lo que más paga por peso, respetando topes, mínimos y la liquidez que pidas.
-export function split(s, { amount, days = 365, list = options(s), liquidMin = 0, needReq = true }) {
+// maxFor(o, ya) limita cuánto cabe en una opción (protección, concentración); liquidVar: lo que varía cuenta como no disponible.
+export function split(s, { amount, days = 365, list = options(s), liquidMin = 0, needReq = true, maxFor = null, liquidVar = false }) {
   const m = marketOf(s), today = todayStr(), segs = [];
   const ok = list.filter(o => o.rate != null && !(o.termDays > days) && !(o.promoEnd && o.promoEnd < today) && !(needReq && o.req && o.reqOk !== true));
   const afterTax = ok.every(o => taxKnown(o, m)), pick = e => (afterTax ? e.net : e.gross);
@@ -241,10 +242,11 @@ export function split(s, { amount, days = 365, list = options(s), liquidMin = 0,
   segs.sort((a, b) => b.per - a.per || a.o.termDays - b.o.termDays);
   let left = amount, lockable = pos(amount - liquidMin); const put = new Map();
   for (const g of segs) {
-    let x = Math.min(left, g.cap); if (g.o.termDays > 0) x = Math.min(x, lockable);
+    const lock = g.o.termDays > 0 || (liquidVar && g.o.variable);
+    let x = Math.min(left, g.cap, maxFor ? pos(maxFor(g.o, put)) : Infinity); if (lock) x = Math.min(x, lockable);
     x = r2(x); if (x <= 0 || g.per <= 0) continue;
     if (g.o.min && (put.get(g.o) || 0) + x < g.o.min) continue;
-    put.set(g.o, r2((put.get(g.o) || 0) + x)); left = r2(left - x); if (g.o.termDays > 0) lockable = r2(lockable - x);
+    put.set(g.o, r2((put.get(g.o) || 0) + x)); left = r2(left - x); if (lock) lockable = r2(lockable - x);
   }
   const rows = [...put].map(([o, x]) => { const e = earn(o, x, days, m); return { o, amount: x, gain: pick(e), afterTax }; });
   return { rows, unallocated: left, afterTax, gain: r2(rows.reduce((x, r) => x + r.gain, 0)) };

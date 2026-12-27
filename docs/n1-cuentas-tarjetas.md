@@ -1,0 +1,51 @@
+# N1 · Cuentas y tarjetas
+
+Rama `n1-cuentas-tarjetas`. Sin publicar. Todo se probó con datos ficticios.
+
+## Qué responde
+- **¿Me conviene mi tarjeta?** Conservar, usar mejor las que hay, dejar una, agregar, cambiar o combinar. También "No cambies nada".
+- **¿Mi dinero está en el mejor lugar?** Por bloque (patrimonio, ahorro y dinero diario que no se usa): conservar, mover, combinar o bajar un riesgo.
+- **¿Con cuál pago?** Solo para una compra que ya se iba a hacer.
+- **Catálogo y fuentes.** Qué falta verificar, enlaces oficiales y carga de condiciones desde un texto.
+
+## Qué se reutilizó de la 2.0
+`optimizador.js` sigue siendo el único que calcula rendimiento, ISR, seguro de depósito y reparto entre cuentas; `cuentas.js` lo llama con dos límites opcionales nuevos (tope por instrumento y liquidez). Se comparten el mínimo para cambiar (`minGain`), el límite por institución aprobado, el fondo de emergencia, ISR, UDI e inflación. Lo nuevo es `tarjetas.js`, `cuentas.js`, `catalogo.js` y `productos-ui.js`.
+
+## Cálculo de tarjetas
+`neto anual = recompensas usadas + beneficios que sí se usan − anualidad con IVA − otras comisiones − intereses con IVA`
+
+- Usa los meses reales registrados (no promedios): un tope mensual se aplica en cada mes.
+- Los puntos valen lo que la persona indique. Sin ese dato, la tarjeta no se compara.
+- Beneficios: solo cuentan los marcados como usados, con el valor que la persona pagaría.
+- Bono de bienvenida y primer año gratis se muestran aparte y nunca deciden.
+- Un dato que falta se pide; no se supone cero.
+- Si hay saldo financiado, primero se señala la deuda: ninguna recompensa lo compensa.
+- Gana la opción más sencilla que supere el mínimo elegido.
+- Escenarios: anualidad cobrada, sin categorías bonificadas, puntos a la mitad, el mes de menor gasto todo el año, valor mínimo del punto y saldo que anula la ventaja.
+
+## Cálculo de cuentas
+- Solo se propone lo que esté dentro del seguro (IPAB o fondo de SOFIPOs), del límite por institución y de la liquidez necesaria.
+- Sin fondo de emergencia definido, no se propone nada a plazo ni que pueda bajar.
+- La categoría de capitalización de la CNBV (1 a 4) la captura la persona; la app no la calcula. Una categoría distinta de 1 es alerta; un dato de más de 120 días se marca viejo.
+
+## Fuentes y vigencia
+| Dato | Origen | Aviso |
+|---|---|---|
+| Anualidad y CAT de 142 tarjetas | Banco de México, datos al 30 de junio de 2026 (`data/`) | 90 días |
+| Recompensas, topes, requisitos | Folleto o contrato, capturado con enlace y fecha | 90 días |
+| Tasas de cuentas | Página oficial, capturada con enlace y fecha | 30 días |
+| Categoría de capitalización | CNBV, capturada | 120 días |
+
+No hay una fuente oficial con recompensas o tasas de ahorro en formato automático. Alternativa: capturarlas una vez, o copiar la plantilla, llenarla con el folleto y pegarla; la app exige enlace y fecha, muestra los cambios antes de guardar y no toca lo personal. El comparativo de Banxico se renueva cada seis meses con `tools/banxico.py`.
+
+Desde el entorno de desarrollo no se pudieron abrir las páginas de CNBV, IPAB y CONDUSEF; sus enlaces salieron de búsquedas y conviene abrirlos una vez a mano.
+
+## Límites conocidos
+- Cada categoría se asigna a una sola tarjeta. Repartir una categoría entre dos para exprimir topes no se propone.
+- El banco puede medir topes por fecha de corte y redondear puntos; aquí se usa el mes calendario y no se redondea.
+- La aprobación, la línea de crédito y la tasa asignada las decide el banco.
+- Cancelar y contratar puede afectar el historial crediticio; no se cuantifica.
+- Un dispositivo que siga en la 2.0 abre los datos sin problema, pero no muestra esta sección. Conviene actualizar los dos.
+
+## Pruebas
+`tests/tarjetas.test.mjs`, `tests/cuentas.test.mjs` y `tests/catalogo.test.mjs`, además de las suites anteriores.
