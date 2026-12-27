@@ -118,6 +118,8 @@ Otro agente revisó la rama ya corregida, sin ver mis conclusiones. Encontró cu
 
 También: reloj adelantado, dos aperturas a la vez, moneda corregida y clave de EE. UU. inválida. En EODHD la historia ahora viene en la misma consulta del día.
 
+Comprobado: las 27 pruebas de la rama de Infraestructura pasan sin cambios con este N3.
+
 **Queda pendiente:** un dividendo cancelado sin sustituto se conserva si el proveedor contesta vacío, y uno cuya fecha se mueve más de 10 días puede verse doble hasta la relectura de 90 días. Falta comprobar con el proveedor real si las páginas siguientes de precios usan la misma dirección.
 
 ## Con la rama de Infraestructura
