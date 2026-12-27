@@ -9,14 +9,15 @@ async function hkdf(salt, ikm, info, n) { const k = await S.importKey('raw', ikm
 export async function llavesNuevas() { const k = await S.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']); return { publica: b64u(await S.exportKey('raw', k.publicKey)), privada: (await S.exportKey('jwk', k.privateKey)).d }; }
 
 // fijo = { publica, privada, sal } solo se usa para comprobar el ejemplo oficial; normalmente es aleatorio por aviso
-export async function cifra(sus, mensaje, fijo) {
+// total: rellena hasta ese tamaño, para que todos los sobres midan igual
+export async function cifra(sus, mensaje, fijo, total = 0) {
   const ua = de64u(sus.keys.p256dh), auth = de64u(sus.keys.auth); let as, priv;
   if (fijo) { as = de64u(fijo.publica); priv = await S.importKey('jwk', jwk(as, fijo.privada), { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']); }
   else { const k = await S.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']); as = u8(await S.exportKey('raw', k.publicKey)); priv = k.privateKey; }
   const sal = fijo ? de64u(fijo.sal) : crypto.getRandomValues(new Uint8Array(16)), suPub = await S.importKey('raw', ua, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
   const comun = u8(await S.deriveBits({ name: 'ECDH', public: suPub }, priv, 256)), ikm = await hkdf(auth, comun, une(txt('WebPush: info\0'), ua, as), 32);
   const cek = await hkdf(sal, ikm, txt('Content-Encoding: aes128gcm\0'), 16), nonce = await hkdf(sal, ikm, txt('Content-Encoding: nonce\0'), 12);
-  const ct = u8(await S.encrypt({ name: 'AES-GCM', iv: nonce }, await S.importKey('raw', cek, 'AES-GCM', false, ['encrypt']), une(typeof mensaje === 'string' ? txt(mensaje) : mensaje, u8([2]))));
+  const ct = u8(await S.encrypt({ name: 'AES-GCM', iv: nonce }, await S.importKey('raw', cek, 'AES-GCM', false, ['encrypt']), (m => { const n = une(m, u8([2])); if (total && n.length > total + 1) throw new Error('mensaje demasiado largo'); return total ? une(n, u8(total + 1 - n.length)) : n; })(typeof mensaje === 'string' ? txt(mensaje) : mensaje)));
   return une(sal, u8([0, 0, 16, 0, 65]), as, ct); // tamaño de registro 4096
 }
 export async function firma(endpoint, llaves, contacto, ahora) {
@@ -38,8 +39,9 @@ export const mensaje = ({ id, titulo, cuerpo, ruta }) => JSON.stringify({ web_pu
 
 // → 'ok' | 'baja' (borrar suscripción) | 'luego' (reintentar) | 'clave' | 'rechazado'
 export async function envia(sus, aviso, { llaves, contacto, ahora, fetch, vida = 6 * 3600 }) {
-  const cuerpo = await cifra(sus, mensaje(aviso)); let r;
-  try { r = await fetch(sus.endpoint, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15000), body: cuerpo, headers: { Authorization: await firma(sus.endpoint, llaves, contacto, ahora), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/notification+json', TTL: String(vida), Urgency: 'normal', Topic: aviso.id.replace(/[^\w-]/g, '').slice(-32) } }); } catch { return { res: 'luego' }; }
+  const cuerpo = aviso.sellado ? de64u(aviso.sellado) : await cifra(sus, mensaje(aviso), null, 1000); let r; const tema = b64u(await S.digest('SHA-256', txt(aviso.id))).slice(0, 24); // Apple ve tamaño y etiqueta: iguales para todos, sin describir el aviso
+ 
+  try { r = await fetch(sus.endpoint, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15000), body: cuerpo, headers: { Authorization: await firma(sus.endpoint, llaves, contacto, ahora), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/notification+json', TTL: String(vida), Urgency: aviso.urgente ? 'high' : 'normal', Topic: tema } }); } catch { return { res: 'luego' }; }
   await r.body?.cancel(); const s = r.status;
   if (s >= 200 && s < 300) return { res: 'ok' }; if (s === 404 || s === 410) return { res: 'baja' };
   if (s === 429 || s >= 500) return { res: 'luego', espera: (+r.headers.get('retry-after') || 0) * 1000 }; return { res: s === 401 || s === 403 ? 'clave' : 'rechazado', s };

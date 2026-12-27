@@ -9,3 +9,6 @@ export function calendario(eventos, previos = {}, { privado = true, hora = '09:0
     l.push('BEGIN:VEVENT', `UID:${e.id.replace(/[^\w-]/g, '')}-${cmp(e.fecha)}@norte`, 'DTSTAMP:' + S, `DTSTART:${cmp(e.fecha)}T${h}`, `DTEND:${cmp(e.fecha)}T${fin}`, 'SUMMARY:' + esc(t), 'TRANSP:TRANSPARENT', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc(t), `TRIGGER:-P${antes}D`, 'END:VALARM', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc(t), 'TRIGGER:PT0S', 'END:VALARM', 'END:VEVENT'); }
   l.push('END:VCALENDAR'); return { ics: nuevos.length ? l.map(dobla).join('\r\n') + '\r\n' : null, nuevos: nuevos.length, borrar, previos: Object.fromEntries(eventos.map(e => [e.id, { fecha: e.fecha, nombre: e.nombre }])) };
 }
+// Alternativa sin servidor: un toque abre Atajos, que reemplaza la lista «Norte» de Recordatorios del iPhone. Nada sale del teléfono.
+// El atajo se crea una vez (docs/norte-mejoras.md). Cada renglón: fecha y hora, barra, texto.
+export function atajo(eventos, { privado = true, hora = '09:00', nombre = 'Norte recordatorios' } = {}) { const t = eventos.map(e => `${e.fecha} ${hora}|${privado ? 'Norte: revisar un pago' : 'Norte: ' + e.nombre.replace(/[|\n]/g, ' ')}`).join('\n'); return `shortcuts://run-shortcut?name=${encodeURIComponent(nombre)}&input=text&text=${encodeURIComponent(t)}`; }

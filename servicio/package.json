@@ -1,3 +1,3 @@
 { "name": "norte-servicio", "private": true, "type": "module",
-  "scripts": { "test": "node pruebas/push.test.mjs && node pruebas/dispositivo.test.mjs && node pruebas/servicio.test.mjs", "motor": "node pruebas/motor.mjs escala && node pruebas/motor.mjs alarmas", "navegador": "node pruebas/navegador.mjs" },
+  "scripts": { "test": "sh pruebas/grupo.sh", "consumo": "node pruebas/motor.mjs consumo", "alarmas": "node pruebas/motor.mjs alarmas", "navegador": "node pruebas/navegador.mjs && node pruebas/centro-ui.mjs" },
   "devDependencies": { "wrangler": "4.177.0" } }

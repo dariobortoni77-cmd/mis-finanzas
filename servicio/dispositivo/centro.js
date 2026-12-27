@@ -1,0 +1,37 @@
+// Centro de notificaciones. Vive en la bóveda cifrada y se sincroniza con el resto de Norte; el servicio no lo conoce.
+// Cada aviso guarda cuándo se leyó, descartó, pospuso o resolvió. Con esas horas, dos dispositivos se combinan sin perder nada.
+import { completa } from '../src/preferencias.js'; import { TEXTO } from './informe.js';
+export const PRIO = { 3: 'Importante', 2: 'Por revisar', 1: 'Informativo' }, vacio = () => ({ v: 1, l: [] }); const DIA = 864e5, MAX = 300;
+const u = (...a) => Math.max(0, ...a.map(x => x || 0));
+export const estado = (x, ahora) => (x.resuelto > u(x.t, x.empeoro) ? 'resuelto' : x.descartado > u(x.t, x.empeoro) ? 'descartado' : x.pospuesto > ahora ? 'pospuesto' : 'pendiente');
+export const leido = x => (x.leido || 0) >= u(x.t, x.empeoro);
+
+// items: [{ id, tema, prio, titulo, cuerpo, nivel, t, ruta, vivo }] ; vivo: mientras la condición exista seguirá apareciendo en la lista de origen
+export function recibe(c, items, ahora, prefs, fuentes = []) {
+  const P = completa(prefs), m = new Map(c.l.map(x => [x.id, { ...x }])); for (const i of items) {
+    if (P.temas[i.tema]?.modo === 'apagado') continue; const x = m.get(i.id), n = i.nivel || 0; if (!x) m.set(i.id, { id: i.id, tema: i.tema, prio: i.prio, titulo: i.titulo, cuerpo: i.cuerpo || '', nivel: n, t: Math.min(i.t || ahora, ahora), ...(i.ruta ? { ruta: i.ruta } : {}), ...(i.vivo ? { vivo: i.vivo } : {}) });
+    else { const peor = i.prio > x.prio || (x.nivel > 0 && n >= x.nivel * 1.5) || (x.resuelto && i.vivo && ahora - x.resuelto > 2 * DIA); Object.assign(x, { titulo: i.titulo, cuerpo: i.cuerpo || '' }); if (peor) Object.assign(x, { prio: i.prio, nivel: n, empeoro: ahora }); } }
+  const hay = new Set(items.map(i => i.id)); for (const x of m.values()) if (x.vivo && fuentes.includes(x.vivo) && !hay.has(x.id) && estado(x, ahora) !== 'resuelto') { x.resuelto = ahora; x.solo = true; } // pagado o corregido: se resuelve solo
+  return limpia({ v: 1, l: [...m.values()] }, ahora);
+}
+export function marca(c, ids, accion, ahora, hasta) { const s = new Set([].concat(ids)); return { ...c, l: c.l.map(x => { if (!s.has(x.id)) return x; const T = u(ahora, u(x.t, x.empeoro) + 1), y = { ...x, leido: T }; if (accion === 'noleido') return { ...x, leido: 0, noleido: T }; if (accion === 'descartar') y.descartado = T; if (accion === 'resolver') { y.resuelto = T; delete y.solo; } if (accion === 'posponer') { y.pospuesto = hasta; y.pospuso = T; } if (accion === 'recuperar') { y.descartado = 0; y.resuelto = 0; y.pospuesto = 0; y.recuperado = T; } return y; }) }; }
+export const leeTodo = (c, ahora) => marca(c, c.l.filter(x => estado(x, ahora) === 'pendiente').map(x => x.id), 'leer', ahora);
+export function lista(c, ahora, { ver = 'pendiente', tema } = {}) { const g = { pendiente: ['pendiente'], despues: ['pospuesto'], historial: ['resuelto', 'descartado'] }[ver]; return c.l.filter(x => g.includes(estado(x, ahora)) && (!tema || x.tema === tema)).map(x => ({ ...x, estado: estado(x, ahora), leido: leido(x) })).sort((a, b) => (ver === 'pendiente' ? b.prio - a.prio || a.leido - b.leido : 0) || u(b.t, b.empeoro) - u(a.t, a.empeoro) || (a.id < b.id ? -1 : 1)); }
+export function cuenta(c, ahora) { const p = lista(c, ahora); return { pendientes: p.length, sinLeer: p.filter(x => !x.leido).length, importantes: p.filter(x => x.prio === 3).length }; }
+// Une dos copias: por campo gana la acción más reciente. El orden no altera el resultado
+function uno(a, b) {
+  const n = u(a.t, a.empeoro, 0) > u(b.t, b.empeoro, 0) || (u(a.t, a.empeoro) === u(b.t, b.empeoro) && JSON.stringify([a.nivel, a.titulo, a.cuerpo]) >= JSON.stringify([b.nivel, b.titulo, b.cuerpo])) ? a : b, r = { ...n, t: Math.min(a.t, b.t) }, max = k => u(a[k], b[k]); for (const k of ['empeoro', 'noleido', 'recuperado', 'pospuso', 'leido', 'descartado', 'resuelto']) if (max(k)) r[k] = max(k); else delete r[k];
+  if (r.noleido >= u(r.leido)) r.leido = 0; if (r.recuperado) for (const k of ['descartado', 'resuelto']) if (u(r[k]) < r.recuperado) r[k] = 0; const p = u(a.pospuso) >= u(b.pospuso) ? a : b; if (p.pospuesto && !(r.recuperado > u(p.pospuso))) r.pospuesto = p.pospuesto; else delete r.pospuesto;
+  if ((a.solo || !a.resuelto) && (b.solo || !b.resuelto) && r.resuelto) r.solo = true; else delete r.solo; return r;
+}
+export function funde(a, b, ahora) { const m = new Map(a.l.map(x => [x.id, x])); for (const x of b.l) m.set(x.id, m.has(x.id) ? uno(m.get(x.id), x) : x); return limpia({ v: 1, l: [...m.values()] }, ahora); }
+export function limpia(c, ahora) { const v = x => ['pendiente', 'pospuesto'].includes(estado(x, ahora)), viejo = x => ahora - u(x.t, x.empeoro, x.resuelto, x.descartado); const l = c.l.filter(x => viejo(x) < (v(x) ? 180 : 90) * DIA).sort((a, b) => v(b) - v(a) || viejo(a) - viejo(b) || (a.id < b.id ? -1 : 1)).slice(0, MAX); return { v: 1, l: l.sort((a, b) => (a.id < b.id ? -1 : 1)) }; }
+
+// De dónde salen los avisos. pub: archivo de informes del servicio; pagos, atender: lo que ya calcula Norte con la bóveda abierta
+export function junta({ pub = { informes: [], avisos: [] }, pagos = [], atender = [], hoy }) {
+  const n = f => Math.round((Date.parse(f) - Date.parse(hoy)) / 864e5), di = k => (k < 0 ? `venció hace ${-k} día${k === -1 ? '' : 's'}` : k === 0 ? 'vence hoy' : k === 1 ? 'vence mañana' : `vence en ${k} días`);
+  return [...pub.avisos.map(a => ({ id: 'm:' + a.id, tema: a.tema, prio: a.grav, nivel: a.nivel, t: a.t, titulo: TEXTO[a.clave]?.(a.dato) || 'Una fuente de datos necesita revisión.' })),
+    ...pub.informes.filter(i => i.tipo === 'semanal').map(i => ({ id: 'r:' + i.id, tema: 'reporte', prio: 1, t: i.hecho, titulo: 'Reporte semanal', cuerpo: 'Listo para leer.', ruta: '#reporte/' + i.id })),
+    ...pagos.filter(p => n(p.fecha) <= 3).map(p => ({ id: `p:${p.id}:${p.fecha}`, tema: 'pagos', prio: n(p.fecha) <= 0 ? 3 : 2, titulo: p.nombre, cuerpo: di(n(p.fecha))[0].toUpperCase() + di(n(p.fecha)).slice(1), vivo: 'pagos', ruta: p.ruta })),
+    ...atender.map(r => ({ id: 'a:' + r.id, tema: r.tema || 'pagos', prio: r.sev, titulo: r.titulo, cuerpo: r.cuerpo, vivo: 'atender', ruta: r.ruta }))];
+}
