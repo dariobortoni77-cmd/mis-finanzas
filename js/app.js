@@ -15,7 +15,7 @@ import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer }
 const { todayStr, monthOf, parseD, r2, uid, BLOCKS, ACC_TYPES, TRANSFER_SUBS, KIND_LABEL, INCOME_CATS } = C;
 
 // ================= Almacenamiento =================
-export const VERSION = '2.1';
+export const VERSION = '2.1.1';
 // Datos SIN cifrar de versiones anteriores: solo se leen una vez para migrarlos
 const KEY = 'mf-state-v1', SNAP = 'mf-snaps-v1', SKEY = 'mf-sync-v1';
 // Bóveda: metadatos (llaves envueltas, sin datos) y bloques cifrados con AES-GCM
@@ -32,6 +32,61 @@ function persist(key, name, value) {
   });
   return wq;
 }
+// El estado puede estar abierto en otra pestaña: antes de escribir se une con lo que haya guardado la otra,
+// para que ninguna pise a la otra.
+let lastRaw = null;
+function persistState() {
+  const dek = DEK; if (!dek) return wq;
+  let j = JSON.stringify(S);
+  wq = wq.then(async () => {
+    try {
+      for (let i = 0; i < 20; i++) {
+        j = (await absorb(dek, j)) || j;
+        const seen = lastRaw, raw = JSON.stringify(await V.encryptJSON(dek, j, 'state'));
+        if (localStorage.getItem(VDATA) !== seen) continue; // la otra pestaña guardó justo ahora
+        await makeRoom(dek, () => localStorage.setItem(VDATA, raw));
+        lastRaw = raw; return;
+      }
+      throw new Error('ocupado');
+    } catch (e) { toast('No se pudo guardar. Haz un respaldo desde Plan.'); }
+  });
+  return wq;
+}
+// Si otra pestaña guardó algo distinto, lo une y devuelve el resultado; si no, null
+async function absorb(dek, mine) {
+  const raw = localStorage.getItem(VDATA);
+  if (raw === lastRaw || !raw) { lastRaw = raw; return null; }
+  let other = null; try { other = await V.decryptJSON(dek, JSON.parse(raw), 'state'); } catch (e) { /* de otra bóveda: no se mezcla */ }
+  lastRaw = raw;
+  if (!other) return null;
+  const open = S && DEK === dek, next = Sync.merge(open ? S : JSON.parse(mine), other);
+  if (open) adoptState(next);
+  return Sync.same(next, other) ? null : JSON.stringify(open ? S : next);
+}
+// Sin espacio: se quitan primero las copias automáticas más viejas; lo que acabas de registrar tiene prioridad
+async function makeRoom(dek, write) {
+  for (;;) {
+    try { return write(); } catch (e) {
+      if (SNAPS.length < 2 || DEK !== dek) throw e;
+      SNAPS = SNAPS.slice().sort((a, b) => b.at - a.at).slice(0, -1);
+      const box = JSON.stringify(await V.encryptJSON(dek, JSON.stringify(SNAPS), 'snaps'));
+      try { localStorage.setItem(VSNAP, box); } catch (x) { /* sigue sin caber: se quita otra */ }
+    }
+  }
+}
+function persistSnaps() {
+  const dek = DEK, j = JSON.stringify(SNAPS); if (!dek) return wq;
+  wq = wq.then(async () => {
+    const box = JSON.stringify(await V.encryptJSON(dek, j, 'snaps'));
+    try { localStorage.setItem(VSNAP, box); }
+    catch (e) { await makeRoom(dek, () => { if (j === JSON.stringify(SNAPS)) throw e; }).catch(() => {}); } // las copias caben o se acortan; tus datos ya están guardados
+  });
+  return wq;
+}
+addEventListener('storage', e => {
+  const dek = DEK; if (e.key !== VDATA || !dek) return;
+  wq = wq.then(async () => { if (S && DEK === dek && await absorb(dek, null)) persistState(); }).catch(() => {});
+});
 const readVault = () => { try { return JSON.parse(localStorage.getItem(VKEY) || 'null'); } catch (e) { return null; } };
 const saveVault = () => localStorage.setItem(VKEY, JSON.stringify(VAULT));
 async function readBox(dek, key, name) { const raw = localStorage.getItem(key); return raw ? V.decryptJSON(dek, JSON.parse(raw), name) : null; }
@@ -65,7 +120,7 @@ function save(fromSync = false) {
   if (eased.length) setTimeout(() => toast(eased.every(w => w.key === 'protect') ? 'Ese cambio aplica en 7 días' : 'Ese cambio permite más riesgo: aplica en 7 días'), 400);
   if (!fromSync) { try { C.stampChanges(prevJSON ? JSON.parse(prevJSON) : null, S); } catch (e) { /* sin versión previa */ } S.savedAt = Date.now(); }
   prevJSON = JSON.stringify(S);
-  persist(VDATA, 'state', S);
+  persistState();
   clearTimeout(saveT); saveT = setTimeout(snapshot, 1500);
   if (!fromSync) scheduleSync();
 }
@@ -74,32 +129,55 @@ function save(fromSync = false) {
 // La configuración (incluida la llave de GitHub) vive cifrada en la bóveda
 const syncCfg = () => CFG;
 const setSyncCfg = c => { if (!DEK) return; CFG = c || null; persist(VSYNC, 'sync', CFG); };
-let syncT, syncing = false, renderAfterSheet = false, lastInbox = 0;
+let syncT, running = null, again = false, renderAfterSheet = false, lastInbox = 0;
+// Cambia el estado por el ya unido sin perder lo que tienes abierto. Devuelve si hubo cambios
+function adoptState(next) {
+  if (Sync.same(next, S)) return false;
+  const reset = (next.resetAt || 0) > (S.resetAt || 0) && S.setupDone;
+  if (reset) {
+    snapshot('Antes de recibir un borrado o restauración de otro dispositivo');
+    const has = new Set((next.tx || []).map(t => t.id)), n = C.liveTx(S).filter(t => !has.has(t.id)).length;
+    toast(n ? `Llegó una restauración de otro dispositivo. ${n} movimiento${n > 1 ? 's' : ''} de aquí no ${n > 1 ? 'están' : 'está'} en ella: sigue${n > 1 ? 'n' : ''} en Copias automáticas.` : 'Llegó una restauración de otro dispositivo.');
+  }
+  S = migrate(next); prevJSON = JSON.stringify(S);
+  if ($('#sheetWrap').hidden) render(); else renderAfterSheet = true;
+  return true;
+}
 function scheduleSync(ms = 2500) { if (!syncCfg()) return; clearTimeout(syncT); syncT = setTimeout(syncNow, ms); }
 // Registro desde Atajos: desactivado hasta decidir su diseño definitivo. La sincronización
 // principal no lo necesita ni pide permisos de Issues.
 const ATAJO_ON = false;
-async function syncNow() {
-  const c = syncCfg();
-  if (!c || syncing || !navigator.onLine) return;
-  syncing = true;
+// Una sola sincronización a la vez. Si algo cambia a la mitad, al terminar se hace otra. Devuelve si quedó al día
+function syncNow() {
+  if (running) { again = true; return running; }
+  running = (async () => { let ok; do { again = false; ok = await syncRun(); } while (ok && again); return ok; })().finally(() => { running = null; });
+  return running;
+}
+const sameRepo = (a, b) => !!a && !!b && ['owner', 'repo', 'token', 'key'].every(k => a[k] === b[k]);
+async function syncRun() {
+  const c = syncCfg(), dek = DEK;
+  if (!c || !S || !navigator.onLine) return false;
   try {
     const store = new Sync.GitHubStore(c);
     let inbox = { files: [], comments: [] };
     if (ATAJO_ON) try { inbox = await pullInbox(store, c); } catch (e) { /* la bandeja no debe frenar la sincronización */ }
     const r = await Sync.syncOnce(store, S, c.key, c.salt);
-    if (!DEK) return; // se bloqueó mientras sincronizaba: no se toca nada
+    if (DEK !== dek || !sameRepo(CFG, c)) return false; // se bloqueó o se desconectó mientras sincronizaba: no se toca nada
     // Solo se borra de la bandeja lo que ya quedó guardado y sincronizado
     for (const f of inbox.files) await store.remove(f.path, f.sha).catch(() => {});
     for (const id of inbox.comments) await store.deleteComment(id).catch(() => {});
-    const changed = JSON.stringify(r.state) !== JSON.stringify(S);
-    if (changed && (r.state.resetAt || 0) > (S.resetAt || 0) && S.setupDone) snapshot('Antes de recibir un borrado o restauración de otro dispositivo');
-    if (changed) { S = migrate(r.state); save(true); if ($('#sheetWrap').hidden) render(); else renderAfterSheet = true; }
+    // Se une con el estado de ESTE momento: lo registrado mientras se sincronizaba está en S y no en r.state
+    if (adoptState(Sync.merge(S, r.state))) save(true);
     setSyncCfg({ ...CFG, last: Date.now(), err: null });
+    return true;
   } catch (e) {
-    if (DEK && CFG) setSyncCfg({ ...CFG, err: e.message });
+    if (DEK !== dek || !sameRepo(CFG, c)) return false;
+    const err = e.code === 'red' || e.name === 'AbortError' ? 'Sin conexión con GitHub. Se reintenta solo.' : e.message;
+    setSyncCfg({ ...CFG, err });
+    if (e.code !== 'auth' && e.code !== 'pass') scheduleSync(60000);
     if (e.code === 'auth' || e.code === 'pass') toast(e.code === 'pass' ? 'La contraseña de sincronización ya no coincide.' : e.message);
-  } finally { syncing = false; }
+    return false;
+  }
 }
 // Frases que mandó el atajo de iPhone
 const pad2 = n => String(n).padStart(2, '0');
@@ -134,7 +212,7 @@ function syncSheet() {
     <div class="kv" style="margin-top:14px"><span>Estado</span><span>${c.err ? `<span class="neg">${esc(c.err)}</span>` : c.last ? 'Sincronizado ' + esc(ago(c.last)) : 'Pendiente'}</span></div>
     <div class="btns" style="margin-top:16px"><button class="btn" id="sn">Sincronizar ahora</button><button class="btn sec2" id="sk">Cambiar llave de GitHub</button><button class="btn danger" id="sx">Desconectar este dispositivo</button></div>
     <p class="small" style="margin-top:10px">Desconectar no borra nada: tus datos se quedan aquí y en GitHub.</p>`, sh => {
-    $('#sn', sh).onclick = async () => { $('#sn', sh).disabled = true; $('#sn', sh).textContent = 'Sincronizando…'; await syncNow(); closeSheet(); toast(syncCfg()?.err ? 'No se pudo sincronizar' : 'Sincronizado'); rerenderQuiet(); };
+    $('#sn', sh).onclick = async () => { $('#sn', sh).disabled = true; $('#sn', sh).textContent = 'Sincronizando…'; const ok = await syncNow(); closeSheet(); toast(ok ? 'Sincronizado' : navigator.onLine ? 'No se pudo sincronizar' : 'Sin internet. Se sincroniza al volver.'); rerenderQuiet(); };
     $('#sk', sh).onclick = () => tokenSheet(c);
     $('#sx', sh).onclick = () => { setSyncCfg(null); closeSheet(); rerenderQuiet(); toast('Este dispositivo ya no se sincroniza'); };
   });
@@ -176,9 +254,8 @@ function syncSheet() {
         const key = await Sync.deriveKey(pass, salt);
         if (remote) await Sync.open(remote.text, key);
         setSyncCfg({ ...cfg, key, salt, last: null, err: null });
-        await syncNow();
-        const c2 = syncCfg();
-        if (c2?.err) { setSyncCfg(null); return err(c2.err); }
+        const ok = await syncNow(), c2 = syncCfg();
+        if (!ok) { setSyncCfg(null); return err(c2?.err || 'No se pudo conectar. Revisa tu internet.'); }
         closeSheet(); if (S.setupDone && location.hash !== '#plan') location.hash = 'inicio'; render();
         toast(remote ? 'Conectado: datos sincronizados' : 'Conectado: tus datos ya están respaldados');
       } catch (e) { err(e.code === 'pass' ? 'La contraseña no coincide con la que usaste en tu otro dispositivo.' : e.message || 'No se pudo conectar. Revisa tu internet.'); }
@@ -252,15 +329,16 @@ function snapshot(reason = '') {
     list.unshift({ at: Date.now(), date: todayStr(), reason, data: JSON.parse(JSON.stringify(S)) });
     const daily = list.filter(x => !x.reason).slice(0, 5), special = list.filter(x => x.reason).slice(0, 5);
     SNAPS = [...daily, ...special].sort((a, b) => b.at - a.at);
-    persist(VSNAP, 'snaps', SNAPS);
+    persistSnaps();
   } catch (e) { /* sin espacio: se conserva el estado principal */ }
 }
 // Reemplaza todos los datos (restaurar copia o respaldo, borrar). Marca un reinicio para
 // que esta versión mande en todos los dispositivos sincronizados.
 function replaceState(next, reason) {
   snapshot(reason);
+  const was = S.resetAt;
   S = Sync.keepHistory(migrate(next), S);
-  S.resetAt = C.now();
+  S.resetAt = Math.max(C.now(), (was || 0) + 1); // aunque el reloj del otro dispositivo vaya adelantado
   if (!S.setupDone) R.setCfg(S, 'wiped', S.resetAt); // borrado total: tampoco vuelve el historial
   save();
 }
@@ -685,11 +763,11 @@ function msiPrevSheet(accId) {
     <label class="field" style="margin-top:12px"><span>Descripción</span><input id="md" placeholder="Ej. Bicicleta"></label>
     <div class="row2"><label class="field"><span>Mensualidad</span><input id="mm" inputmode="decimal"></label><label class="field"><span>Mensualidades que faltan</span><input id="ml" inputmode="numeric"></label></div>
     <p class="err" id="me"></p><div class="btns"><button class="btn" id="ms">Agregar</button></div>`, sh => {
-    $$('[data-mx]', sh).forEach(b => b.onclick = () => { a.msiPrev = list.filter((_, i) => i !== +b.dataset.mx); closeSheet(); rerender(); });
+    $$('[data-mx]', sh).forEach(b => b.onclick = () => { S.accounts.find(x => x.id === accId).msiPrev = list.filter((_, i) => i !== +b.dataset.mx); closeSheet(); rerender(); });
     $('#ms', sh).onclick = () => {
       const m = { desc: $('#md', sh).value.trim() || 'Compra a meses', monthly: num($('#mm', sh).value), left: Math.round(num($('#ml', sh).value) || 0), since: todayStr() };
       if (!(m.monthly > 0) || !(m.left > 0)) return $('#me', sh).textContent = 'Escribe la mensualidad y cuántas faltan.';
-      a.msiPrev = [...list, m]; closeSheet(); rerender(); toast('Mensualidades agregadas');
+      const now = S.accounts.find(x => x.id === accId); now.msiPrev = [...(now.msiPrev || []), m]; closeSheet(); rerender(); toast('Mensualidades agregadas');
     };
   });
 }
@@ -889,8 +967,8 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
         closeSheet(); rerender();
         toast(`${KIND_LABEL[x.kind]} de ${fmt(x.amt)} guardado`, () => { C.deleteTx(S, saved.id); rerender(); });
       } else {
-        C.updateTx(S, t.id, x);
-        closeSheet(); rerender(); toast('Cambios guardados');
+        const ok = C.updateTx(S, t.id, x); if (ok?.del) C.restoreTx(S, t.id); // otro dispositivo lo borró mientras lo editabas: manda tu edición
+        closeSheet(); rerender(); toast(ok ? 'Cambios guardados' : 'Ese movimiento ya no existe: otro dispositivo restauró una copia. Regístralo de nuevo.');
       }
     };
     const del = $('#td', sh);
@@ -1713,6 +1791,8 @@ async function migrateToVault(pw) {
   await openVault(dek);
 }
 async function openVault(dek) {
+  await wq; // que termine de guardarse lo último antes de volver a leer
+  lastRaw = localStorage.getItem(VDATA);
   const st = await readBox(dek, VDATA, 'state');
   CFG = await readBox(dek, VSYNC, 'sync');
   SNAPS = (await readBox(dek, VSNAP, 'snaps')) || [];

@@ -53,7 +53,7 @@ await test('Respaldo cifrado: se recupera con su contraseña', async () => {
 await test('Respaldo: contraseña incorrecta y archivo dañado se distinguen', async () => {
   const txt = await V.makeBackup(sample(), 'respaldo seguro 1');
   await assert.rejects(V.readBackup(txt, 'equivocada'), e => e.code === 'pass');
-  const d = JSON.parse(txt); d.ct = d.ct.slice(0, 40) + 'X' + d.ct.slice(41);
+  const d = JSON.parse(txt); d.ct = d.ct.slice(0, 40) + (d.ct[40] === 'X' ? 'Y' : 'X') + d.ct.slice(41);
   await assert.rejects(V.readBackup(JSON.stringify(d), 'respaldo seguro 1'), e => e.code === 'corrupt');
   await assert.rejects(V.readBackup(txt.slice(0, txt.length / 2), 'respaldo seguro 1'), e => e.code === 'corrupt');
   assert.throws(() => V.inspectBackup('{"hola":1}'), e => e.code === 'corrupt');
