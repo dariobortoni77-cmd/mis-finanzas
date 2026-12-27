@@ -1,6 +1,6 @@
 # Norte N2 · Prueba de estabilidad de siete noches: propuesta
 
-27 de diciembre de 2026. **Estado: ensayo local autorizado y terminado; despliegue por autorizar. No se ha creado ningún recurso.** Los topes y cambios vigentes están en `norte-n2-ensayo-local.md`.
+27 de diciembre de 2026. **Estado: verificación previa aprobada y semana publicada; ver `norte-n2-semana.md`.** Los topes y cambios vigentes están en `norte-n2-ensayo-local.md`.
 
 **Marcas:** [M] medido en Cloudflare · [L] leído en documentación oficial · [E] estimado.
 
