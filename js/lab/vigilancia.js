@@ -76,13 +76,20 @@ export const BALANCE = { mejora: 'Sus números mejoraron', empeora: 'Sus número
 
 // ---------- Ritmos ----------
 const monday = d => shift(d, -((new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7)), quarter = d => d.slice(0, 4) + Math.floor((+d.slice(5, 7) - 1) / 3);
-export const start = date => ({ lastDay: date, lastWeek: null, lastMonth: null, lastEval: date, queue: [], follow: [] });
+export const start = (date, held = []) => ({ lastDay: date, lastWeek: null, lastMonth: null, lastEval: date, queue: [], held, follow: held.map(h => ({ key: h.key, name: h.name, since: h.since || date, held: true })) });
 export function due(state, date) { return { day: date > state.lastDay, week: monday(date) !== (state.lastWeek && monday(state.lastWeek)), evaluation: quarter(date) !== quarter(state.lastEval) }; }
-// Lo que se sigue: ideas de la última revisión semanal y las que siguen abiertas en el portafolio virtual
-export function followList(lab, sc, date, horizon = 365) {
-  const m = new Map(); for (const i of Re.ideas(lab)) if (i.strategy === 'compuesta' && i.group === 'hoy' && days(i.date, date) <= horizon || i.group === 'propia' && i.key) m.set(i.key, { key: i.key, name: i.name, since: i.date });
-  for (const i of sc?.strategies.compuesta?.vigilar || []) if (!m.has(i.key)) { const w = i.why.length === 1 && i.why[0].price; m.set(i.key, { key: i.key, name: i.name, since: sc.date, ...(w ? { need: w } : {}) }); } return [...m.values()];
+// Lo que se sigue: lo que tienes, las ideas abiertas en el portafolio virtual y las que esperan un mejor precio.
+// Las que ya se avisaron salen en "repeated": siguen en la lista mientras les falte algo, con el precio recalculado en cada revisión.
+export function followList(lab, sc, date, horizon = 365, held = []) {
+  const m = new Map(); for (const h of held) m.set(h.key, { key: h.key, name: h.name, since: h.since, held: true });
+  for (const i of Re.ideas(lab)) if (!m.has(i.key) && (i.strategy === 'compuesta' && i.group === 'hoy' && days(i.date, date) <= horizon || i.group === 'propia' && i.key)) m.set(i.key, { key: i.key, name: i.name, since: i.date });
+  const put = (i, need, first) => { const o = m.get(i.key); if (!o) m.set(i.key, { key: i.key, name: i.name, since: sc.date, ...(first ? { first } : {}), ...(need ? { need } : {}) }); else if (o.held && need) Object.assign(o, { need, since: sc.date }); }, r = sc?.strategies.compuesta;
+  for (const i of r?.vigilar || []) put(i, i.why.length === 1 && i.why[0].price || null, sc.date);
+  for (const i of r?.repeated || []) if (i.group === 'vigilar' && i.now === 'vigilar') put(i, i.need, i.since);
+  return [...m.values()];
 }
+// Las que gustan pero están caras: cuánto les falta, desde cuándo se esperan. Sin precio recalculado no se inventa uno.
+export function waiting(v, follow) { return follow.filter(f => f.need).map(f => { const need = v.splits(f.key).filter(s => s.date > f.since).reduce((a, s) => a * s.from / s.to, f.need), p = v.price(f.key), filed = v.facts(f.key).filed; return { key: f.key, name: f.name, first: f.first || f.since, need, price: p?.value ?? null, gap: p ? Math.max(0, 1 - need / p.value) : null, ready: !!p && p.value <= need, old: filed > f.since }; }).sort((a, b) => (a.gap ?? 9) - (b.gap ?? 9)); }
 // Un día de trabajo. Cada parte devuelve null si no tocaba: así se ve qué se hizo y qué no.
 export function runDay(ix, lab, state, date, { evidence = null, rules = {} } = {}) {
   const d = due(state, date), r = val(rules), out = { date, day: null, research: [], waiting: 0, week: null, evaluation: null }; if (!d.day && !d.week) return out;
@@ -96,7 +103,7 @@ export function runDay(ix, lab, state, date, { evidence = null, rules = {} } = {
   if (d.week) {
     const ev = evidence ? Object.fromEntries([...members.keys()].map(k => [k, evidence(v, k)])) : {}, month = date.slice(0, 7) !== state.lastMonth, sc = scan(v, { past: Re.past(lab, date), evidence: ev, quick: !month });
     if (!month) sc.ranks = {}; // el orden completo y las comparaciones al azar se guardan una vez al mes: basta para evaluarlo y no llena el teléfono
-    const s = Re.saveScan(lab, sc); state.lastWeek = date; if (month && !sc.stale) state.lastMonth = date.slice(0, 7); state.follow = followList(lab, sc, date); out.week = { scan: sc, saved: s.ideas };
+    const s = Re.saveScan(lab, sc); state.lastWeek = date; if (month && !sc.stale) state.lastMonth = date.slice(0, 7); state.follow = followList(lab, sc, date, 365, state.held || []); out.week = { scan: sc, saved: s.ideas };
   }
   if (d.evaluation) { out.evaluation = { order: E.judgeOrder(lab, ix, date), ideas: E.judge(lab, ix, date) }; state.lastEval = date; }
   return out;

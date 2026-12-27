@@ -4,7 +4,7 @@
 import * as C from './core.js';
 import * as O from './optimizador.js';
 import { cfg, wealth } from './rendimientos.js';
-import { layers } from './capas.js';
+import { layers, spare } from './capas.js';
 import { activeLimits, exposures } from './riesgo.js';
 const { r2, todayStr, addDays, diffDays, uid, now } = C;
 const pos = n => Math.max(0, n), norm = t => C.normTxt(t || '').trim(), sum = (l, f) => r2(l.reduce((a, x) => a + f(x), 0));
@@ -61,7 +61,8 @@ const LEVEL = o => (o.guarantee ? O.GUARANTEES[o.guarantee].level : null), insur
 const alive = (o, asOf) => (o.promoEnd && o.promoEnd < asOf ? { ...o, rate: o.rateAfter, promoEnd: null, limit: o.rateAfter == null ? o.limit : null, expired: true } : o);
 const same = (a, b) => norm(a.name) === norm(b.name) && norm(a.inst) === norm(b.inst);
 
-export function review(s, { days = 365, asOf = todayStr() } = {}) {
+// hold: { cuenta: monto } que por ahora se queda donde está (una promoción que hoy paga más). Ocupa su lugar, pero no se reparte
+export function review(s, { days = 365, asOf = todayStr(), hold = {} } = {}) {
   const m = O.marketOf(s), lay = layers(s, asOf), all = O.options(s), prods = all.filter(o => !o.own), bal = C.balances(s, asOf), vals = C.accountValues(s, asOf);
   const minYear = r2((cfg(s, 'minGain', 0) || 0) * 12), min = Math.max(minYear * days / 365, 0.01), act = activeLimits(s), cap = act?.usable ? act.values.maxInst : null, x = exposures(s, asOf);
   // Depósitos asegurados por institución y tipo de seguro, contando todas tus cuentas
@@ -74,10 +75,11 @@ export function review(s, { days = 365, asOf = todayStr() } = {}) {
   const asOpt = a => { const o = { ...alive(O.fromAccount(s, a), asOf), ...kept(a) }; return a.type === 'debito' && o.rate == null ? { ...o, rate: 0, tax: o.tax || 'exento', assumed: true } : o; };
   const mine = new Map(live.map(a => [a.id, asOpt(a)])); for (const a of live) put0(mine.get(a.id), pos(bal[a.id] || 0));
   const unprotected = live.filter(a => !a.guarantee && pos(bal[a.id] || 0) >= 1).map(a => ({ id: a.id, name: a.name, amount: pos(bal[a.id]) }));
-  const used = {}, out = [], ownAll = [...mine.values()];
+  const used = {}, out = [], ownAll = [...mine.values()]; let lock = act?.usable ? pos(r2(spare(lay) - (act.values.liquidMin || 0))) : Infinity; // lo que puede dejar de estar a la mano sin romper tu mínimo aprobado
   const plansEmergency = lay.rows.some(r => r.purpose === 'emergencia');
 
-  for (const block of ['patrimonio', 'ahorro', 'cotidiano']) {
+  // fresh: solo destinos con todo vigente. Se usa cuando lo mejor depende de un dato por confirmar pero hay algo bueno que no
+  const plan = (block, fresh) => {
     const daily = block === 'cotidiano', accs = live.filter(a => a.block === block && (daily || a.type === 'ahorro')), notes = [], missing = [], locked = [], cur = [];
     for (const a of accs) {
       const o = mine.get(a.id); let v = pos(bal[a.id] || 0); if (v < 1) continue;
@@ -87,6 +89,7 @@ export function review(s, { days = 365, asOf = todayStr() } = {}) {
         v = r2(Math.min(f, sum(lay.rows.filter(r => r.acc === a.id && r.purpose === 'cotidiano'), r => r.amt))); if (v < 1) continue;
       }
       if (o.termDays > 0) { locked.push({ o, amount: v }); continue; }
+      if (hold[a.id]) { v = pos(r2(v - hold[a.id])); if (v < 1) continue; }
       // El resto de esa cuenta también ocupa el tope: cuenta aparte, no desaparece
       const rest = pos(r2((bal[a.id] || 0) - v)), own = rest > 0 ? { ...o, held: rest } : o;
       cur.push({ o: own, amount: v });
@@ -96,25 +99,25 @@ export function review(s, { days = 365, asOf = todayStr() } = {}) {
       else if (o.promoEnd && o.rateAfter == null && diffDays(asOf, o.promoEnd) < days) missing.push(`qué tasa pagará ${a.name} después del ${o.promoEnd}`);
       if (o.limit && v + rest > o.limit && o.rateOver == null) missing.push(`qué gana ${a.name} arriba de ${pesos(o.limit)}`);
     }
-    const amount = sum(cur, c => c.amount); if (!amount && !locked.length && !notes.length) continue;
+    const amount = sum(cur, c => c.amount); if (!amount && !locked.length && !notes.length) return;
     const pool = { block, amount, current: cur, locked, notes, missing, confirm: [], conds: [], skipped: [], moves: [], reasons: [] };
     out.push(pool);
-    if (!amount) { pool.verdict = 'vacio'; continue; }
+    if (!amount) { pool.verdict = 'vacio'; return; }
     // Lo que debe seguir disponible: fondo de emergencia, compromisos, metas y lo reservado. Si no has definido un fondo, no se propone nada a plazo.
-    const ids = new Set(cur.map(c => c.o.acc)), firm = sum(lay.rows.filter(r => ids.has(r.acc) && r.liquid && !['libre', 'cotidiano'].includes(r.purpose)), r => r.amt), keep = cfg(s, 'liquidKeep');
-    pool.liquid = daily ? amount : Math.min(amount, Math.max(firm, keep ?? (plansEmergency ? 0 : amount)));
+    const ids = new Set([...cur.map(c => c.o.acc), ...accs.filter(a => hold[a.id]).map(a => a.id)]), firm = sum(lay.rows.filter(r => ids.has(r.acc) && r.liquid && !['libre', 'cotidiano'].includes(r.purpose)), r => r.amt), keep = cfg(s, 'liquidKeep'), stay = accs.reduce((t, a) => t + (hold[a.id] || 0), 0);
+    pool.liquid = daily ? amount : Math.min(amount, Math.max(pos(r2(firm - stay)), keep == null ? (plansEmergency ? 0 : amount) : pos(r2(keep - stay)), pos(r2(amount - lock))));
     if (!daily && !plansEmergency && keep == null) notes.push('Como no has definido tu fondo de emergencia, no se propone nada a plazo ni que pueda bajar.');
     // Opciones: tus cuentas de este bloque y los instrumentos registrados
     const list = cur.map(c => c.o).filter(o => o.rate != null);
     if (daily) for (const o of ownAll) if (o.block === 'ahorro' && !o.termDays && o.rate > 0) addDest(o, r2(o.balance + (used[o.id] || 0)));
-    for (const a of accs) { const o = mine.get(a.id); if (!daily && !o.termDays && o.rate != null && !list.includes(o)) addDest(o, 0); }
+    for (const a of accs) { const o = mine.get(a.id); if (!daily && !o.termDays && o.rate != null && !list.some(q => q.id === o.id)) addDest(o, hold[a.id] ? r2(o.balance + (used[o.id] || 0)) : 0); }
     for (const o of prods) if (!ownAll.some(q => same(q, o))) addDest(o, used[o.id] || 0);
     function addDest(o, taken) {
-      const why = !o.guarantee ? 'no has indicado qué protección tiene' : o.guarantee === 'ninguna' ? 'no tiene seguro de depósito: puedes compararlo, pero no se propone' : o.rate == null ? 'no tiene tasa' : o.promoEnd && o.promoEnd < asOf ? 'su promoción ya terminó' : o.req && o.reqOk !== true && !(o.reqOk === false && o.rateNoReq != null) ? `no has confirmado su requisito: ${o.req}` : o.termDays > days ? 'su plazo es mayor a un año' : assess(s, o.inst || o.name, asOf).level === 'alerta' && o.guarantee !== 'gobierno' ? assess(s, o.inst || o.name, asOf).why : null;
+      const why = !o.guarantee ? 'no has indicado qué protección tiene' : o.guarantee === 'ninguna' ? 'no tiene seguro de depósito: puedes compararlo, pero no se propone' : o.rate == null ? 'no tiene tasa' : o.promoEnd && o.promoEnd < asOf ? 'su promoción ya terminó' : o.req && o.reqOk !== true && !(o.reqOk === false && o.rateNoReq != null) ? `no has confirmado su requisito: ${o.req}` : o.termDays > days ? 'su plazo es mayor a un año' : fresh && (O.isStale(o, asOf) || o.guarantee === 'prosofipo' && assess(s, o.inst || o.name, asOf).level !== 'ok') ? 'falta confirmar sus datos' : assess(s, o.inst || o.name, asOf).level === 'alerta' && o.guarantee !== 'gobierno' ? assess(s, o.inst || o.name, asOf).why : null;
       if (why) { if (!pool.skipped.some(k => k.o.id === o.id)) pool.skipped.push({ o, why }); return; }
       // Lo que ya ocupa ese lugar (tuyo o de un bloque anterior) se lleva aparte: el tope es uno solo para todos
       if (o.limit && o.limit - taken < 1 && !(o.rateOver > 0)) { if (!pool.skipped.some(k => k.o.id === o.id)) pool.skipped.push({ o, why: 'su tope ya está ocupado' }); return; }
-      list.push(taken > 0 ? { ...o, held: taken } : o);
+      list.push(taken > 0 ? { ...o, held: taken, soon: used[o.id] || 0 } : o);
     }
     // Cuánto cabe en cada lugar sin pasar del monto protegido ni del máximo por institución que hayas aprobado
     const base = { ...dep }; for (const c of cur) if (counts(c.o)) base[key(c.o)] = pos(r2(base[key(c.o)] - c.amount));
@@ -148,15 +151,18 @@ export function review(s, { days = 365, asOf = todayStr() } = {}) {
     // Si una institución ya rebasa su seguro, no debe recibir dinero de fuera: se recorta lo que exceda a lo que ya había ahí
     const before = o => r2(held(base, o) + sum(cur.filter(c => shares(c.o, o)), c => c.amount));
     const spread = (use, cut = {}, tries = 0) => {
-      const q = O.split(s, { amount, days, list: use, liquidMin: pool.liquid, needReq: false, maxFor: (o, p) => roomFor(o, p) - (insured(o) ? cut[key(o)] || 0 : 0), liquidVar: true }), put = new Map(q.rows.map(r => [r.o, r.amount]));
+      const q = O.split(s, { amount, days, list: use, liquidMin: pool.liquid, needReq: false, maxFor: (o, p) => roomFor(o, p) - Math.max(insured(o) ? cut[key(o)] || 0 : 0, cut['i|' + norm(o.inst || o.name)] || 0), liquidVar: true }), put = new Map(q.rows.map(r => [r.o, r.amount]));
       // Lo que no cabe en ningún lugar mejor se queda donde está
       let left = q.unallocated; for (const c of [...cur].sort((a, b) => !a.o.guarantee - !b.o.guarantee)) { if (left <= 0) break; const o = c.o, v = Math.min(left, pos(r2(c.amount - (put.get(o) || 0)))); if (v > 0) { put.set(o, r2((put.get(o) || 0) + v)); left = r2(left - v); } }
       const more = [...put.keys()].find(o => insured(o) && O.coverage(o.guarantee, m) != null && held(base, o) + placedAt(put, z => shares(z, o)) > Math.max(O.coverage(o.guarantee, m), before(o)) + 0.01);
       if (more && tries < 8) return spread(use, { ...cut, [key(more)]: r2((cut[key(more)] || 0) + held(base, more) + placedAt(put, z => shares(z, more)) - Math.max(O.coverage(more.guarantee, m), before(more))) }, tries + 1);
-      if (more) return mk('reparto', cur); // no se logró repartir sin aumentar el exceso: todo se queda donde está
+      // Lo que no cupo en otro lado y se queda también cuenta para tu máximo por institución
+      const k0 = o => norm(o.inst || o.name), capOver = o => (block !== 'patrimonio' || cap == null || o.guarantee === 'gobierno' ? 0 : r2(instOut(o) + placedAt(put, q => k0(q) === k0(o)) - Math.max(cap / 100 * x.P, instOut(o) + (inPool[k0(o)] || 0)))), full = !more && [...put.keys()].find(o => capOver(o) > 0.01);
+      if (full && tries < 8) return spread(use, { ...cut, ['i|' + k0(full)]: r2((cut['i|' + k0(full)] || 0) + capOver(full)) }, tries + 1);
+      if (more || full) return mk('reparto', cur); // no se logró repartir sin aumentar el exceso: todo se queda donde está
       return mk('reparto', [...put].map(([o, v]) => ({ o, amount: v })));
     };
-    const now0 = mk('hoy', cur), singles = list.filter(o => roomFor(o, new Map()) >= amount && !(o.min && amount + (o.held || 0) < o.min) && !((o.termDays > 0 || o.variable) && pool.liquid > 0)).map(o => mk('una', [{ o, amount }]));
+    const now0 = mk('hoy', cur), singles = list.filter(o => roomFor(o, new Map()) >= amount && !(o.min && amount + (o.held || 0) - (o.soon || 0) < o.min) && !((o.termDays > 0 || o.variable) && pool.liquid > 0)).map(o => mk('una', [{ o, amount }]));
     let combo = spread(list), keep1 = list, plans = [now0, ...singles, combo]; for (const p of plans) Object.assign(p, gains(p.rows));
     const taxed = plans.every(p => p.net != null), val = p => (taxed ? p.net : p.gross) ?? 0;
     // Quita del reparto los lugares que casi no aportan: cada cuenta más es trabajo y otra contraseña
@@ -168,7 +174,9 @@ export function review(s, { days = 365, asOf = todayStr() } = {}) {
     const one = singles.sort((a, b) => val(b) - val(a))[0] || null;
     Object.assign(pool, { afterTax: taxed, now: now0, one, combo, plans: [now0, one, combo].filter(Boolean) });
     for (const p of pool.plans) { p.gain = val(p); p.diff = r2(val(p) - val(now0)); p.yearly = r2(p.diff * 365 / days); p.monthly = r2(p.yearly / 12); }
-    if (missing.length) { pool.pick = now0; pool.verdict = 'falta_informacion'; pool.reasons.push(`Falta saber ${missing.join('; ')}.`); continue; }
+    if (missing.length) { pool.pick = now0; pool.verdict = 'falta_informacion'; pool.reasons.push(`Falta saber ${missing.join('; ')}.`); return; }
+    // Lo que pagaría más y no se consideró porque falta confirmarlo: se dice, no se calla
+    const top = Math.max(0, ...cur.map(c => c.o.rate || 0)); pool.unseen = pool.skipped.filter(k => (!k.o.guarantee || k.o.req && k.o.reqOk !== true) && !(k.o.rate <= top)).map(k => `No se consideró ${k.o.name}: ${k.why}.`);
     const bad = l => sum(l, r => r.amount), safer = p => p && bad(p.risks) < bad(now0.risks) - 0.01;
     let pick = now0, protect = false;
     if (bad(now0.risks) > 0) { const c = [one, combo].filter(safer).sort((a, b) => bad(a.risks) - bad(b.risks) || (Math.abs(val(b) - val(a)) < min ? a.rows.length - b.rows.length : val(b) - val(a)))[0]; if (c) { pick = c; protect = true; } }
@@ -180,7 +188,8 @@ export function review(s, { days = 365, asOf = todayStr() } = {}) {
       pool.verdict = 'conservar';
       pool.reasons.push(!b || b.diff <= 0.01 ? 'Con lo que tienes registrado, no hay un lugar que te deje más en condiciones aceptables.' : `La mejor alternativa dejaría ${pesos(b.monthly)} más al mes: menos de los ${pesos(minYear / 12)} que pusiste como mínimo.`);
       const all0 = r2(val(wide) - val(now0)); if (all0 >= min && (!b || b.diff < min)) pool.reasons.push(`Repartirlo en ${wide.rows.length} lugares dejaría ${pesos(r2(all0 * 365 / days / 12))} más al mes en total, pero cada uno por separado aporta menos que tu mínimo.`);
-      for (const k of pool.skipped.filter(k => !k.o.guarantee)) pool.reasons.push(`No se consideró ${k.o.name}: no has indicado qué protección tiene.`);
+      
+      pool.reasons.push(...pool.unseen);
       if (now0.risks.length) pool.reasons.push('No hay registrada una alternativa que baje ese riesgo.');
       // Con tasas vencidas no se puede afirmar que lo mejor sea no hacer nada
       const old = [...new Map([...cur.map(c => c.o), ...list].filter(o => !o.assumed && O.isStale(o, asOf)).map(o => [o.id, o])).values()];
@@ -214,9 +223,18 @@ export function review(s, { days = 365, asOf = todayStr() } = {}) {
       const aged = list.filter(o => !o.assumed && O.isStale(o, asOf) && !pick.rows.some(r => r.o === o) && !cur.some(c => c.o === o)); if (aged.length) pool.reasons.push(`También se comparó con tasas vencidas de ${aged.map(o => o.name).join(', ')}: si cambiaron, podría haber una opción mejor.`);
       if (protect && pick.diff < 0) pool.reasons.push(`Bajar ese riesgo te costaría ${pesos(-pick.yearly)} al año.`);
       for (const r of pick.risks) pool.reasons.push('Aun así: ' + r.text);
-      // Lo recomendado ocupa espacio para el siguiente bloque
-      const add = (o, v) => { put0(o, v); used[o.id] = r2((used[o.id] || 0) + v); }; for (const c of cur) add(c.o, -c.amount); for (const r of pick.rows) add(r.o, r.amount);
+      // Lo recomendado ocupa espacio para el siguiente bloque. Lo que se LIBERARÍA no se usa: quizá no hagas ese cambio, y otro consejo
+      // que cuente con ese hueco te dejaría arriba del tope o del seguro. Cuando lo muevas, el espacio aparecerá solo.
+      for (const v of pool.moves) { put0(v.to, v.amount); used[v.to.id] = r2((used[v.to.id] || 0) + v.amount); if (!daily && (v.to.termDays > 0 || v.to.variable)) lock = pos(r2(lock - v.amount)); }
     }
+  };
+  for (const block of ['patrimonio', 'ahorro', 'cotidiano']) {
+    const n = out.length, was = [{ ...dep }, { ...used }, lock], undo = () => { out.length = n; for (const [o, w] of [[dep, was[0]], [used, was[1]]]) { for (const k in o) delete o[k]; Object.assign(o, w); } lock = was[2]; };
+    plan(block, false); const p = out[n]; if (!p?.change || p.change === 'proteger' || !p.confirm.length) continue;
+    undo(); plan(block, true); const q = out[n]; if (!q.change || q.change === 'proteger' || q.confirm.length) { undo(); plan(block, false); continue; }
+    // Lo vigente se prefiere solo si vale la pena después de pagar el costo de moverlo
+    if (q.pick.yearly - (cfg(s, 'moveCost') || 0) * q.moves.length < Math.max(minYear, 0.01)) { undo(); plan(block, false); continue; }
+    const more = r2(p.pick.yearly - q.pick.yearly); if (more > 0.01) q.reasons.push(`Si confirmas ${[...new Set(p.moves.map(v => v.to).filter(o => !q.moves.some(w => w.to.id === o.id)).map(o => o.name))].join(' y ') || 'las tasas vencidas'}, podrías ganar unos ${pesos(more)} más al año.`);
   }
   // Concentración de todo tu dinero (sin negocio ni deudas), por institución
   const conc = {}; let tot = 0;
