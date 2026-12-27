@@ -27,19 +27,22 @@ Investigación del 27 de diciembre de 2026. Sin cuentas, sin claves y sin posici
 ## GBM: tres mundos distintos
 | | Trading MX, mercado local | Trading MX, SIC | Trading USA |
 |---|---|---|---|
-| Qué es | Acciones, FIBRAs y ETF en BMV y BIVA | Valores extranjeros listados en México | Compra directa en EE. UU., ejecutada por DriveWealth [X] |
+| Qué es | Mercado mexicano, hasta 10 estrategias [L] | Valores extranjeros listados en México | Compra directa en EE. UU.; DriveWealth ejecuta y custodia [L] |
 | Moneda | Pesos | Pesos | Dólares |
-| Cobertura | Emisoras locales | Las listadas en el SIC | "Más de 4,000" en un artículo antiguo de GBM [X]; terceros dicen de 2,500 a 8,000 [B] |
-| Fracciones | [NV] | [NV] | Sí [X] |
-| Comisión | 0.25% + IVA, baja por volumen [B] | Igual [B] | 0.25% por operación [X]; otro artículo de GBM dice 0% para fracciones: **contradicción por aclarar** |
-| Horario | 7:30 a 14:00 en horario de verano de EE. UU. [X] | Igual | 7:00 a 14:00, según la misma ayuda [X] |
-| Dividendos de EE. UU. | – | 30% de retención, o 10% con W-8BEN vigente; GBM agrega 10% en México [X] | 1042-S de DriveWealth; GBM no emite CFDI [X] |
+| Cobertura | Acciones, fondos y ETF de la BMV [L] | Las listadas en el SIC [L] | Acciones, ETF y ADR de NYSE y Nasdaq; "más de 2,500 acciones" [L] |
+| Fracciones | [NV] | [NV] | Sí [L] |
+| Comisión | 0.25% + IVA hasta $1 millón de monto operado promedio en 3 meses; baja hasta 0.10% (guía de septiembre de 2026) [L] | Igual [L] | 0.25% por operación, según la ayuda vigente [L]. El 0% para fracciones viene de un artículo de 2022: desactualizado |
+| Horario | 7:30 a 14:00 en horario de verano [X] | Igual | 7:00 a 14:00 en horario de verano [L] |
+| Dividendos de EE. UU. | – | 30%, o 10% con W-8BEN (trámite con costo en Indeval); luego 10% en México sobre el neto. GBM emite CFDI [L] | Mismas tasas; W-8BEN gratis en la app. Sin CFDI: solo 1042-S como guía [L] |
+| Venta con ganancia | – | 10% anual, sin retención [L] | Consultar a un contador [NV] |
+| FIBRAs | Venta sin impuesto para personas físicas; 30% de retención sobre lo distribuido [L] | – | – |
+| Splits | La cantidad de títulos cambia y el valor no [L] | Igual | Igual en principio [E] |
 | Precio que debe usar Norte | Bolsa mexicana en pesos | Bolsa mexicana en pesos, no el de Nueva York | EE. UU. en dólares, y FIX solo para mostrar pesos |
 
-- **Exportar:** hay estados de cuenta mensuales en PDF, después de los primeros cinco días hábiles [X]. **No encontré CSV, Excel ni API pública de GBM** para clientes.
+- **Exportar:** hay estados de cuenta mensuales en PDF, después de los primeros cinco días hábiles [L]. Trading USA muestra en la app el detalle de comisiones y dividendos por operación [L]. **No encontré CSV, Excel ni API pública de GBM** para clientes.
 - **Consecuencia:** cantidad y costo entran con el PDF o a mano; los precios, por proveedor. Nunca con tu contraseña.
-- La BMV declara gravadas al 10% las acciones extranjeras "sin retención", y GBM describe una retención del 10% [X]. Norte no debe calcular impuestos hasta aclararlo con el estado de cuenta o un contador.
-- El tipo de cambio que aplica GBM es [NV].
+- **No son lo mismo:** en el SIC la *venta* no tiene retención y los *dividendos* sí. GBM agrega ISR anual sobre dividendos. Norte debe registrar lo retenido según el estado de cuenta, no calcular tu declaración.
+- **El tipo de cambio que aplica GBM no aparece** en su ayuda ni en la guía de servicios de septiembre de 2026 [L]. Tu propia operación lo mostrará: pesos enviados entre dólares recibidos.
 
 ## Casos de prueba: VOO y NVIDIA
 Son solo ejemplos públicos.
@@ -84,6 +87,7 @@ Tiene 567 claves en su lista mexicana, todas en pesos: 360 acciones, 201 ETF y a
 | **Massive** personal | Sí | Sí | Sí, si procesa solo para ti; **no entrenar ni ajustar modelos** | Sí, el proveedor de nube solo puede procesar por tu cuenta | Borrar en 30 días; respaldos automáticos hasta 90. Conservas resultados que no permitan reconstruir los datos | **Apto** [L] |
 | **EODHD** personal | Sí, incluidos respaldos cifrados | Sí | Sí, con tu propia cuenta | Sí, con acceso solo tuyo | Puedes conservar | **Apto en lo legal; calidad por probar** [L] |
 | Banxico | Sí, citando la fuente | Sí | Sin restricción encontrada | Sí | – | **Apto** [L] |
+| INEGI | Sí | Sí, incluso adaptar y publicar | Sin restricción encontrada; avisar que hubo transformación | Sí | Vigencia indefinida | **Apto** con crédito [L] |
 | SEC EDGAR | Sí | Sí | Sin restricción encontrada | Sí, identificándose | – | Apto [L] |
 | Frankfurter | [NV] | Sí | [NV] | Sí | – | Solo respaldo |
 | Tiingo gratis | **No, ni en respaldos** | Solo en memoria | Muy limitada | – | – | Descartado [L] |
@@ -139,6 +143,6 @@ Durante 10 días de mercado, con instrumentos de ejemplo:
 ## Incertidumbres abiertas
 - Si el cierre mexicano de EODHD es oficial.
 - Si el plan gratuito de Massive entrega todos los eventos históricos o solo dos años.
-- Comisión vigente, tipo de cambio, fracciones y cobertura exacta de GBM.
-- Condiciones de INEGI, CoinGecko y Frankfurter para guardar y usar con IA.
+- Tipo de cambio de GBM, fracciones en Trading MX y lista exacta de instrumentos: la lista completa solo la vi referida dentro de su app.
+- Condiciones de CoinGecko y Frankfurter para guardar y usar con IA.
 - Fuente gratuita y permitida para fondos de inversión mexicanos.

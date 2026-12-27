@@ -6,28 +6,49 @@ Investigación del 27 de diciembre de 2026. Solo documentación: no cambia la ap
 Conversión: 19.94 MXN por dólar (24 dic 2026, Frankfurter [M]).
 
 ## Conclusión
-1. **No existe en México una fuente automática, pública y completa** de recompensas, topes y promociones de tarjetas, ni de tasas de cuentas. Los costos sí tienen fuente oficial; las recompensas viven en folletos y contratos de cada emisor.
-2. **Aun así tu trabajo puede bajar a aprobar cambios.** Un vigilante revisa fuentes oficiales, detecta qué cambió, una IA propone los datos con cita textual y fecha, unas reglas fijas los validan y tú ves "antes → después". N1 ya tiene la última parte: importar con enlace y fecha, comparar, conservar lo personal y deshacer.
-3. **Recomendación:** empezar con la alternativa gratuita ($0), solo con lo que te importa: tus tarjetas y cuentas más unas 10 candidatas. No vigilar 142 tarjetas.
+1. **Sí existe una API oficial y es el mejor hallazgo:** la del Catálogo Único de Productos (CUP) de Banxico. Trae tarjetas de todos los bancos con costos, requisitos, puntos, meses sin intereses, descuentos y preventas [L]. Una persona física puede pedir acceso, con firma electrónica del SAT. **No está garantizado** que lo aprueben.
+2. **No cubre todo.** En su documentación no aparecen porcentajes por categoría, topes ni exclusiones como campos propios, y no incluye cuentas de ahorro ni SOFIPOs. Eso sigue en folletos y contratos.
+3. **Tu trabajo puede bajar a aprobar cambios.** Un vigilante revisa fuentes oficiales, detecta qué cambió, una IA propone los datos con cita textual y fecha, unas reglas fijas los validan y tú ves "antes → después". N1 ya tiene la última parte: importar con enlace y fecha, comparar, conservar lo personal y deshacer.
+4. **Recomendación:** la alternativa gratuita ($0) desde ahora y, si lo autorizas, pedir la API del CUP en paralelo. Vigilar solo lo que te importa: tus tarjetas y cuentas más unas 10 candidatas. No vigilar 142 tarjetas.
 
 ## Fuentes, una por una
 | Fuente | Qué aporta | Formato | Frecuencia | Automatizable | Estado |
 |---|---|---|---|---|---|
 | Banxico, comparativo de tarjetas | Anualidad y CAT de 142 registros | 6 PDF | Semestral | Sí; N1 ya trae el extractor `tools/banxico.py` | [M] |
-| Banxico, Comparador de Créditos | Tarjetas, créditos y cuentas de débito. Su búsqueda tiene filtros de tasa, puntos, descuentos, preventas, millas y sin anualidad | Página y PDF | [NV] | Por revisar: **es la pista oficial más prometedora** | [X] |
+| **Banxico, API del CUP** | Tarjetas: límite, tasas, CAT, comisiones, requisitos, programa y valor de puntos, meses sin intereses, descuentos y preventas | API JSON con bitácora de cambios | Avisa la fecha de cada actualización | **Sí, con autorización y contrato** | [L] |
+| Banxico, Comparador | Lo mismo para consulta; también cuentas de débito | Página y PDF | Lo que reportan los bancos | Consulta manual y PDF compartido. Su aviso autoriza reproducir y usar la información citando fuente, dirección y fecha | [L] |
 | Banxico SIE | CETES, inflación, UDI, FIX, tasa objetivo | API con token gratuito | Diaria a quincenal | Sí | [L] |
-| CNBV, Portafolio de Información | Capitalización (NICAP) y morosidad por SOFIPO | Tablero con exportación CSV | Mensual, con meses de rezago | Descarga manual comprobada por un tercero; dirección fija [NV] | [X][B] |
+| CNBV, Portafolio de Información | Capitalización (NICAP) y morosidad por SOFIPO | Tablero con exportación CSV | Mensual, con meses de rezago | Descarga manual, descrita por un tercero. No pude abrirla: su certificado de seguridad está incompleto y no me salto esa protección | [X][B] |
 | CONDUSEF, tarjetas y Buró de Entidades | Comisiones, requisitos, beneficios, quejas | Página web | [NV] | Sin API pública encontrada. Las API de REDECO y REUNE son para instituciones, no para consulta | [X] |
-| CONDUSEF, comparativos | CETES frente a pagarés bancarios (por ejemplo, julio 2026) | PDF | [NV] | Posible por detección de cambios | [X] |
+| CONDUSEF, comparativos | Pagarés a un año de unas 8 instituciones frente a CETES; datos de su simulador del 10 de julio de 2026 | PDF | Parece mensual [E] | Posible, pero **no a ciegas:** el PDF trae valores superpuestos en el renglón de CETES | [M] |
 | IPAB | Bancos cubiertos y límite de 400,000 UDI | Página | Rara vez cambia | Revisión semestral | [X] |
 | Bancos, SOFIPOs y emisores | Recompensas, topes, tasas, vigencias | HTML y PDF | Sin aviso | Depende de cada aviso legal | [NV] por institución |
 | API de finanzas abiertas (art. 76 Ley Fintech) | En la norma: productos, sucursales y cajeros | API | – | **No para una persona:** exige registro como solicitante. Los datos de clientes siguen sin reglas | [B] |
 
 ### Qué está permitido
-- **Banxico:** la reutilización citando la fuente se leyó en la investigación previa [L].
-- **Bancos y emisores:** no hay una regla común. El aviso de Banco Plata prohíbe la "captación no autorizada" del sitio, e INVEX restringe explotar su contenido [X]. No pude leer los de BBVA, Banamex, Nu, Santander, Banorte ni HSBC.
+- **Banxico:** permite reproducir y usar la información citando fuente, dirección y fecha [L]. INEGI también permite extraer, adaptar y publicar con crédito [L].
+- **Bancos y emisores:** no hay una regla común. El aviso de Banco Plata prohíbe la "captación no autorizada" del sitio, e INVEX restringe explotar su contenido [X]. BBVA reserva la propiedad intelectual de su portal; no encontré una mención expresa a robots en su aviso, y su `robots.txt` no bloquea todo el sitio [L]. Eso no equivale a un permiso. No leí los de Banamex, Nu, Santander, Banorte ni HSBC.
 - **Regla propuesta:** una institución entra al vigilante solo después de leer su aviso legal y su `robots.txt`. Una visita al mes por documento, sin iniciar sesión, sin saltar bloqueos y guardando solo el dato, un extracto corto y el enlace. Si lo prohíbe o no queda claro, se usa la ruta asistida: tú abres la página y compartes el PDF o la captura.
 - **Nunca** se entra a tu banca en línea ni se piden contraseñas.
+
+## La API del CUP en detalle
+| Tema | Lo que dice Banxico [L] |
+|---|---|
+| Quién | Entidades o "la persona interesada", si es persona física |
+| Cómo | Solicitud firmada con e.firma del SAT, por correo a la dirección que publica Banxico. Explica uso, responsable, contacto y desde qué URL o IP se conectará. Al aprobarse se firma un contrato |
+| Para qué | Servicios al público, o análisis e investigación sin fines comerciales |
+| Límites | 300 consultas al día, de lunes a viernes de 5 a.m. a 7 p.m., una tras otra |
+| Guardar | **Obligatorio** guardar copia local y descargar solo lo que cambió |
+| Citar | Fuente y fecha de obtención |
+| Costo | No encontré ninguno publicado |
+
+**Dudas antes de pedirla**
+1. Exige conectarse siempre desde la URL o IP autorizada. Cloudflare y GitHub no dan una IP propia y fija en sus opciones gratuitas [NV]. Hay que preguntarlo; si se conecta desde otro lugar, cancelan el acceso.
+2. "Análisis" encaja con tu uso personal. Si la app se ofreciera a otras personas aplicarían más obligaciones, como mostrar todos los productos.
+3. Su último aviso es de 2019. No sé si siguen aprobando solicitudes ni cuánto tardan.
+4. Calidad de los puntos: hay nombre, moneda, valor, forma de uso y comentarios. Las categorías y topes, si aparecen, estarían en el comentario de texto.
+
+**Tu e.firma nunca se comparte conmigo.** Si autorizas, yo preparo el texto y tú lo revisas, firmas y envías.
 
 ## Tus propios documentos: el atajo más útil
 Desde octubre de 2024 las tarjetas para personas físicas usan un **estado de cuenta estandarizado** por norma [X]. Eso hace viable leer con una sola plantilla:
@@ -46,7 +67,7 @@ No trae el programa de recompensas completo, pero sí lo que ninguna página pú
 La precisión con estados reales es [NV]. Habría que medirla con ejemplos ficticios de varios bancos.
 
 ## Diseño propuesto
-1. **Vigilar.** Una lista de documentos oficiales con dirección, tipo y última huella.
+1. **Vigilar.** El CUP como base si dan acceso; si no, el comparativo semestral. Encima, una lista de documentos oficiales con dirección, tipo y última huella.
 2. **Detectar.** Primero la fecha que da el servidor; después la huella del texto limpio, sin menús ni fechas. Si no cambió, termina ahí sin costo.
 3. **Proponer.** La IA llena la plantilla que N1 ya acepta. Cada dato lleva cita literal, página y fecha. Lo que no aparece queda vacío.
 4. **Validar sin IA.** La cita existe en el documento, el número está en la cita, la unidad coincide, el rango es razonable y la vigencia no terminó. Un cambio grande exige segunda fuente.
@@ -60,6 +81,7 @@ La IA no calcula ni recomienda; solo transcribe. Las instrucciones escondidas en
 ## Tres alternativas
 | | Ideal | Simplificada | Gratuita (recomendada para empezar) |
 |---|---|---|---|
+| Base de tarjetas | API del CUP | API del CUP | Comparativo semestral; PDF del Comparador cuando lo compartas |
 | Vigilancia | Diaria en Cloudflare | Semanal en Cloudflare | Mensual con GitHub Actions |
 | Interpretación | API de IA automática, dos lecturas independientes | API de IA solo cuando algo cambia | Reglas para Banxico; en lo demás copias el paquete ya preparado a tu Claude y pegas la respuesta |
 | Cobertura | Tarjetas, cuentas y promociones de muchos emisores | Lo tuyo más unas 20 opciones | Lo tuyo más unas 10 |
@@ -117,9 +139,12 @@ Solución propuesta: sumar primero el saldo de todos los bloques por cuenta, cal
 4. Qué beneficios usarías de todas formas.
 5. La ganancia mínima anual que justifica el trámite.
 
+**La API del CUP cubriría** los puntos 4 y 6 y parte del 1 y 3. Categorías, topes, exclusiones y vigencias seguirían saliendo del folleto.
+
 Con el catálogo actual N1 puede comparar **costos**, no decir "cámbiate". Cuando falta algo responde "Falta información para comparar con justicia", y es la respuesta correcta.
 
 ## Orden sugerido
+0. Decidir si se solicita la API del CUP. Es lo único que depende de terceros y conviene empezar pronto.
 1. Lector del estado de cuenta estandarizado, con ejemplos ficticios.
 2. Fecha y cita por dato.
 3. Vigilante gratuito con Banxico y cinco emisores cuyo aviso legal lo permita.
