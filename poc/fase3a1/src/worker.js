@@ -86,6 +86,21 @@ const ESC = {
   },
   // Alternativa: leer una parte por corrida. m2 = 2 partes de 700 KB; m4 = 4 de 350 KB.
   mitad: async (env, v, m) => { const [n, tam] = v === 'm2' ? [2, 7e5] : [4, 3.5e5], p = Math.floor(m / 2) % n, t = await parte(env, 'a.gz', p, tam); return { p, b: t.length, s: JSON.stringify({ sql: Q.CARGA, params: [t] }).length }; },
+  // Diseño propuesto: cada corrida hace el siguiente paso pendiente (4 partes y un cierre). Si una se corta, la siguiente la repite.
+  partes: async env => {
+    const D = env.REAL, u = (await D.prepare(`SELECT p.fecha, count(*) hechas, sum(p.n) n, (SELECT max(k) FROM sesiones) k, max(s.k) cerrada, group_concat(p.p) ps
+      FROM (SELECT max(fecha) f FROM partes) x LEFT JOIN partes p ON p.fecha = x.f LEFT JOIN sesiones s ON s.fecha = x.f`).run()).results[0];
+    const nueva = !u.fecha || u.cerrada != null, fecha = nueva ? new Date(Date.parse(u.fecha ?? '2027-02-28') + DIA).toISOString().slice(0, 10) : u.fecha;
+    const ya = nueva ? [] : u.ps.split(',').map(Number), p = [0, 1, 2, 3].find(i => !ya.includes(i)), k = u.k + 1;
+    if (p === undefined) { // cierre: revisa que esté completo, calcula el radar y prepara el aviso
+      if (u.n < 11500 * 0.8) throw Error('incompleta: ' + u.n);
+      const r = await D.batch([D.prepare(Q.SALTOS).bind(k), D.prepare(Q.APARTA).bind(k), D.prepare(`INSERT OR REPLACE INTO sesiones VALUES (?1, ?2, ?3, 'simulado', '')`).bind(k, fecha, u.n), D.prepare(Q.METRICAS).bind(k), D.prepare(Q.SENALES).bind(k)]);
+      return { paso: 'cierre', fecha, n: u.n, d1: suma(r), a: await aviso(env) };
+    }
+    const t = await parte(env, 'a.gz', p, 3.5e5);
+    const r = await D.batch([D.prepare(Q.CARGA).bind(t, k), D.prepare(`INSERT OR REPLACE INTO partes SELECT ?1, ?2, json_array_length(?3, '$.results')`).bind(fecha, p, t)]);
+    return { paso: p, fecha, d1: suma(r) };
+  },
   // Gasta CPU a propósito para saber dónde corta Cloudflare de verdad.
   quema: async (env, v) => ({ x: quema(+v) }),
   aviso: async env => {
@@ -116,6 +131,11 @@ export class Nocturno extends DurableObject {
   uno(q, ...b) { const c = this.sql.exec(q, ...b), f = c.toArray(); this.l += c.rowsRead; this.e += c.rowsWritten; return f; }
   async noche(v) {
     this.l = this.e = 0; if (v === 'quema') quema(1e9); const fria = this.vez++ === 0, t = await descarga(this.env, 'a.gz');
+    if (v === 'escala') { // radar leyendo 1,500 x 252 filas (30 copias virtuales de 50 empresas); máximo 3 veces por la cuota diaria
+      const n = this.ctx.storage.kv.get('escalas') ?? 0; if (n >= 3) return { omitida: true }; this.ctx.storage.kv.put('escalas', n + 1);
+      const q = Q.METRICAS.replace(/^INSERT OR REPLACE INTO metricas\s*/, '').replace('FROM simbolos s CROSS JOIN cierres h ON h.id = s.id', 'FROM (SELECT a.id * 100 + b.id id, b.id base FROM simbolos b CROSS JOIN (SELECT id FROM simbolos LIMIT 30) a) s CROSS JOIN cierres h ON h.id = s.base');
+      return { empresas: this.uno(`SELECT count(*) n FROM (${q})`, 252)[0].n, l: this.l };
+    }
     if (!this.uno('SELECT count(*) n FROM simbolos')[0].n) this.siembra(t);
     return this.ctx.storage.transactionSync(() => {
       const v = this.uno(REVISA, t, '2026-12-28')[0], k = decide(v, '2026-12-28');

@@ -14,7 +14,7 @@ export function arma() {
     VAPID_JWK: JSON.stringify(crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' })) };
   return { proveedor: fs.readFileSync(E + 'proveedor.js', 'utf8'), worker: fs.readFileSync(E + 'worker.js', 'utf8'), modulos, secretos, tam: Object.fromEntries(Object.entries(modulos).map(([k, v]) => [k, v.length]).concat([['b', b.length]])) };
 }
-export const CORRIDAS = 'CREATE TABLE IF NOT EXISTS corridas (n INTEGER PRIMARY KEY, esc TEXT, var TEXT, m INTEGER, prog INTEGER, inicio INTEGER, fin INTEGER, fria INTEGER, estado TEXT, det TEXT)';
+export const CORRIDAS = 'CREATE TABLE IF NOT EXISTS corridas (n INTEGER PRIMARY KEY, esc TEXT, var TEXT, m INTEGER, prog INTEGER, inicio INTEGER, fin INTEGER, fria INTEGER, estado TEXT, det TEXT); CREATE TABLE IF NOT EXISTS partes (fecha TEXT, p INTEGER, n INTEGER, PRIMARY KEY (fecha, p))';
 export const esquema = fs.readFileSync(new URL('../../fase3a/esquema.sql', import.meta.url), 'utf8');
 export const HISTORIA = fs.readFileSync(src + 'worker.js', 'utf8').match(/HISTORIA = `([^`]+)`/)[1];
 export const universo = n => fs.readFileSync(new URL('../../fase3a/src/sql.js', import.meta.url), 'utf8').match(/UNIVERSO = `([^`]+)`/)[1];
@@ -22,6 +22,7 @@ export const universo = n => fs.readFileSync(new URL('../../fase3a/src/sql.js', 
 export const RONDAS = {
   1: [['control', 'x', 1], ['mover', 'a.gz,b.gz', 1], ['interpretar', 'a.gz', 1], ['carga', 'a.gz,a.gz,b.gz', 2], ['noche', 'a.gz', 2]],
   2: [['externo', 'x', 1], ['mitad', 'm2,m4', 1], ['aviso', 'x', 1], ['objeto', 'a.gz,a.gz,a.gz,quema', 2], ['quema', '2e7,5e7,1e8,3e8', 1]],
-  3: [['fallas', 'danada,incompleta,500,festivo', 1]]
+  3: [['fallas', 'danada,incompleta,500,festivo', 1]],
+  4: [['partes', 'x', 1], ['objeto', 'escala', 5]]
 };
-export const TODOS = Object.values(RONDAS).flat();
+export const TODOS = Object.values(RONDAS).flat().filter((e, i, l) => l.findIndex(x => x[0] === e[0]) === i);

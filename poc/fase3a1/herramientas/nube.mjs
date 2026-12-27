@@ -50,6 +50,7 @@ if (orden === 'crear') {
   console.log('proveedor, arranque ms', await sube('proveedor', A.proveedor, 'proveedor.js', [], {}, A.modulos)); await cierra('proveedor');
 }
 if (orden === 'ronda') {
+  for (const s of CORRIDAS.split(';')) if (s.trim()) await sql('real', s);
   const otras = TODOS.map(x => x[0]).filter(n => S.activos?.includes(n)); for (const n of otras) await cron(n, []);
   for (const e of RONDAS[arg]) { console.log(e[0], 'arranque ms', await subeEsc(e, !S['ya_' + e[0]])); S['ya_' + e[0]] = 1; await cierra(e[0]); await cron(e[0], [e[2] === 1 ? '* * * * *' : `*/${e[2]} * * * *`]); }
   S.activos = RONDAS[arg].map(e => e[0]); S['ronda' + arg] = Date.now(); guarda(); console.log((await listar()).tareas);
