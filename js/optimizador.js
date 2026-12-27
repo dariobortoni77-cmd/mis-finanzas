@@ -142,7 +142,7 @@ export function earn(o, amount, days, m = {}, from = todayStr()) {
       const d = addDays0(from, i);
       let rate = o.rate;
       if (noReq) rate = o.rateNoReq;
-      if (o.promoEnd && d > o.promoEnd) { if (o.rateAfter == null) { rate = 0; note('No se sabe la tasa después de la promoción: desde entonces se cuenta 0.'); } else rate = Math.min(rate, o.rateAfter); }
+      if (o.promoEnd && d > o.promoEnd) { if (o.rateAfter == null) { rate = 0; note('No se sabe la tasa después de la promoción: desde entonces se cuenta 0.'); } else rate = noReq ? Math.min(rate, o.rateAfter) : o.rateAfter; }
       const B = amount + cap + (o.freq === 'diaria' ? acc : 0);
       const inside = o.limit ? Math.min(B, o.limit) : B, over = B - inside;
       let y = inside * rate / 100 / o.base;
@@ -382,8 +382,8 @@ export function opportunities(s, asOf = todayStr()) {
   for (const a of s.accounts) if (!a.archived && ['ipab', 'prosofipo'].includes(a.guarantee) && a.inst) insts.set(a.inst.trim().toLowerCase() + '|' + a.guarantee, { inst: a.inst.trim(), g: a.guarantee });
   for (const { inst, g } of insts.values()) {
     const total = instTotal(s, inst, g), cov = coverage(g, m);
-    if (cov == null) { add({ type: 'proteccion', title: `Falta un dato para revisar tu protección en ${inst}`, why: `Tienes ${pesos(total)} en esa institución.`, limits: ['Agrega el valor de la UDI en Parámetros'], amount: total }); continue; }
-    if (total > cov) add({ type: 'proteccion', title: `${pesos(total - cov)} arriba del monto protegido en ${inst}`, why: `El seguro (${GUARANTEES[g].label}) cubre hasta ${pesos(cov)} por persona e institución; tienes ${pesos(total)}.`, risk: true, limits: ['Revisa con la institución qué productos están cubiertos'], amount: r2(total - cov) });
+    if (cov == null) { add({ type: 'proteccion', title: `Falta un dato para revisar tu protección en ${inst}`, why: `Tienes ${pesos(total)} en esa institución.`, limits: ['Agrega el valor de la UDI en Parámetros'], amount: total, inst }); continue; }
+    if (total > cov) add({ type: 'proteccion', title: `${pesos(total - cov)} arriba del monto protegido en ${inst}`, why: `El seguro (${GUARANTEES[g].label}) cubre hasta ${pesos(cov)} por persona e institución; tienes ${pesos(total)}.`, risk: true, limits: ['Revisa con la institución qué productos están cubiertos'], amount: r2(total - cov), inst });
   }
   const RANK = { proteccion: 3, promo_vence: 2, requisito: 2, real_negativo: 1, concentracion: 1, falta_tasa: 1, sin_rendir: 1, excedente: 1, dato_viejo: 0 };
   for (const x of out) x.trivial = x.yearly != null && x.monthly < minGain;

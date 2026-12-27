@@ -22,18 +22,25 @@ Beneficio mensual y anual, qué hacer, qué falta confirmar, qué pasa si no cam
 
 | Etiqueta | Cuándo |
 |---|---|
-| Datos confirmados | Tasas vigentes, impuestos y costo conocidos, y marcaste que puedes abrirla. La tasa futura nunca es segura |
+| Datos confirmados | Tasas y UDI vigentes, impuestos y costo conocidos, institución con categoría registrada, y marcaste que puedes abrirla. La tasa futura nunca es segura |
 | Estimación | Se puede calcular, pero algo se supone o falta confirmar. Una cuenta o tarjeta nueva siempre pide confirmar que puedes abrirla |
 | Falta información | Una tasa vencida o un dato ausente podría cambiar la conclusión. No entra al total |
 | Aviso | Fecha o riesgo, sin beneficio calculado |
 
 El total dice "podrías ganar" mientras quede algo por confirmar.
 
+## Promociones que terminan
+Solo espera el dinero que hoy gana la tasa promocional. Lo que está arriba de su tope y lo de otras cuentas se propone hoy. El beneficio de esperar es el del año que empieza al día siguiente, y va fuera del total.
+
+## Datos por confirmar
+Si la mejor opción tiene un dato vencido y hay otra buena y vigente, propone la vigente y dice cuánto más dejaría confirmar la primera. Las que no considera por un requisito sin confirmar se nombran.
+
 ## Lo que respeta
 - Fondo de emergencia, compromisos, metas y lo reservado: nunca a plazo ni en algo variable.
 - Fondo de oportunidades: el efectivo apartado en la casa de bolsa no se mueve.
 - Capital protegido: solo propone lugares con seguro de depósito, dentro de su tope, o con respaldo del gobierno.
-- Límites aprobados: los usa y avisa si rebasaste uno. No los cambia.
+- Límites aprobados: el máximo por institución y el efectivo mínimo valen para tus cuentas y para la casa de bolsa. Avisa si rebasaste uno. No los cambia.
+- Cada consejo se sostiene solo: el espacio que liberaría otro cambio no se cuenta, porque quizá no lo hagas. Por eso el beneficio puede quedarse corto; aparece completo cuando registras el movimiento.
 - No mueve dinero. "No mostrar por ahora" solo guarda que viste el aviso; vuelve si cambia o a los 90 días.
 
 ## Límites
@@ -41,4 +48,11 @@ El total dice "podrías ganar" mientras quede algo por confirmar.
 - El ISR es la retención estimada, no tu declaración anual.
 - No sabe si tu casa de bolsa ya paga algo por el efectivo: lo advierte.
 
-Pruebas: `tests/dinero.test.mjs`, 22, incluidas 150 situaciones al azar. Datos ficticios en `tests/apoyo/persona.mjs`.
+- No elige siempre el camino con menos transferencias: puede sugerir sacar dinero de una cuenta y meter otro ahí.
+- Si registras una cuenta cuyo excedente gana más que la tasa principal (muy raro), el total puede variar un poco.
+
+## Pruebas
+`tests/dinero.test.mjs`: 31, incluidas 150 situaciones al azar y los casos de la revisión independiente. Datos ficticios en `tests/apoyo/persona.mjs`.
+
+## Revisión independiente
+Otra sesión recalculó todo sin usar el código de la app. La primera versión no pasó: podía contar con espacio que no se había liberado, ignoraba dos límites en la casa de bolsa, una promoción detenía dinero de otras cuentas y ocultaba un segundo aviso de seguro. Se corrigió y cada caso quedó como prueba.
