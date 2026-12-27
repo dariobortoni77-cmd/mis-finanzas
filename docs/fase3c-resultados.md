@@ -1,6 +1,6 @@
 # Fase 3C · Resultados de la primera versión de prueba
 
-Rama `fase3c-motor`. Versión `2.0-pruebas`. **Sin publicar.** Solo datos ficticios.
+Versión `2.0`, publicada el 27 de diciembre de 2026 con autorización. La 1.9 se conserva en la rama `respaldo-v1.9`. Pruebas solo con datos ficticios.
 
 ## Qué hace
 
