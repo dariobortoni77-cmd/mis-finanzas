@@ -23,7 +23,7 @@ El buzón contiene precios públicos, preferencias de avisos y sobres cifrados. 
 | Todo aviso recibido debe mostrarse | **Sí, iOS** [L] | No se usan avisos silenciosos para despertar la app |
 | Un iPhone apagado puede conservar solo un aviso por app | **Sí, Apple** [L]; documentado para apps, no confirmado en web [P] | Un reporte espera 3 horas después de una alerta |
 | 100,000 solicitudes, 100,000 escrituras y 5 millones de lecturas al día | **Sí, Cloudflare gratis** [L] | Topes propios muy inferiores |
-| Cierre de Estados Unidos disponible después de medianoche de Nueva York | **Sí, Massive gratis** [L]; antes responde 403 | El reporte de la mañana usa el cierre de ayer. El nocturno queda apagado |
+| Cierre de Estados Unidos disponible después de medianoche de Nueva York | **Sí, Massive gratis** [L]; antes responde 403 | El reporte de la mañana usa el último cierre confirmado. El nocturno no muestra precios |
 | Necesitar una dirección pública | **No, era decisión nuestra** | Eliminada |
 | Exportar el calendario en cada cambio | **No, era decisión nuestra** | Sobres que se actualizan solos |
 | Máximo un aviso al día, compartido con reportes | **No, era decisión nuestra** | Límites separados y configurables |
@@ -31,11 +31,13 @@ El buzón contiene precios públicos, preferencias de avisos y sobres cifrados. 
 
 ## 3. Recordatorios de pago automáticos
 
-Al abrir Norte o cambiar un pago, el dispositivo escribe los avisos de los siguientes 45 días, los cifra para tu iPhone y los deja en el buzón. Si pagas o cambias la fecha, los reemplaza sin que hagas nada.
+Al abrir Norte o cambiar un pago, el dispositivo escribe los avisos de los siguientes 400 días, los cifra para tu iPhone y los deja en el buzón. Si pagas o cambias la fecha, los reemplaza sin que hagas nada.
 
 - **Qué sabe el servicio:** el día y la hora de entrega. No conoce nombre, monto ni que se trata de un pago. Todos los sobres miden lo mismo.
 - **Texto:** por defecto «Tienes un pago por revisar para mañana». Puedes elegir que muestre el nombre.
-- **Si no abres Norte en 45 días:** llega un aviso para que la abras.
+- **Si no abres Norte por mucho tiempo:** los primeros 45 días llegan todos los recordatorios; después, uno por pago hasta completar 400 días. Cada 30 días sin abrir llega un aviso para confirmar que tus pagos siguen igual. Simulado con 200 días sin abrir: llegaron todos, sin repetidos [M].
+- **La Mac también los renueva:** al abrir Norte en cualquier dispositivo se actualizan los del iPhone [M].
+- **Riesgo que no controlamos:** hay reportes de desarrolladores de que iOS puede apagar los avisos de una app que no se abre en semanas. Apple no lo confirma ni lo niega [L]. La prueba 9 del iPhone lo medirá [P]. Mientras tanto, conviene un respaldo: exportar una vez tus pagos fijos al calendario como eventos repetidos.
 - **Límite:** un cambio cuenta desde que el servicio lo lee, hasta 30 minutos después. Si pagas y no lo registras, el aviso llega igual.
 
 | Alternativa | Qué revela | Esfuerzo tuyo | Recomendación |
@@ -67,12 +69,16 @@ Al abrir Norte o cambiar un pago, el dispositivo escribe los avisos de los sigui
 - Configurable: temas, frecuencia, horario, días, límites, hora y días de cada reporte, y pausa total.
 - Reportes, alertas y recordatorios personales tienen límites separados. **Un reporte no puede impedir una alerta.** Si coinciden, la alerta sale primero.
 
+**Reporte de la mañana:** últimos cierres confirmados. Si el esperado no está, usa el anterior y dice cuál falta. **Reporte de la noche:** gastos del día y del mes, presupuesto, próximos pagos y novedades, sin precios; si hubo mercado, aclara que el cierre aún no está confirmado. Se calcula en tu dispositivo con las funciones de la app y funciona aunque el servicio no responda. La notificación solo dice que está listo.
+
 ## 6. Protecciones
+
+**Integridad de los precios.** El servicio y tu bóveda comparten un secreto que nunca pasa por GitHub. El servicio firma un índice con la huella de cada archivo; Norte rechaza todo archivo cuya huella no coincida, los índices falsos y las copias viejas, conserva los últimos datos válidos y te lo dice. Lo mismo al revés: nadie sin el secreto puede cambiar preferencias, inventar avisos ni cancelarlos borrando archivos. Una vez al día el servicio repone lo alterado y te avisa [M]. Quien robe el permiso aún puede borrar datos o impedir que se actualicen: Norte lo indicará, pero hay que revocarlo.
 
 | Riesgo | Protección |
 |---|---|
 | Extraños gastando la cuota | No hay dirección que llamar |
-| Robo del permiso del buzón | Solo da acceso al buzón. Máximo 4 dispositivos, 60 sobres y, por dispositivo y día, 3 avisos con fecha y 2 con condición. Podría alterar precios o avisos: revocar y crear otro |
+| Robo del permiso del buzón | Solo da acceso al buzón. No puede alterar precios ni avisos sin ser detectado. Máximo 4 dispositivos, 250 sobres y, por dispositivo y día, 3 avisos con fecha y 2 con condición. Revocar y crear otro |
 | Archivo dañado o con datos de más | Se rechaza completo y Norte muestra el motivo |
 | Suscripción falsa que haga llamar a otro sitio | Solo se permiten los servicios de avisos de Apple, Google y Mozilla |
 | La app pide sin parar por un error | Máximo 150 solicitudes por hora por dispositivo |
@@ -86,14 +92,14 @@ Pendiente por naturaleza: el permiso de GitHub puede vencer y habrá que renovar
 
 | Recurso | Día normal, máximo | Día de carga | Gratis al día [L] |
 |---|---|---|---|
-| Lecturas | 72,164 | 225,942 | 5,000,000 |
-| Escrituras | 281 | 1,792 | 100,000 |
+| Lecturas | 72,447 | 225,940 | 5,000,000 |
+| Escrituras | 270 | 1,783 | 100,000 |
 | Ejecuciones | 43 | 127 | 100,000 |
 | Duración (GB-s) | 5.5 | 16.3 | 13,000 |
 
-- Cloudflare guarda 47.7 MB. GitHub: máximo 111 solicitudes por hora de 5,000.
-- Primera descarga: 8.8 MB por dispositivo; después, unos 50 KB al día. Cada uno guarda 9.6 MB.
-- El buzón empieza en 15.7 MB y crece unos 35 MB al año.
+- Cloudflare guarda 47.8 MB. GitHub: máximo 114 solicitudes por hora de 5,000.
+- Primera descarga: 8.8 MB por dispositivo; después, unos 60 KB al día. Cada uno guarda 9.6 MB.
+- El buzón empieza en 15.8 MB y crece unos 48 MB al año.
 - Dos apps atascadas pidiendo cada 2 segundos: 300 solicitudes reales por hora entre ambas.
 - Un año simulado (130 empresas, 37 días con fallas): 73 de 73 pagos avisados, ningún aviso repetido.
 
@@ -107,9 +113,7 @@ Las más importantes: un buzón dañado bloqueaba a los demás dispositivos; un 
 
 Sigue abierto:
 - **Emisoras mexicanas.** El servicio debe usar una lista general. Si se ponen solo las tuyas, sabría cuáles sigues.
-- **Datos sin firma.** Quien robe un permiso del buzón puede alterar precios.
 - **Historial de GitHub.** Conserva los sobres viejos, cifrados, y sus fechas.
-- **Archivo borrado a mano en el buzón:** no se repone solo.
 - Un pago o alerta grave puede llegar dos veces si el servicio se corta justo al enviarlo. Se prefirió repetir a perder.
 
 ## 9. Validar en menos tiempo
@@ -121,15 +125,15 @@ Sigue abierto:
 | Fallas raras | Esperar a que ocurran | Provocadas en cada prueba [M] |
 | Observación real | Siete noches fijas | Tres días con criterios de salida [E, propuesta] |
 
-**Puede adelantarse durante N2, sin Cloudflare y con tu autorización:** una respuesta real de cada proveedor y una página mínima para probar avisos en tu iPhone.
+**Puede adelantarse durante N2, con tu autorización:** una respuesta real de cada proveedor. La prueba del iPhone sí necesita un programa temporal en Cloudflare: conviene después de recoger N2.
 **Solo lo muestra el tiempo real:** publicación después de medianoche, consumo contado por Cloudflare y entrega de Apple.
 **Criterios para los tres días:** ningún cierre perdido, ningún aviso repetido o perdido, menos de 5 % de la cuota y una recuperación tras un corte provocado. Si uno falla, se corrige y se reinician los tres días.
 N2 no se acorta: sigue como está.
 
 ## 10. Pendiente
 
-1. Probar en un iPhone real: permiso, entrega, iPhone apagado y Atajos.
+1. Probar en un iPhone real: preparado en `norte-prueba-iphone.md`; falta autorización.
 2. Confirmar respuestas reales de Massive, EODHD (cobertura de México) y Banxico.
 3. Resultado de N2.
-4. Conectar el centro de avisos a la app, después de N3.
+4. Conectar el centro de avisos a la app. Lo hace Desarrollo cuando se autorice: pantallas, estado en la bóveda y lista de «Mi dinero» como fuente de mejoras.
 5. Crear el buzón y sus permisos, y publicar el servicio. Requiere autorización.
