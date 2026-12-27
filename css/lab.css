@@ -1,0 +1,38 @@
+/* Laboratorio: solo lo que css/app.css no tiene. No es el diseño final de Norte. */
+.fic{font-size:13px;color:var(--warn);background:#fff6ec;border-radius:10px;padding:8px 12px;margin-bottom:12px}
+.idea{padding:16px 0;border-bottom:1px solid var(--sep)}
+.idea h3{font-size:19px;font-weight:600;display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.idea h3 small{font-size:14px;font-weight:400;color:var(--g2);text-align:right;flex:none}
+.idea p{font-size:15px;color:var(--g1);margin-top:4px}
+.idea .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.b{border:0;border-radius:10px;background:var(--fill);min-height:44px;padding:0 14px;font-size:15px;font-weight:500}
+.b.main{background:var(--ink);color:#fff}
+.b[aria-pressed=true]{outline:2px solid var(--ink)}
+.plain{border:0;background:none;padding:0;min-height:44px;font-size:15px;text-decoration:underline;color:var(--g1);text-align:left}
+.arg{padding:10px 0;border-bottom:1px solid var(--sep);font-size:16px}
+.arg small{display:block;font-size:13px;color:var(--g2);margin-top:2px}
+.arg q{display:block;font-size:14px;color:var(--g1);margin-top:4px}
+.tb{width:100%;border-collapse:collapse;font-size:15px}
+.tb th{font-size:13px;font-weight:500;color:var(--g2);text-align:right;padding:6px 0 6px 10px;vertical-align:bottom}
+.tb td{text-align:right;padding:9px 0 9px 10px;border-top:1px solid var(--sep);white-space:nowrap}
+.tb th:first-child,.tb td:first-child{text-align:left;padding-left:0;white-space:normal}
+#view .item .tx b{white-space:normal}
+.tb i{display:inline-block;width:10px;height:10px;border-radius:5px;margin-right:7px;vertical-align:0}
+.wide{overflow-x:auto}
+.big3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:6px 0 4px}
+.big3 div{display:grid;gap:2px;font-size:13px;color:var(--g2)}
+.big3 b{font-size:22px;font-weight:650;color:var(--ink);letter-spacing:-.02em}
+.verd{border-radius:var(--r);background:var(--fill);padding:18px}
+.verd b{display:block;font-size:22px;line-height:1.2;margin-bottom:6px}
+.verd p{font-size:15px;color:var(--g1);margin-top:6px}
+figure{margin:0;position:relative}
+figure svg{display:block;max-width:100%;touch-action:pan-y}
+figure svg text{font-size:12px;fill:var(--g2);font-family:var(--font)}
+.tip{position:absolute;top:0;pointer-events:none;background:#fff;border:1px solid var(--sep);border-radius:10px;padding:8px 10px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.1);white-space:nowrap}
+.tip i{display:inline-block;width:8px;height:8px;border-radius:4px;margin-right:6px}
+details.adv{margin-top:20px;border-top:1px solid var(--sep)}
+details.adv>summary{min-height:48px;display:flex;align-items:center;font-weight:500;cursor:pointer}
+#sheet h3{font-size:17px;font-weight:600;margin:22px 0 4px}
+#sheet textarea{width:100%;min-height:90px;border:1px solid var(--sep);border-radius:12px;padding:12px;margin:10px 0}
+.err{color:var(--neg);font-size:15px}
+:focus-visible{outline:2px solid #257de0;outline-offset:2px}

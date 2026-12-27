@@ -30,6 +30,8 @@ export function lastClose(market, now) {
   if (+p.hour * 60 + +p.minute < m.ready) d = shift(d, -1);
   return weekday(d);
 }
-export const shift = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
-export const days = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
+// Las mismas fechas se usan miles de veces: se recuerda el número de día de cada una
+const NUM = new Map(), TXT = new Map(), dayNo = d => { let n = NUM.get(d); if (n === undefined) { n = Math.round(Date.parse(d + 'T00:00:00Z') / 864e5); if (NUM.size > 2e4) NUM.clear(); NUM.set(d, n); } return n; };
+export const shift = (d, n) => { const k = dayNo(d) + n; let t = TXT.get(k); if (!t) { t = new Date(k * 864e5).toISOString().slice(0, 10); if (TXT.size > 2e4) TXT.clear(); TXT.set(k, t); } return t; };
+export const days = (a, b) => dayNo(b) - dayNo(a);
 export function weekday(d) { while ([0, 6].includes(new Date(d + 'T00:00:00Z').getUTCDay())) d = shift(d, -1); return d; }

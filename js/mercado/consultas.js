@@ -3,7 +3,7 @@
 import { shift, days, lastClose } from './instrumentos.js';
 import { PROVIDERS, ROUTES, MACRO } from './proveedores.js';
 
-export const emptyStore = () => ({ px: {}, events: {}, macro: {}, closed: {}, got: {}, usage: {} });
+export const emptyStore = () => ({ px: {}, events: {}, macro: {}, closed: {}, got: {}, usage: {}, facts: {} });
 const pxOf = (st, prov, key) => st.px[prov]?.[key] || {};
 const last = o => Object.keys(o || {}).sort().at(-1) || null;
 const uniq = l => [...new Map(l.map(i => [i.key, i])).values()];
@@ -40,6 +40,9 @@ export function plan(st, needs, now, { providers = PROVIDERS, routes = ROUTES, s
         if (old.length) push(pe, { op: 'events', what, symbol: null, from: old.map(i => st.events[i.key].to).sort()[0], to: day, want: old.map(({ symbol, key }) => ({ symbol, key })) }, 1); // novedades de todo el mercado, sin decir cuáles interesan
       } }
   }
+  // Estados financieros: solo de las empresas que se pidan (las finalistas), y cada tantos días: cambian cuatro veces al año
+  const pf = needs.facts?.length && route('facts', 'facts');
+  if (pf) for (const f of needs.facts) { const d = lastClose('US', now), g = st.got['facts:' + f.key]; if (!f.cik) none.push(f.key); else if (!g || days(g, d) >= (needs.factsEvery || 7)) push(pf, { op: 'facts', key: f.key, cik: f.cik, date: d }, 5); }
   return { calls: calls.sort((a, b) => a.pr - b.pr), none };
 }
 
@@ -50,10 +53,13 @@ export function room(st, p, now) {
 }
 function spend(st, p, now, n) { const u = st.usage[p.id] ||= {}; if (u.day !== dayUTC(now)) { u.day = dayUTC(now); u.used = 0; } u.used += n; u.stamps = [...(u.stamps || []).filter(t => now - t < 6e4), ...Array(n).fill(now)]; }
 
+// Un dato corregido no reemplaza al anterior: se guardan los dos, cada uno con su fecha de publicación
+const mergeFacts = (a = [], b = []) => [...new Map([...a, ...b].map(x => [[x.c, x.start, x.end, x.filed].join(), x])).values()];
 function save(st, c, r) {
   for (const x of r.px || []) ((st.px[c.prov] ||= {})[x.key] ||= {})[x.date] = x.close;
   for (const x of r.macro || []) (st.macro[x.id] ||= {})[x.date] = x.value;
   if (c.op === 'day' && r.px?.length) for (const w of c.want) st.got[`day:${c.prov}:${w.key}`] = c.date; // si no vino en un día con sesión, no se vuelve a gastar en él
+  if (c.op === 'facts') { (st.facts ||= {})[c.key] = mergeFacts(st.facts[c.key], r.facts); st.got['facts:' + c.key] = c.date; }
   if (c.op === 'series') st.got[`series:${c.prov}:${c.key}`] = c.to;
   if (c.op === 'macro') for (const id of c.ids) st.got['macro:' + id] = c.to;
   if (c.op === 'events') {
