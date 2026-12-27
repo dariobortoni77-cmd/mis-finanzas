@@ -39,14 +39,14 @@ export const eodhd = {
   parse(c, raw) { const key = c.op === 'day' ? c.want[0].key : c.key, r = list(raw); return { px: r.filter(x => ISO.test(x.date) && num(x.close) > 0).map(x => ({ key, date: x.date, close: num(x.close) })), empty: !r.length }; }, // close sin ajustar, nunca adjusted_close
 };
 
-// Claves del SIE de Banxico. Se deben confirmar en su catálogo antes de conectar (ver docs/n3-datos-mercado.md).
+// Claves del SIE de Banxico, leídas en su sitio para el plan maestro. Falta confirmar SP1 (INPC) antes de conectar.
 export const MACRO = {
   fix: { sie: 'SF43718', label: 'Dólar FIX', every: 1 }, udi: { sie: 'SP68257', label: 'Valor de la UDI', every: 1 },
   cetes28: { sie: 'SF43936', label: 'CETES 28 días', every: 7 }, cetes91: { sie: 'SF43939', label: 'CETES 91 días', every: 7 }, cetes182: { sie: 'SF43942', label: 'CETES 182 días', every: 7 }, cetes364: { sie: 'SF43945', label: 'CETES 364 días', every: 14 },
   inflacion: { sie: 'SP30578', label: 'Inflación anual', every: 31 }, inpc: { sie: 'SP1', label: 'INPC', every: 31 },
 };
 export const banxico = {
-  id: 'banxico', label: 'Banco de México', markets: [], ops: ['macro'], perMinute: null, perDay: 1000, historyDays: null, groups: true, quality: 'oficial', maxSeries: 20,
+  id: 'banxico', label: 'Banco de México', markets: [], ops: ['macro'], perMinute: 40, perDay: 10000, historyDays: null, groups: true, quality: 'oficial', maxSeries: 20,
   cost: () => 1,
   path: c => `/SieAPIRest/service/v1/series/${c.ids.map(i => MACRO[i].sie).join(',')}/datos/${c.from}/${c.to}`,
   parse(c, raw) {
