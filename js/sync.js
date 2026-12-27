@@ -71,9 +71,9 @@ function adopt(win, lose) {
   const w = lose.wealth, late = w && {
     refs: (w.refs || []).filter(x => (x.at || 0) > R), reserves: (w.reserves || []).filter(x => (x.at || 0) > R), products: (w.products || []).filter(x => (x.upd || 0) > R),
     cfg: Object.fromEntries(Object.entries(w.cfg || {}).filter(([, x]) => (x?.upd || 0) > R)),
-    plans: (w.plans || []).filter(x => (x.upd || 0) > R), ...history(win, w)
+    ...Object.fromEntries(['plans', 'cards', 'insts'].map(k => [k, (w[k] || []).filter(x => (x.upd || 0) > R)])), ...history(win, w)
   };
-  const more = late && (late.refs.length || late.reserves.length || late.products.length || late.plans.length || late.limits.length || late.journal.length || Object.keys(late.cfg).length);
+  const more = late && (late.refs.length || late.reserves.length || late.products.length || late.plans.length || late.cards.length || late.insts.length || late.limits.length || late.journal.length || Object.keys(late.cfg).length);
   if (!extra.length && !more) return win;
   return { ...win, ...(extra.length ? { tx: [...win.tx, ...extra] } : {}), ...(more ? { wealth: mergeWealth(win.wealth, late) } : {}) };
 }
@@ -86,7 +86,7 @@ export function mergeWealth(a, b) {
   const pick = byUpd((x, y) => (JSON.stringify(y) > JSON.stringify(x) ? y : x));
   const out = { ...a, ...b };
   for (const k of ['refs', 'reserves', 'products']) out[k] = unionBy(a[k], b[k], pick).sort((x, y) => (x.at || 0) - (y.at || 0) || String(x.id).localeCompare(String(y.id)));
-  for (const k of ['plans', 'limits']) if (a[k] || b[k]) out[k] = unionBy(a[k], b[k], pick).sort(byAt);
+  for (const k of ['plans', 'limits', 'cards', 'insts']) if (a[k] || b[k]) out[k] = unionBy(a[k], b[k], pick).sort(byAt);
   // Diario: solo crece. Si dos copias del mismo registro difieren, manda la que conserva su huella original
   if (a.journal || b.journal) out.journal = unionBy(a.journal, b.journal, (x, y) => { const p = intact(x), q = intact(y); return p === q ? pick(x, y) : p ? x : y; }).sort(byAt);
   // Parámetros: cada uno lleva su propia hora
