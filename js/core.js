@@ -71,7 +71,7 @@ export const KIND_LABEL = {
 
 // ---------- Estado ----------
 // Vive aparte (no en settings) para que un dispositivo con una versión anterior lo conserve sin entenderlo
-export const emptyWealth = () => ({ refs: [], reserves: [], products: [], cfg: {} });
+export const emptyWealth = () => ({ refs: [], reserves: [], products: [], cfg: {}, plans: [], limits: [], journal: [] });
 export function emptyState() {
   return {
     v: 1,

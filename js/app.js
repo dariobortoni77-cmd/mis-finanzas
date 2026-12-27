@@ -5,12 +5,13 @@ import * as Inbox from './inbox.js';
 import * as Importer from './importer.js';
 import * as V from './vault.js';
 import { wealthUI } from './patrimonio-ui.js';
+import { decisionsUI } from './decisiones-ui.js';
 import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer } from './insights.js';
 
 const { todayStr, monthOf, parseD, r2, uid, BLOCKS, ACC_TYPES, TRANSFER_SUBS, KIND_LABEL, INCOME_CATS } = C;
 
 // ================= Almacenamiento =================
-export const VERSION = '1.9';
+export const VERSION = '2.0-pruebas';
 // Datos SIN cifrar de versiones anteriores: solo se leen una vez para migrarlos
 const KEY = 'mf-state-v1', SNAP = 'mf-snaps-v1', SKEY = 'mf-sync-v1';
 // Bóveda: metadatos (llaves envueltas, sin datos) y bloques cifrados con AES-GCM
@@ -990,6 +991,7 @@ function vInv() {
   return `<div class="top"><span></span>${privBtn()}</div><h1 class="title">Inversiones</h1>
   <div class="lbl">Capital patrimonial</div><div class="big">${M(p.value)}</div>
   ${W3.panel()}
+  <div class="btns" style="margin-top:14px"><button class="btn sec2" data-dx="simular">Simular una decisión</button></div>
   ${p.histUnknown ? `<p class="note warn" style="margin-top:10px">Rendimiento histórico desconocido: falta el capital que aportaste a ${esc(S.accounts.filter(a => a.capUnknown && a.block === 'patrimonio').map(a => a.name).join(', ') || 'alguna cuenta')}${Object.values(C.holdings(S)).some(x => x.costPending && x.qty) ? ' o el costo de alguna posición' : ''}. Lo puedes agregar después en la cuenta o la posición.</p>` : ''}
   <details class="more"><summary>Cómo se compone</summary>
     <div class="kv"><span>Saldo al empezar a usar la app</span>${M(bd.start)}</div>
@@ -1037,7 +1039,7 @@ function vInv() {
 }
 const liq = a => a.type === 'ahorro' ? 'disponible al momento' : a.type === 'inversion' ? 'venta en 1 a 3 días' : a.type === 'negocio' ? 'poco líquido' : 'líquido';
 function bInv(v) {
-  W3.bind(v);
+  W3.bind(v); DX.bind(v);
   $$('[data-caj]', v).forEach(b => b.onclick = () => rateSheet(acc(b.dataset.caj)));
   const pr = $('#prices', v); if (pr) pr.onclick = priceSheet;
   $('#usdop', v).onclick = () => usdSheet(null);
@@ -1304,6 +1306,7 @@ function reconSheet() {
 }
 // ================= MOTOR DE RENDIMIENTOS =================
 const W3 = wealthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, txSheet, accSheet, acc });
+const DX = decisionsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc });
 
 // ================= PLAN =================
 function vPlan() {
@@ -1325,6 +1328,8 @@ function vPlan() {
     ${goals.length ? `<div class="bars">${goals.map(g => { const st = goalStatus(g); return `<button class="bar" data-goal="${esc(g.id)}" style="padding:6px 0"><div class="t"><span><b>${esc(g.name)}</b></span><span>${M(g.saved || 0)} de ${M(g.cost)}</span></div><div class="tr"><div class="f" style="width:${Math.min(100, (g.saved || 0) / g.cost * 100).toFixed(1)}%"></div><div class="mk" style="left:${(st.expected * 100).toFixed(1)}%"></div></div><div class="small">${esc(st.text)}</div></button>`; }).join('')}</div>`
       : `<p class="note" style="margin-top:0">Crea metas como un viaje, un equipo o un fondo de emergencia. Te digo cuánto separar al mes y si vas a tiempo.</p>`}
   </div>
+
+  ${DX.section()}
 
   ${W3.planSection()}
 
@@ -1374,7 +1379,7 @@ function goalStatus(g) {
   return { expected, text: `Faltan ${fmt(left)} · separa ${fmt(Math.ceil(monthly))} al mes hasta ${dShort(g.date)}${behind ? ' · vas atrasado' : ''}` };
 }
 function bPlan(v) {
-  W3.bind(v);
+  W3.bind(v); DX.bind(v);
   const go2 = () => {
     const n = num($('#buyP', v).value); if (!(n > 0)) return $('#buyP', v).focus();
     const r = canIBuy(S, n);

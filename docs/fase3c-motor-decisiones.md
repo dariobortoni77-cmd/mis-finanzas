@@ -28,7 +28,7 @@ Este documento se apoya en las fases 3, 3A y 3B y solo repite lo indispensable. 
 |---|---|---|
 | Dos reportes completos al día | Con precios de cierre, el de la mañana repetiría el de la noche. Y mirar más seguido empeora decisiones: en un experimento con operadores profesionales, quienes recibían precios con poca frecuencia invirtieron cerca de un tercio más en activos de riesgo y ganaron alrededor de la mitad más ([Larson, List y Metcalfe](https://www.nber.org/papers/w22605)) [E] | **Modificar.** Mañana = agenda. Noche = resultado. Ambos caben en una pantalla y pueden decir "nada relevante". Las decisiones se concentran en una **revisión semanal** |
 | "Qué provocó los movimientos" | Casi nunca se puede demostrar | **Modificar.** Se separa con aritmética: precio, dólar, intereses, aportaciones. Las noticias aparecen como "coincidió con", nunca como causa |
-| Intradía "excepcional" | Requiere datos en tiempo real, atención durante el día y tiene la peor evidencia (fase 3) | **Eliminar por ahora.** Queda una cuenta virtual experimental, apagada. Nunca usará cierres diarios para simular intradía |
+| Intradía "excepcional" | Requiere datos en tiempo real, atención durante el día y tiene la peor evidencia (fase 3) | **Aplazar, no descartar** (preferencia del usuario). Queda como módulo experimental futuro, con cuenta virtual y apagado. Nunca usará cierres diarios para señales intradía |
 | Aprender de resultados a 1 semana y 1 mes | Es casi azar puro. Una idea con ventaja **real** de 3% anual supera a su referencia 50.6% de las semanas y 54.0% de los años [C] | **Modificar.** Se registran todos los plazos, pero menos de 1 año se etiqueta "todavía es ruido" y no sirve para cambiar reglas |
 | Aprender de mis preferencias | Si la app aprende lo que te gusta, acabará dándote la razón | **Limitar.** Las preferencias cambian orden y formato. Nunca la calificación, los riesgos ni la objeción |
 | Precio razonable y rango de entrada | Los analistas profesionales aciertan poco: 38% de sus precios objetivo se cumplía al final de los 12 meses, con error medio de 45% ([Bradshaw et al.](https://ideas.repec.org/a/spr/reaccs/v18y2013i4d10.1007_s11142-012-9216-5.html)) [E] | **Modificar.** Mostrar **qué supone el precio actual** y un rango ligado a supuestos visibles y editables |
@@ -67,7 +67,7 @@ Además, el 4% de las empresas explica toda la ganancia neta de la bolsa de EE. 
 | Crítica independiente con IA | Medio | Después del radar |
 | Reportes | Medio | Breves |
 | Noticias | Bajo a medio | Solo documentos oficiales y tus posiciones |
-| Intradía, indicadores técnicos como señal | Nulo o negativo | No construir |
+| Intradía, indicadores técnicos como señal | Nulo o negativo | Aplazado como módulo experimental |
 
 ---
 
@@ -134,7 +134,7 @@ Si Cloudflare no cabe en el plan gratuito, lo afectado es la columna 2. El plan 
 | 6 | Deuda privada y fondeo colectivo | Manual | Sin precio de mercado, sin salida fácil y sin garantía del Gobierno Federal [E] |
 | 6 | Plataformas nuevas | Solo lista de verificación | Primero se revisa a la institución, no el rendimiento |
 | — | Negocio propio | A petición | Datos tuyos; no se pueden usar los de Massive para evaluarlo |
-| ✕ | Intradía | No | Requiere tiempo real. Lo gratuito cubre solo una fracción pequeña del volumen |
+| Aplazado | Intradía (experimental) | No por ahora | Requiere tiempo real. Lo gratuito cubre solo una fracción pequeña del volumen |
 
 **EODHD** [L]: lista [568 símbolos en México](https://eodhd.com/exchange/MX), entre ellos FIBRAs. Sus reglas de [uso personal](https://eodhd.com/help/personal-use) autorizan filtros, rankings, portafolio virtual e IA, y permiten [conservar los datos](https://eodhd.com/help/storage) al cancelar. La descarga del mercado completo solo existe en el plan de pago ($19.99 USD). Advierte que sus precios **no provienen directamente de las bolsas**: hay que comparar una muestra contra tu casa de bolsa.
 
@@ -395,7 +395,7 @@ Probar 20 reglas da 64% de probabilidad de que al menos una parezca buena por az
 | Largo | 5 líneas | 6 líneas | 1 pantalla |
 | Sin novedades | "Nada requiere tu atención" | "Sin cambios importantes" | "Lo mejor esta semana: no hacer nada" |
 
-- Las ideas nuevas se marcan en el diario al detectarse, pero **se presentan en la revisión semanal**, salvo riesgo grave en algo que ya tienes. Puedes cambiarlo.
+- **La búsqueda de oportunidades es diaria** y la revisión semanal es más profunda. Una oportunidad relevante se muestra el día que aparece; si no hay ninguna, no se fuerza una recomendación. Se agrupan para no llenar de avisos.
 - Aviso inmediato solo si se rompe un límite, vence algo o cambia una tesis.
 - Calendarios oficiales: [BLS](https://www.bls.gov/schedule/2027/) (ofrece un archivo de calendario) e [INEGI](https://www.inegi.org.mx/contenidos/saladeprensa/doc/cal_2027.pdf) (primer semestre de 2027) [E]. Los de la Reserva Federal y Banxico se capturan de sus sitios.
 - "Resultado del día" usa cierre: aparece después de que se publiquen los precios. Una inversión mexicana y una de EE. UU. pueden tener fechas distintas y se indica.
@@ -451,7 +451,7 @@ Tipo de cambio 19.96. Supuestos: 8 fichas con lector y crítico, 60 conversacion
 | IA | $0** | $14 | $41 | $308 |
 | **Total** | **$0** | **$14** | **$41** | **$807** |
 
-\* Sujeto a la prueba real en curso. \*\* Modelos gratuitos de Cloudflare para fichas, sin chat con IA.
+\* Sujeto a la prueba real en curso. \*\* Modelos gratuitos de Cloudflare para fichas, sin chat con IA por ahora. Queda abierta la posibilidad de un asistente conversacional: requerirá tu autorización y nunca recibirá datos personales sin que veas antes qué se envía.
 
 - La API pide una compra inicial de $5 USD, unos $100 MXN.
 - **Proporción:** $807 al mes son $9,684 al año, 4.8% de un patrimonio de $200,600. Ninguna ventaja demostrada lo compensa. Regla propuesta: el costo anual del sistema no debe pasar de 0.25% del patrimonio.

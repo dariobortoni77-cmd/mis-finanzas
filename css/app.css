@@ -217,3 +217,7 @@ body.shield #view,body.shield #sheet{filter:blur(24px)}
 .kv>.m{flex:none}
 #sheet .row2{align-items:end}
 table.c3 td:nth-child(2),table.c3 th:nth-child(2){text-align:right;padding:10px 8px;color:var(--g2)}
+
+/* Decisiones */
+#sheet .kv>span:first-child{min-width:0} #sheet .kv>:last-child:not(:first-child){flex-shrink:0;max-width:62%;text-align:right}
+#sheet .chips{flex-wrap:wrap;overflow:visible}
