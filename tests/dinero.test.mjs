@@ -135,7 +135,7 @@ test('Tu máximo por institución cuenta también lo que se queda ahí porque no
   prod(s, { name: 'P1', inst: 'I1', rate: 1.1 }); prod(s, { name: 'P2', inst: 'I1', rate: 10.1, guarantee: 'prosofipo' }); let i1 = 154909; for (const x of D.myMoney(s).hoy) for (const q of x.steps) { const [, v, f, to] = q.match(/^\$([\d,]+) de (.+) a (.+)$/), n = +v.replace(/,/g, ''); if (/^P/.test(to)) i1 += n; if (f === 'Cuenta A') i1 -= n; } assert.ok(i1 <= 540356 * .5 + 2, i1);
 });
 test('Los CETES no cuentan para tu máximo por institución', () => {
-  const total = inst => { const s = base([[sav('A', { rate: 2 }), 45000], [sav('C', { rate: 2 }), 40000], [brk(), 115000]]); limits(s, { maxInst: 40 }); prod(s, { name: 'Alta', inst: 'Uno', rate: 10 }); prod(s, { name: 'Cetes', inst, rate: 8, guarantee: 'gobierno', termDays: 28 }); return D.myMoney(s).total.yearly; };
+  const total = inst => { const s = base([[sav('A', { rate: 2 }), 45000], [sav('C', { rate: 2 }), 40000], [brk(), 115000]]); L.savePlan(s, { kind: 'emergencia', amt: 10000, acc: 'A' }); limits(s, { maxInst: 40, essential: 10, emergencyMonths: 1 }); prod(s, { name: 'Alta', inst: 'Uno', rate: 10 }); prod(s, { name: 'Cetes', inst, rate: 8, guarantee: 'gobierno', termDays: 28 }); return D.myMoney(s).total.yearly; };
   const otra = total('Tesoro'); assert.ok(otra > 0); assert.equal(total('Uno'), otra);
 });
 test('El panel no dice "Todo bien" si falta confirmar algo o no hay cuentas', () => { const s = base([[sav('A'), 200000]]); prod(s, { name: 'X', rate: 9, ...wait40 }); assert.equal(D.myMoney(s).calm, 'pendiente'); assert.equal(D.myMoney(C.emptyState()).calm, 'vacio'); });
