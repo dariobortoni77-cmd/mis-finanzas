@@ -8,7 +8,7 @@ import * as K from '../js/capas.js';
 import * as G from '../js/riesgo.js';
 import * as D from '../js/decisiones.js';
 import * as J from '../js/diario.js';
-import { merge, seal, open, deriveKey, newSalt } from '../js/sync.js';
+import { merge, keepHistory, seal, open, deriveKey, newSalt } from '../js/sync.js';
 let passed = 0;
 const test = async (n, f) => { try { await f(); passed++; console.log('✓', n); } catch (e) { console.error('✗', n, '\n ', e.stack); process.exitCode = 1; } };
 const { r2 } = C, T = C.todayStr(), ago = n => C.addDays(T, -n), DAY = 864e5;
@@ -46,7 +46,7 @@ await test('Doble conteo: invertido y protegido a la vez, sin sumarse', () => {
   const s = person(), l = K.layers(s), o = K.origin(s);
   assert.equal(o.value, 200600); assert.equal(o.floor, 180000); assert.equal(o.margin, 20600);
   assert.equal(r2(o.capital + o.inside + o.unrealized + o.adj + o.other), o.value); assert.equal(o.other, 0);
-  assert.equal(r2(o.used + o.reserved + o.enjoy + o.reinvested), o.realized);
+  assert.equal(r2(o.used + o.reserved + o.enjoy + o.reinvested - o.overused), o.realized);
   assert.ok(l.by.crecimiento + (l.patrimonio - l.by.crecimiento) === o.value && o.floor > l.patrimonio - l.by.crecimiento, 'parte del capital protegido está invertida');
 });
 await test('Reservas: apartar no crea dinero y lo reservado deja de estar libre', () => {
@@ -238,6 +238,67 @@ await test('Datos de la 1.9 sin secciones nuevas: todo funciona y ningún saldo 
   assert.equal(G.activeLimits(s), null); assert.equal(J.verify(s).ok, true); assert.equal(JSON.stringify([C.blockTotals(s), C.balances(s), R.distributable(s).available]), b); J.record(s, 'A', dec()); ok(s); assert.equal(s.wealth.journal.length, 1);
 });
 
+// ================= HALLAZGOS DE LA REVISIÓN INDEPENDIENTE =================
+const calm = s => { s.goals = []; s.wealth.plans = s.wealth.plans.filter(p => p.kind === 'emergencia'); return s; };
+const acct = (s, x) => { s.accounts.push({ type: 'ahorro', block: 'patrimonio', capKnown: true, ...x }); return s; };
+const usdPos = s => { s.fx.USD = { rate: 20, date: T }; C.addTx(s, { kind: 'transfer', sub: 'general', acc: 'c1', to: 'bro', amt: 20000, date: ago(9) }); C.addTx(s, { kind: 'cambio', dir: 'mxn2usd', acc: 'bro', amt: 20000, usd: 1000, date: ago(9) }); C.addTx(s, { kind: 'compra', cur: 'USD', acc: 'bro', ticker: 'USA', qty: 10, usd: 1000, fx: 20, amt: 20000, date: ago(8) }); s.prices.USA = { price: 2500, cur: 'MXN', date: T }; G.setMeta(s, 'USA', { kind: 'etf_amplio', usd: true }); return s; };
+await test('1 · Vender dólares sin tipo de cambio: avisa, no desaparece dinero', () => { const s = usdPos(person()); s.fx = {}; assert.ok(D.simulate(s, { type: 'vender', ticker: 'USA', amt: 12500 }).errs[0].includes('tipo de cambio')); });
+await test('2 · Cambiar dinero de lugar respeta seguro, liquidez y concentración', () => {
+  const m = (s, to, v = {}) => { ok(s, { ...LIM, ...v }); const x = D.maxAllowed(s, { type: 'cambiar', from: 'c1', to }), z = D.simulate(s, { type: 'cambiar', from: 'c1', to, amt: x.amount }); assert.deepEqual(z.broken.map(b => b.label), []); assert.ok(D.simulate(s, { type: 'cambiar', from: 'c1', to, amt: x.amount + 2 }).broken.length); return x.amount; };
+  assert.equal(m(acct(calm(person()), { id: 'x', name: 'Sin seguro', guarantee: 'ninguna' }), 'x'), 17000);           // 50,000 − 33,000
+  assert.equal(m(acct(calm(person()), { id: 'x', name: 'Plazo', liq: 'congelada' }), 'x', { liquidMin: 20000 }), 129600); // 149,600 − 20,000
+  assert.equal(m(calm(person()), 'deb'), 35600);                                                                   // 66,000 / 40% = 165,000
+  const s = ok(person()); assert.equal(D.maxAllowed(s, { type: 'cambiar', from: 'c1', to: 'c1' }).amount, null);
+});
+await test('3 · Retirar o gastar no puede pasar otra posición de su límite', () => { for (const type of ['retirar', 'gasto']) { const s = ok(calm(person()), { ...LIM, maxInstrument: 33 }), x = D.maxAllowed(s, { type, from: 'c1', to: 'deb' }); assert.equal(x.amount, 600, type); assert.ok(x.limit.includes('instrumento')); } }); // 200,600 − 66,000 / 33%
+await test('4 · Dinero apartado para oportunidades en la cuenta del día a día también es liquidez', () => {
+  const s = calm(person()); K.savePlan(s, { kind: 'oportunidad', amt: 15000, acc: 'deb' }); ok(s, { ...LIM, liquidMin: 160000, lossIdea: 20000, maxCompany: 15, maxSector: 20, neededSoon: 0 });
+  assert.equal(D.maxAllowed(s, buy({ from: 'deb', kind: 'etf_amplio', usd: false })).amount, 9600); // 164,600 − 160,000 + 5,000 del día a día
+});
+await test('5 · Pedir conservar más poder de compra nunca baja el piso ya crecido', () => {
+  const s = person(); ok(s, { ...LIM, preserveNominal: null, preserveReal: 120000 }); Object.assign(s.wealth.limits[0], { date: ago(300), at: Date.now() - 300 * DAY }); const f = G.preserveFloor(s, G.activeLimits(s)); near(f, 123931.37, .02);
+  ok(s, { ...LIM, preserveNominal: null, preserveReal: 120001 }); assert.equal(G.activeLimits(s).values.preserveReal, 120001); assert.equal(G.preserveFloor(s, G.activeLimits(s)), f);
+});
+await test('6 · Restaurar un respaldo no salta la espera ni pierde el diario; borrar todo sí lo borra', () => {
+  const b = person(), backup = copy(b); ok(b, { ...LIM, lossIdea: 2000 }); J.record(b, 'B', dec()); J.record(b, 'B', dec({ title: 'dos' })); ok(b, { ...LIM, lossIdea: 20000 });
+  const a = { ...backup, resetAt: C.now() }; J.record(b, 'B', dec({ title: 'tres' })); for (const m of [merge(a, b), merge(b, a), keepHistory(copy(backup), b)]) { assert.equal(G.activeLimits(m).values.lossIdea, 2000); assert.equal(G.activeLimits(m).pending.length, 1); assert.equal(m.wealth.journal.length, 3); assert.ok(J.verify(m).ok); }
+  const w = C.emptyState(); w.resetAt = C.now(); R.setCfg(w, 'wiped', w.resetAt); assert.equal((merge(w, b).wealth.journal || []).length, 0); const again = person(); again.resetAt = w.resetAt; again.wealth.cfg.wiped = w.wealth.cfg.wiped; assert.equal((merge(again, b).wealth.journal || []).length, 0);
+});
+await test('7 y 16 · Un seguimiento sin precio no se guarda; un plazo viejo no se llena con el precio de hoy', () => {
+  const s = person(), { entry: e } = J.record(s, 'A', dec()); e.date = ago(400); assert.ok(J.follow(s, 'A', e.id, '1a', {}).errs.length); assert.ok(J.follow(s, 'A', e.id, '1s', { price: 1 }).errs[0].includes('ya pasó')); assert.equal(J.followups(s, e)[0].status, 'perdido'); assert.deepEqual(J.follow(s, 'A', e.id, '1a', { price: 0 }).errs, []);
+  assert.ok(J.record(s, 'A', dec({ price: -1 })).errs.length);
+});
+await test('8 · Sin ingresos, las mensualidades sin intereses también se pagan', () => {
+  const s = calm(person()); s.accounts.push({ id: 'tc', name: 'TC', type: 'credito', block: 'cotidiano', cutDay: 5 }); C.addTx(s, { kind: 'gasto', cat: 'Otros gastos', acc: 'tc', amt: 600000, msi: 12, date: T }); ok(s); const c = D.simulate(s, { type: 'mantener' }).crisis.before;
+  assert.equal(c.need, 90000 + 6 * 50000); assert.equal(c.gap, r2(390000 - c.cash));
+});
+await test('9 · En la crisis solo se pierde el efectivo sin seguro que de verdad estaba disponible', () => {
+  const s = acct(calm(person()), { id: 'pz', name: 'Plazo', liq: 'congelada', guarantee: 'ninguna' }); C.addTx(s, { kind: 'transfer', sub: 'general', acc: 'c1', to: 'pz', amt: 100000, date: T }); ok(s); assert.equal(D.simulate(s, { type: 'mantener' }).crisis.before.cash, 114600);
+  const u = calm(person()); u.accounts.find(a => a.id === 'aho').guarantee = 'ninguna'; ok(u); assert.equal(D.simulate(u, { type: 'mantener' }).crisis.before.cash, 154600);
+});
+await test('10 y 17 · ETF sin desglose o inversión sin precio: no se afirma que cumples', () => {
+  const s = ok(person()), c = k => G.check(s).find(x => x.key === k).ok; assert.equal(c('maxCompany'), null); assert.ok(D.simulate(s, buy()).notes.some(n => n.includes('qué empresas hay dentro'))); s.etfWeights.ETFA = { EMP: { pct: 3 } }; assert.equal(c('maxCompany'), true);
+  delete s.prices.ETFA; assert.equal(c('riskCapital'), null); assert.equal(c('lossTotal'), null);
+});
+await test('11 · Mismo sector con otra ortografía no escapa del límite', () => {
+  const s = person(); C.addTx(s, { kind: 'transfer', sub: 'general', acc: 'c1', to: 'bro', amt: 30000, date: T }); C.addTx(s, { kind: 'compra', acc: 'bro', ticker: 'BBB', qty: 300, amt: 30000, date: T }); s.prices.BBB = { price: 100, cur: 'MXN', date: T }; G.setMeta(s, 'BBB', { kind: 'accion', sector: 'Tecnología', usd: false }); ok(s, { ...LIM, lossIdea: 40000, lossTotal: 80000, maxCompany: 15 });
+  for (const sector of ['Tecnología', 'tecnología', ' TECNOLOGIA ']) assert.equal(D.maxAllowed(s, buy({ sector })).amount, 90);
+});
+await test('12 · Vender dólares con impuesto: sale de los dólares y no se compara contra otra cuenta', () => {
+  const s = ok(usdPos(person())), x = D.simulate(s, { type: 'vender', ticker: 'USA', amt: 25000, taxPct: 10, to: 'c1', base: 0, years: 1 }); assert.equal(x.tax, 500); near(x.after.patrimonio, x.before.patrimonio - 500); assert.equal(x.versus.alt, 24500); assert.ok(!x.after.lay.notes.some(n => n.includes('negativo')));
+});
+await test('13 · Aumentar en pesos una posición en dólares sin costo conocido no inventa ganancia', () => {
+  const s = person(); s.fx.USD = { rate: 20, date: T }; C.addTx(s, { kind: 'posicion', cur: 'USD', acc: 'bro', ticker: 'USA', qty: 10, valIniUSD: 1000, valIni: 20000, fx: 20, date: T }); s.prices.USA = { price: 100, cur: 'USD', date: T }; G.setMeta(s, 'USA', { kind: 'etf_amplio', usd: true });
+  const a = K.origin(s), x = D.apply(s, { type: 'incrementar', ticker: 'USA', from: 'c1', amt: 20000 }), b = K.origin(x.s); assert.deepEqual(x.errs, []); near(b.unrealized, a.unrealized); near(b.enjoy, a.enjoy);
+});
+await test('14 y 15 · Gasto con reserva y capital gastado: ni liquidez de más ni reinversión negativa', () => {
+  const s = calm(person()); R.reserve(s, 10000); ok(s, { ...LIM, liquidMin: 135000 }); const x = D.maxAllowed(s, { type: 'gasto', from: 'c1', amt: 1 }); assert.equal(D.simulate(s, { type: 'gasto', from: 'c1', amt: x.amount }).broken.length, 0); assert.equal(x.amount, 4600);
+  const t = calm(person()); C.addTx(t, { kind: 'gasto', cat: 'Otros gastos', acc: 'c1', amt: 30000, date: T }); const o = K.origin(t); assert.deepEqual([o.reinvested, o.overused], [0, 15400]); assert.equal(K.origin(person({ known: false })).reinvested, null);
+});
+await test('Un reloj adelantado en otro dispositivo no acorta la espera', () => {
+  const s = ok(person(), { ...LIM, lossIdea: 2000 }); ok(s, { ...LIM, lossIdea: 20000 }); const r = copy(s.wealth.limits[1]); s.wealth.limits.push({ ...r, id: 'f', at: r.at + 8 * DAY }); assert.equal(G.activeLimits(s).values.lossIdea, 2000);
+});
+
 // ================= AL AZAR =================
 await test('10,000 estados al azar: las capas y el origen suman exacto y consultar no altera nada', () => {
   let seed = 11; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648, ri = (a, b) => r2(a + rnd() * (b - a)), pick = a => a[Math.floor(rnd() * a.length)];
@@ -259,7 +320,8 @@ await test('Al azar: comprar justo el máximo nunca rompe un límite que se cump
     const s = person(); s.prices.ETFA.price = ri(200, 900); if (rnd() < .5) s.etfWeights.ETFA = { EMP: { pct: ri(1, 20) } }; G.setMeta(s, 'ETFA', { kind: pick(['etf_amplio', 'etf_tema']), sector: pick(['Tecnología', 'Salud']), usd: rnd() < .5 });
     const v = { ...LIM, lossIdea: ri(1000, 60000), lossTotal: ri(60000, 150000), riskCapital: ri(60000, 200000), liquidMin: ri(0, 50000), neededSoon: ri(0, 40000), preserveNominal: ri(0, 40000), maxCompany: ri(1, 15), maxSector: ri(15, 60), maxInstrument: ri(10, 60), maxInst: ri(30, 95), maxFx: ri(5, 95) };
     if (!G.approve(s, v, { ack: true }).saved) continue;
-    const biz = rnd() < .2, d = biz ? { type: 'negocio', from: 'c1' } : rnd() < .3 ? { type: 'incrementar', ticker: 'ETFA', from: pick(['c1', 'bro', 'deb']), feePct: ri(0, 2) } : buy({ kind: pick(['accion', 'etf_amplio', 'etf_tema']), usd: rnd() < .5, from: pick(['c1', 'deb']), feePct: ri(0, 2) }); const m = D.maxAllowed(s, d); if (!m.amount) continue;
+    s.accounts.push({ id: 'x', name: 'Otra', type: 'ahorro', block: 'patrimonio', capKnown: true, ...pick([{}, { guarantee: 'ninguna' }, { liq: 'congelada' }]) }); if (rnd() < .3) K.savePlan(s, { kind: 'oportunidad', amt: 9000, acc: 'deb' });
+    const k = rnd(), d = k < .15 ? { type: 'cambiar', from: 'c1', to: pick(['x', 'deb', 'bro']) } : k < .3 ? { type: 'retirar', from: 'c1', to: 'deb' } : k < .4 ? { type: 'gasto', from: pick(['c1', 'deb']) } : k < .5 ? { type: 'negocio', from: 'c1' } : rnd() < .3 ? { type: 'incrementar', ticker: 'ETFA', from: pick(['c1', 'bro', 'deb']), feePct: ri(0, 2) } : buy({ kind: pick(['accion', 'etf_amplio', 'etf_tema']), usd: rnd() < .5, from: pick(['c1', 'deb']), feePct: ri(0, 2) }); const m = D.maxAllowed(s, d); if (!m.amount) continue;
     const x = D.simulate(s, { ...d, amt: m.amount }); assert.deepEqual(x.errs, []); assert.deepEqual(x.broken.filter(b => x.before.checks.find(c => c.key === b.key)?.ok !== false).map(b => [b.label, b.limit, b.value]), [], JSON.stringify([d, m.limit, v])); used++;
   }
   assert.ok(used > 300, 'casos útiles: ' + used);

@@ -4,6 +4,7 @@ import * as Sync from './sync.js';
 import * as Inbox from './inbox.js';
 import * as Importer from './importer.js';
 import * as V from './vault.js';
+import * as R from './rendimientos.js';
 import { wealthUI } from './patrimonio-ui.js';
 import { decisionsUI } from './decisiones-ui.js';
 import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer } from './insights.js';
@@ -252,8 +253,9 @@ function snapshot(reason = '') {
 // que esta versión mande en todos los dispositivos sincronizados.
 function replaceState(next, reason) {
   snapshot(reason);
-  S = migrate(next);
+  S = Sync.keepHistory(migrate(next), S);
   S.resetAt = C.now();
+  if (!S.setupDone) R.setCfg(S, 'wiped', S.resetAt); // borrado total: tampoco vuelve el historial
   save();
 }
 function snapsSheet() {
@@ -1636,6 +1638,7 @@ function finishSetup() {
   s.settings.savingsTarget = num(W.target) > 0 ? num(W.target) : null;
   s.setupDone = true;
   s.resetAt = S?.resetAt || 0; // conserva la marca de un borrado previo para que la nueva configuración no se pierda al sincronizar
+  if (S?.wealth?.cfg?.wiped) s.wealth.cfg.wiped = S.wealth.cfg.wiped;
   S = s; save();
   try { navigator.storage?.persist?.(); } catch (e) { /* opcional */ }
   location.hash = 'inicio'; render();

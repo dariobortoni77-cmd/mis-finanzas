@@ -229,6 +229,8 @@ export function holdings(s, upTo = null) {
       if (!(t.cost > 0)) p.costPending = true;
     } else if (t.kind === 'compra') {
       p.qty += t.qty; p.cost = r2(p.cost + t.amt + (t.fee || 0)); p.fees = r2(p.fees + (t.fee || 0)); p.buys++;
+      // Compra en pesos de una posición que también tiene títulos en dólares: su base sube igual, no es ganancia
+      if (p.usd.any && p.usd.baseKnown) { p.usd.baseMxn = r2(p.usd.baseMxn + t.amt + (t.fee || 0)); p.usd.rsKnown = false; }
     } else if (t.kind === 'venta') {
       const avg = p.qty > 0 ? p.cost / p.qty : 0;
       const q = Math.min(t.qty, p.qty);
@@ -386,7 +388,7 @@ export function occurrences(r, from, to) {
 // (recur = id); sin liga, solo si coinciden tipo, categoría, monto (±20%) y fecha, y
 // ningún otro fijo activo comparte esa categoría salvo que el nombre del fijo aparezca
 // en la descripción. Devuelve pendientes y los ids de movimientos usados.
-const normTxt = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+export const normTxt = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 export function matchRecurring(s, from, to) {
   const txs = liveTx(s);
   const pending = [], used = new Set();

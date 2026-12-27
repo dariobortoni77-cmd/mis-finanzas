@@ -49,6 +49,7 @@ export function record(s, dev, x) {
   if (!t('title')) errs.push('Escribe qué oportunidad era.');
   if (x.status !== 'ignorada' && !t('reason')) errs.push('Escribe por qué lo decidiste.');
   if (x.status === 'aceptada' && !t('thesis')) errs.push('Escribe tu tesis: es lo que después permitirá saber si acertaste por las razones correctas.');
+  if (num(x.amt) < 0 || num(x.price) < 0) errs.push('El monto y el precio no pueden ser negativos.');
   if (errs.length) return { errs };
   return { errs, entry: append(s, dev, { type: 'decision', status: x.status, kind: x.kind || null, title: t('title'), ticker: (t('ticker') || '').toUpperCase() || null, amt: num(x.amt), thesis: t('thesis'), exitIf: t('exitIf'), risks: t('risks'), alternatives: t('alternatives'), reason: t('reason'), info: t('info'), price: num(x.price), cur: x.cur || 'MXN', fx: num(x.fx), years: num(x.years), scen: { pes: num(x.pes), base: num(x.base), opt: num(x.opt) }, bench: { sp: num(x.bench?.sp), cetes: num(x.bench?.cetes), nada: num(x.bench?.nada), cat: num(x.bench?.cat), catName: (x.bench?.catName || '').trim() || null }, ctx: x.ctx || null }) };
 }
@@ -63,7 +64,7 @@ export const related = (s, id, type = null) => all(s).filter(e => e.of === id &&
 // ---------- Seguimiento ----------
 export function followups(s, e, asOf = todayStr()) {
   const done = related(s, e.id, 'seguimiento');
-  return HORIZONS.map(([k, label, days]) => { const due = addDays(e.date, days), f = done.filter(x => x.h === k).at(-1) || null; return { k, label, days, due, done: f, status: f ? 'hecho' : due <= asOf ? 'pendiente' : 'futuro', noise: days < NOISE_DAYS }; });
+  return HORIZONS.map(([k, label, days]) => { const due = addDays(e.date, days), f = done.filter(x => x.h === k).at(-1) || null; return { k, label, days, due, done: f, status: f ? 'hecho' : due > asOf ? 'futuro' : HORIZONS.some(q => q[2] > days && addDays(e.date, q[2]) <= asOf) ? 'perdido' : 'pendiente', noise: days < NOISE_DAYS }; });
 }
 // Pendientes para mostrar: solo el horizonte más reciente vencido de cada decisión (sin saturar)
 export const dueNow = (s, asOf = todayStr()) => entries(s).map(e => ({ e, f: followups(s, e, asOf).filter(f => f.status === 'pendiente').at(-1) })).filter(x => x.f && e2(x, s));
@@ -73,7 +74,10 @@ export function follow(s, dev, id, h, x) {
   const e = all(s).find(q => q.id === id && q.type === 'decision'), hz = HORIZONS.find(q => q[0] === h);
   if (!e || !hz) return { errs: ['Ese registro no existe.'] };
   if (addDays(e.date, hz[2]) > todayStr()) return { errs: ['Todavía no llega esa fecha.'] };
-  if (e.price != null && !(num(x.price) >= 0)) return { errs: ['Escribe el precio actual (0 si perdió todo su valor).'] };
+  // El precio de hoy no sirve para llenar un plazo que ya quedó atrás
+  if (HORIZONS.some(q => q[2] > hz[2] && addDays(e.date, q[2]) <= todayStr())) return { errs: ['Ese plazo ya pasó. Registra el más reciente.'] };
+  const px = num(x.price);
+  if (e.price != null && (px == null || px < 0)) return { errs: ['Escribe el precio actual (0 si perdió todo su valor).'] };
   return { errs: [], entry: append(s, dev, { type: 'seguimiento', of: id, h, days: diffDays(e.date, todayStr()), price: num(x.price), fx: num(x.fx), div: num(x.div), bench: { sp: num(x.sp), cat: num(x.cat), cetes: num(x.cetes) }, thesis: x.thesis || 'nose', note: (x.note || '').trim() || null }) };
 }
 // Resultado total en pesos: precio, dividendos y tipo de cambio. null = falta un dato, no se inventa

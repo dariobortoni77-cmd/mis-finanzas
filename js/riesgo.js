@@ -52,6 +52,12 @@ export function severity(m, scn = 'severa') {
 }
 const r4 = n => Math.round(n * 1e4) / 1e4;
 
+// Mismo sector o institución aunque cambien mayúsculas, acentos o espacios
+const norm = x => C.normTxt(x).trim().replace(/\s+/g, ' ');
+const slot = (o, name) => Object.keys(o).find(k => norm(k) === norm(name)) ?? String(name).trim();
+export const at = (o, name) => (name == null ? 0 : o[slot(o, name)] || 0);
+const plus = (o, name, v) => { const k = slot(o, name); o[k] = r2((o[k] || 0) + v); };
+
 // ---------- Exposición y caída simultánea ----------
 export function exposures(s, asOf = todayStr()) {
   const P = C.blockTotals(s, asOf).patrimonio, v = C.accountValues(s, asOf), missing = [], company = {}, sector = {}, instrument = {}, inst = {};
@@ -70,31 +76,33 @@ export function exposures(s, asOf = todayStr()) {
     if (!p.kind) missing.push({ t: p.ticker, k: 'tipo', msg: `Falta decir si ${p.ticker} es un ETF amplio o de un tema.` });
     if (!isFund(p.kind) && p.kind) company[p.ticker] = r2((company[p.ticker] || 0) + p.value);
     if (p.kind === 'etf_amplio') continue; // repartido entre sectores
-    if (p.sector) sector[p.sector] = r2((sector[p.sector] || 0) + p.value); else { secUnknown += p.value; missing.push({ t: p.ticker, k: 'sector', msg: `Falta el sector de ${p.ticker}.` }); }
+    if (p.sector) plus(sector, p.sector, p.value); else { secUnknown += p.value; missing.push({ t: p.ticker, k: 'sector', msg: `Falta el sector de ${p.ticker}.` }); }
   }
+  for (const p of list) if (isFund(p.kind) && !Object.values(s.etfWeights[p.ticker] || {}).some(w => w?.pct)) missing.push({ t: p.ticker, k: 'composicion', msg: `No se sabe qué empresas hay dentro de ${p.ticker}: no se cuentan en tu límite por empresa.` });
   for (const p of list) for (const [tk, w] of Object.entries(s.etfWeights[p.ticker] || {})) if (w?.pct) company[tk] = r2((company[tk] || 0) + p.value * w.pct / 100);
-  for (const a of s.accounts) if (a.block === 'patrimonio' && !a.archived) { const k = (a.inst || a.name).trim(); inst[k] = r2((inst[k] || 0) + pos(v[a.id].value)); }
+  for (const a of s.accounts) if (a.block === 'patrimonio' && !a.archived) plus(inst, a.inst || a.name, pos(v[a.id].value));
   return { P, list, company, sector, instrument, inst, usd: r2(usd), usdUnknown: r2(usdUnknown), secUnknown: r2(secUnknown), risky: r2(risky), missing };
 }
 // Depósitos por encima de su seguro (por institución)
 function uncovered(s) {
-  const m = O.marketOf(s), b = C.balances(s), by = {}, missing = []; let lost = 0;
+  const m = O.marketOf(s), b = C.balances(s), by = {}, missing = []; let lost = 0, cash = 0;
   for (const a of s.accounts) {
     if (a.archived || a.block === 'negocio' || !['ahorro', 'debito'].includes(a.type) || !(b[a.id] > 0)) continue;
     if (!a.guarantee) { if (a.block === 'patrimonio') missing.push({ t: a.name, k: 'seguro', msg: `No se sabe qué seguro tiene ${a.name}: no se cuenta como pérdida.` }); continue; }
-    const pool = ['ipab', 'prosofipo'].includes(a.guarantee), k = pool ? (a.inst || a.name).trim().toLowerCase() + '|' + a.guarantee : a.id;
-    const q = (by[k] ||= { g: a.guarantee, v: 0, pat: 0, name: a.inst || a.name }); q.v += b[a.id]; if (a.block === 'patrimonio') q.pat += b[a.id];
+    const pool = ['ipab', 'prosofipo'].includes(a.guarantee), k = pool ? norm(a.inst || a.name) + '|' + a.guarantee : a.id;
+    const q = (by[k] ||= { g: a.guarantee, v: 0, pat: 0, liq: 0, name: a.inst || a.name }); q.v += b[a.id]; if (a.block === 'patrimonio') q.pat += b[a.id]; if (a.liq !== 'congelada') q.liq += b[a.id];
   }
   const rows = [];
-  for (const q of Object.values(by)) { const c = O.coverage(q.g, m); if (c == null) { missing.push({ t: q.name, k: 'udi', msg: `Falta el valor de la UDI para saber cuánto cubre el seguro en ${q.name}.` }); continue; } const x = r2(Math.min(q.pat, pos(q.v - c))); if (x > 0) { rows.push({ name: `${q.name}, arriba del seguro`, loss: x }); lost += x; } }
-  return { lost: r2(lost), rows, missing };
+  for (const q of Object.values(by)) { const c = O.coverage(q.g, m); if (c == null) { missing.push({ t: q.name, k: 'udi', msg: `Falta el valor de la UDI para saber cuánto cubre el seguro en ${q.name}.` }); continue; } const x = r2(Math.min(q.pat, pos(q.v - c))); cash += Math.min(q.liq, pos(q.v - c)); if (x > 0) { rows.push({ name: `${q.name}, arriba del seguro`, loss: x }); lost += x; } }
+  return { lost: r2(lost), cash: r2(cash), rows, missing };
 }
 export function stress(s, scn = 'severa', x = exposures(s)) {
   const rows = [], missing = [], q = STRESS[scn]; let lost = 0;
   for (const p of x.list) { const k = p.cash ? q.fx : severity(p, scn); if (k == null) { missing.push(p.ticker); rows.push({ ticker: p.ticker, name: p.name, value: p.value, pct: 1, loss: p.value, unknown: true }); lost += p.value; continue; } const l = r2(p.value * k); lost += l; rows.push({ ticker: p.ticker, name: p.name, value: p.value, pct: k, loss: l }); }
   const u = uncovered(s); if (q.dep) { lost += u.lost; rows.push(...u.rows); }
   lost = r2(lost);
-  return { name: q.name, why: q.why, rows, lost, left: r2(x.P - lost), pct: x.P > 0 ? lost / x.P : 0, recover: x.P > lost ? lost / (x.P - lost) : null, missing, notes: q.dep ? u.missing : [] };
+  // cashLost: efectivo disponible hoy que se perdería, en cualquier bloque (no solo el patrimonio)
+  return { name: q.name, why: q.why, rows, lost, cashLost: q.dep ? u.cash : 0, left: r2(x.P - lost), pct: x.P > 0 ? lost / x.P : 0, recover: x.P > lost ? lost / (x.P - lost) : null, missing, notes: q.dep ? u.missing : [] };
 }
 
 // ---------- Límites aprobados ----------
@@ -102,27 +110,27 @@ export function stress(s, scn = 'severa', x = exposures(s)) {
 // Bajar el riesgo aplica de inmediato; subirlo, 7 días después.
 export const history = s => (s.wealth?.limits || []).slice().sort((a, b) => a.at - b.at || String(a.id).localeCompare(String(b.id)));
 export function activeLimits(s, at = null) {
-  // El reloj de otro dispositivo puede ir adelantado: lo ya guardado siempre cuenta
-  const hs = history(s); at ??= Math.max(Date.now(), hs.at(-1)?.at || 0);
-  const h = hs.filter(r => r.at <= at); if (!h.length) return null;
-  const cur = {}, since = {}, pend = {}; let first = true, off = false, last = null;
-  const mature = t => { for (const f in pend) if (pend[f].from <= t) { cur[f] = pend[f].v; since[f] = C.ymd(new Date(pend[f].from)); delete pend[f]; } };
+  // El reloj de otro dispositivo puede ir adelantado: lo ya guardado cuenta, pero no acorta ninguna espera
+  const hs = history(s), h = at == null ? hs : hs.filter(r => r.at <= at); at ??= Date.now(); if (!h.length) return null;
+  const cur = {}, since = {}, pend = {}; let reals = []; let first = true, off = false, last = null;
+  const mature = t => { for (const f in pend) if (pend[f].from <= t) { cur[f] = pend[f].v; since[f] = C.ymd(new Date(pend[f].from)); if (f === 'preserveReal') reals = [{ v: cur[f], since: since[f] }]; delete pend[f]; } };
   for (const r of h) {
-    mature(r.at);
+    mature(Math.min(r.at, at));
     if (r.off) { off = true; continue; }
     off = false; last = r;
     for (const f in FIELDS) {
       const v = r.values[f] ?? null;
-      if (first) { cur[f] = v; since[f] = r.date; continue; }
+      if (first) { cur[f] = v; since[f] = r.date; if (f === 'preserveReal') reals = [{ v, since: r.date }]; continue; }
       const c = looser(f, cur[f], v);
       if (c > 0) { if (pend[f]?.v !== v) pend[f] = { v, from: r.at + WAIT_DAYS * 864e5 }; }
-      else { delete pend[f]; if (c < 0) { cur[f] = v; since[f] = r.date; } }
+      else { delete pend[f]; if (c < 0) { cur[f] = v; since[f] = r.date; if (f === 'preserveReal') reals.push({ v, since: r.date }); } }
     }
     first = false;
   }
   mature(at);
   const until = last ? addDays(last.date, VALID_DAYS) : null, today = C.ymd(new Date(at));
-  return { values: cur, since, pending: Object.entries(pend).map(([f, p]) => ({ field: f, label: FIELDS[f].label, v: p.v, from: C.ymd(new Date(p.from)) })), off, expired: !!until && today > until, until, id: last?.id || null, date: last?.date || null, answers: last?.answers || {}, usable: !off && !!last && today <= until };
+  // reals: pedir conservar más no borra lo que ya creció el piso anterior con la inflación
+  return { values: cur, since, reals, pending: Object.entries(pend).map(([f, p]) => ({ field: f, label: FIELDS[f].label, v: p.v, from: C.ymd(new Date(p.from)) })), off, expired: !!until && today > until, until, id: last?.id || null, date: last?.date || null, answers: last?.answers || {}, usable: !off && !!last && today <= until };
 }
 // Gastos indispensables: promedio de los últimos 3 meses completos con gastos (solo como referencia)
 export function essentialsHint(s, asOf = todayStr()) {
@@ -149,7 +157,7 @@ export function capacity(s, L, lay = layers(s)) {
 // Piso que se quiere conservar hoy: el mayor entre pesos y poder de compra. null = falta la inflación
 export function preserveFloor(s, act, asOf = todayStr()) {
   const L = act.values, inf = R.inflation(s); if (L.preserveReal > 0 && inf == null) return null;
-  const real = L.preserveReal > 0 ? r2(L.preserveReal * Math.pow(1 + inf / 100, pos(diffDays(act.since.preserveReal, asOf)) / 365)) : 0;
+  const real = L.preserveReal > 0 ? Math.max(...act.reals.map(q => r2((q.v || 0) * Math.pow(1 + inf / 100, pos(diffDays(q.since, asOf)) / 365)))) : 0;
   return Math.max(L.preserveNominal || 0, real);
 }
 
@@ -201,7 +209,7 @@ export function check(s, act = activeLimits(s)) {
   if (!act) return [];
   const L = act.values, lay = layers(s), x = exposures(s), st = stress(s, 'severa', x), P = x.P, out = [], em = emergency(s, L, lay);
   const add = (key, label, limit, value, u, ok) => out.push({ key, label, limit, value: r2(value), u, ok });
-  const top = (key, by, extra = 0, unk = false) => { if (L[key] == null) return; const e = Object.entries(by).sort((a, b) => b[1] - a[1])[0], val = P > 0 ? ((e?.[1] || 0) + extra) / P * 100 : 0; add(key, FIELDS[key].label + (e ? ` (${e[0]})` : ''), L[key], val, '%', val <= L[key] + 0.01 ? true : unk && (e?.[1] || 0) / P * 100 <= L[key] ? null : false); };
+  const top = (key, by, extra = 0, unk = false) => { if (L[key] == null) return; const e = Object.entries(by).sort((a, b) => b[1] - a[1])[0], val = P > 0 ? ((e?.[1] || 0) + extra) / P * 100 : 0; add(key, FIELDS[key].label + (e ? ` (${e[0]})` : ''), L[key], val, '%', val <= L[key] + 1e-6 ? true : unk && (e?.[1] || 0) / P * 100 <= L[key] ? null : false); };
   add('emergencia', 'Fondo de emergencia', em.target, em.has, '$', em.target == null ? null : em.ok);
   add('liquidMin', FIELDS.liquidMin.label, L.liquidMin || 0, spare(lay), '$', spare(lay) >= (L.liquidMin || 0) - 0.01);
   for (const r of st.rows) if (r.ticker && r.loss > L.lossIdea + 0.01) add('lossIdea', `${FIELDS.lossIdea.label} (${r.ticker})`, L.lossIdea, r.loss, '$', false);
@@ -210,7 +218,10 @@ export function check(s, act = activeLimits(s)) {
   add('riskCapital', FIELDS.riskCapital.label, L.riskCapital, x.risky, '$', x.risky <= L.riskCapital + 0.01);
   const fl = preserveFloor(s, act); if (fl === null || fl > 0) add('preserve', 'Patrimonio que quieres conservar, aun en una caída', fl, st.left, '$', fl == null ? null : st.left >= fl - 0.01);
   top('maxCompany', x.company); top('maxSector', x.sector, x.secUnknown, x.secUnknown > 0); top('maxInstrument', x.instrument); top('maxInst', x.inst);
-  if (L.maxFx != null) { const val = P > 0 ? (x.usd + x.usdUnknown) / P * 100 : 0; add('maxFx', FIELDS.maxFx.label, L.maxFx, val, '%', val <= L.maxFx + 0.01 ? true : P > 0 && x.usd / P * 100 <= L.maxFx ? null : false); }
+  if (L.maxFx != null) { const val = P > 0 ? (x.usd + x.usdUnknown) / P * 100 : 0; add('maxFx', FIELDS.maxFx.label, L.maxFx, val, '%', val <= L.maxFx + 1e-6 ? true : P > 0 && x.usd / P * 100 <= L.maxFx ? null : false); }
+  // Con datos que faltan, "dentro" no se puede afirmar
+  const noPrice = x.missing.some(m => m.k === 'precio'), noMix = x.missing.some(m => m.k === 'composicion');
+  for (const c of out) if (c.ok === true && ((noPrice && !['emergencia', 'liquidMin'].includes(c.key)) || (noMix && c.key === 'maxCompany'))) c.ok = null;
   if (L.maxBusiness != null) add('maxBusiness', FIELDS.maxBusiness.label, L.maxBusiness, lay.negocio, '$', lay.negocio <= L.maxBusiness + 0.01);
   return out;
 }

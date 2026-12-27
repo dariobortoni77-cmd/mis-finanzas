@@ -50,6 +50,10 @@ function unionBy(a = [], b = [], pick) {
 // Versión que manda tras un borrado o restauración: se conserva completa y solo se le
 // agregan los movimientos que el otro dispositivo creó DESPUÉS de ese borrado/restauración
 // (si sus cuentas existen), para no perder nada registrado en el inter.
+// Límites y diario son historial: restaurar un respaldo no los borra ni acorta la espera de 7 días.
+// Solo un borrado total (marca 'wiped') elimina lo anterior.
+const history = (win, w) => { const W = win.setupDone ? win.wealth?.cfg?.wiped?.v || 0 : win.resetAt || 0, keep = l => (l || []).filter(x => (x.at || 0) > W); return { limits: keep(w?.limits), journal: keep(w?.journal) }; };
+export const keepHistory = (next, prev) => (prev?.wealth && next.setupDone ? { ...next, wealth: mergeWealth(next.wealth, { refs: [], reserves: [], products: [], cfg: {}, ...history(next, prev.wealth) }) } : next);
 function adopt(win, lose) {
   const R = win.resetAt || 0;
   const ids = new Set((win.tx || []).map(t => t.id));
@@ -58,7 +62,7 @@ function adopt(win, lose) {
   const w = lose.wealth, late = w && {
     refs: (w.refs || []).filter(x => (x.at || 0) > R), reserves: (w.reserves || []).filter(x => (x.at || 0) > R), products: (w.products || []).filter(x => (x.upd || 0) > R),
     cfg: Object.fromEntries(Object.entries(w.cfg || {}).filter(([, x]) => (x?.upd || 0) > R)),
-    plans: (w.plans || []).filter(x => (x.upd || 0) > R), limits: (w.limits || []).filter(x => (x.at || 0) > R), journal: (w.journal || []).filter(x => (x.at || 0) > R)
+    plans: (w.plans || []).filter(x => (x.upd || 0) > R), ...history(win, w)
   };
   const more = late && (late.refs.length || late.reserves.length || late.products.length || late.plans.length || late.limits.length || late.journal.length || Object.keys(late.cfg).length);
   if (!extra.length && !more) return win;

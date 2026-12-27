@@ -112,11 +112,11 @@ export function origin(s, asOf = todayStr()) {
   const inside = r2(realized - used), unrealized = r2(y.unrealizedGain + y.unrealizedLoss);
   const rest = r2(pt.value - inside - unrealized - y.adj), known = !pt.histUnknown;
   const capital = known ? pt.netContrib : rest, other = known ? r2(rest - pt.netContrib) : 0;
-  const reserved = r2(d.reserved.left - (d.reserveShort || 0)), enjoy = d.available;
+  const reserved = r2(d.reserved.left - (d.reserveShort || 0)), enjoy = d.available, rest2 = enjoy == null ? null : r2(inside - reserved - enjoy);
   return {
     value: pt.value, known, capital, inside, unrealized, adj: y.adj, other,
-    // Reparto de lo realizado: retirado + reservado + disponible + reinvertido = realizado
-    realized, used, reserved, enjoy, reinvested: r2(inside - reserved - (enjoy || 0)),
+    // Reparto: retirado + reservado + disponible + reinvertido − lo que salió de tu capital = realizado. null = no se puede separar
+    realized, used, reserved, enjoy, reinvested: rest2 == null ? null : pos(rest2), overused: rest2 == null ? null : pos(-rest2),
     // Piso que proteges (nominal + inflación). No se suma: se compara contra el valor.
     floor: d.protected, floorBase: d.base ?? null, floorIndex: d.index ?? null, mode: d.mode, margin: d.protected == null ? null : r2(pt.value - d.protected),
     missing: d.missing, estimated: y.estimated, pending: y.unrealizedPending, quality: d.quality
