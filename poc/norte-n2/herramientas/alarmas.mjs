@@ -1,0 +1,12 @@
+// Ensayo con reloj y alarmas reales y el programa exacto que se publicaría (sin ensayo.js). También mata el proceso completo a mitad de la carga.
+// node herramientas/alarmas.mjs principal|fallas MINUTOS
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare'; import fs from 'node:fs'; import { DatabaseSync } from 'node:sqlite'; import { E, compila, config } from './config.mjs';
+const b = process.argv[2] ?? 'principal', minutos = +(process.argv[3] ?? 3), DIA = 864e5, dir = E + 'bases/real-' + b, t0 = Date.now(); fs.rmSync(dir, { recursive: true, force: true });
+const D0 = Math.floor(t0 / DIA) * DIA - 8 * DIA, cfg = { ...config(b, D0), RITMO: 20, CIERRE: t0 + minutos * 6e4 };
+const abre = () => new Miniflare(convertV4MiniflareOptions({ name: b, modules: true, script: compila(b), compatibilityDate: '2026-12-01', bindings: { CONFIG: JSON.stringify(cfg) }, durableObjects: Object.fromEntries((b === 'fallas' ? ['Base', 'Fuente', 'Testigo'] : ['Base', 'Fuente']).map(c => [c.toUpperCase(), { className: c, useSQLite: true }])), resourcePersistencePath: dir, unsafeTriggerHandlers: true }));
+const lee = q => { const d = `${dir}/do/${b}-Base/`, db = new DatabaseSync(d + fs.readdirSync(d).find(x => /^[0-9a-f]{64}\.sqlite$/.test(x)), { readOnly: true }); try { return db.prepare(q).all(); } finally { db.close(); } }, duerme = ms => new Promise(r => setTimeout(r, ms));
+let mf = abre(); const w = async () => (await mf.getWorker()).scheduled({ cron: '* * * * *' }); await w(); await duerme(6000);
+console.log('antes de matar el proceso:', lee('SELECT count(*) dias FROM dias')[0].dias, 'días'); await mf.dispose(); await duerme(1500); mf = abre();
+await w(); const lapso = 5000; let hechas = 0; while (Date.now() < cfg.CIERRE + 8000) { await duerme(lapso); const n = lee("SELECT count(*) c FROM noches WHERE etapa IN ('hecha','sin mercado')")[0].c; if (n !== hechas) { hechas = n; console.log(((Date.now() - t0) / 1000 | 0) + ' s:', n, 'etapas terminadas'); } if (n === 8 && b === 'principal') break; }
+const filas = lee('SELECT count(*) c FROM bitacora')[0].c; await w().catch(() => {}); await duerme(15000); console.log('filas de bitácora al terminar y 15 s después:', filas, lee('SELECT count(*) c FROM bitacora')[0].c);
+await mf.dispose(); for (const x of lee('SELECT n, etapa, arranques, round((fin - inicio) / 1000.0) seg, det FROM noches')) console.log(JSON.stringify(x)); for (const x of lee("SELECT noche, paso, res, det FROM bitacora WHERE res <> 'ok' OR paso IN ('cierre', 'restauración')")) console.log(JSON.stringify(x));

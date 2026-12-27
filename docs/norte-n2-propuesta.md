@@ -1,6 +1,6 @@
 # Norte N2 · Prueba de estabilidad de siete noches: propuesta
 
-27 de diciembre de 2026. **Estado: por autorizar. No se ha creado ningún recurso.**
+27 de diciembre de 2026. **Estado: ensayo local autorizado y terminado; despliegue por autorizar. No se ha creado ningún recurso.** Los topes y cambios vigentes están en `norte-n2-ensayo-local.md`.
 
 **Marcas:** [M] medido en Cloudflare · [L] leído en documentación oficial · [E] estimado.
 
@@ -75,7 +75,7 @@ Comprobación de tamaño en este equipo, no en Cloudflare: 1,500 empresas ocupan
 
 **Crecimiento:** 3,000, 6,000 y 11,500 empresas con 504 días, una medida por noche desde la noche 2. Si una falla, no intenta la siguiente.
 
-**Cuando la clave ya no haga falta para arrancar, termina mi participación.** Todo corre en Cloudflare. Claude no consulta, no vigila y no consume durante la semana.
+**Una vez publicados los programas, termina mi participación.** Todo corre en Cloudflare. Claude no consulta, no vigila y no consume durante la semana.
 
 ## 4. Cómo se detiene sola
 
@@ -91,12 +91,12 @@ Al terminar quedan guardados los programas y los datos, sin ejecutar nada. **No 
 
 | Recurso | Uso esperado por día [E] | Freno propio | Cuota gratuita [L] |
 |---|---|---|---|
-| Renglones escritos | menos de 10,000 | 60,000 (20,000 por base) | 100,000 |
-| Renglones leídos | menos de 100,000 | 3 millones (1 millón por base) | 5 millones |
-| Solicitudes a Durable Objects | menos de 3,000 | 20,000 | 100,000 |
-| Tiempo activo | menos de 200 GB-s | 2,000 GB-s, calculado por el programa | 13,000 GB-s |
-| Almacenamiento total | cerca de 100 MB | 500 MB | 5 GB |
-| Tareas programadas | 3 | 3 | 5 |
+| Renglones escritos | menos de 20,000 | 70,000 (20,000 + 20,000 + 30,000) | 100,000 |
+| Renglones leídos | menos de 600,000 | 3.5 millones (1 + 1 + 1.5) | 5 millones |
+| Solicitudes a Durable Objects | menos de 3,000 | 18,000 | 100,000 |
+| Tiempo activo | menos de 200 GB-s | 1,800 GB-s, calculado por el programa | 13,000 GB-s |
+| Almacenamiento total | cerca de 150 MB | 420 MB | 5 GB |
+| Tareas programadas | 3 o 4 | 4 | 5 |
 
 - Costo: $0. Si algo pide tarjeta o cambio de plan, me detengo.
 - Los frenos están por debajo de 70% de cada cuota, como pide el plan maestro. Agotar los renglones impediría arrancar a todos los Durable Objects hasta las 00:00 UTC [L].
