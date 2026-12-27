@@ -27,7 +27,7 @@ function persist(key, name, value) {
   const dek = DEK; if (!dek) return wq;
   const j = value == null ? null : JSON.stringify(value);
   wq = wq.then(async () => {
-    try { if (j == null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(await V.encryptJSON(dek, j, name))); }
+    try { const box = j == null ? null : JSON.stringify(await V.encryptJSON(dek, j, name)); if (stale()) return; if (box == null) localStorage.removeItem(key); else localStorage.setItem(key, box); }
     catch (e) { toast('No se pudo guardar. Haz un respaldo desde Plan.'); }
   });
   return wq;
@@ -35,14 +35,20 @@ function persist(key, name, value) {
 // El estado puede estar abierto en otra pestaña: antes de escribir se une con lo que haya guardado la otra,
 // para que ninguna pise a la otra.
 let lastRaw = null;
+// Cada borrado cambia esta marca: las demás pestañas dejan de escribir y se recargan, para no regresar lo borrado
+const VEPOCH = 'mf-epoca'; let epoch = null;
+const stale = () => localStorage.getItem(VEPOCH) !== epoch;
+function newEpoch() { try { localStorage.setItem(VEPOCH, uid()); } catch (e) { /* sin espacio */ } epoch = localStorage.getItem(VEPOCH); }
 function persistState() {
   const dek = DEK; if (!dek) return wq;
   let j = JSON.stringify(S);
   wq = wq.then(async () => {
     try {
+      if (S && DEK === dek) j = JSON.stringify(S);
       for (let i = 0; i < 20; i++) {
         j = (await absorb(dek, j)) || j;
         const seen = lastRaw, raw = JSON.stringify(await V.encryptJSON(dek, j, 'state'));
+        if (stale()) return location.reload();
         if (localStorage.getItem(VDATA) !== seen) continue; // la otra pestaña guardó justo ahora
         await makeRoom(dek, () => localStorage.setItem(VDATA, raw));
         lastRaw = raw; return;
@@ -52,40 +58,53 @@ function persistState() {
   });
   return wq;
 }
-// Si otra pestaña guardó algo distinto, lo une y devuelve el resultado; si no, null
-async function absorb(dek, mine) {
-  const raw = localStorage.getItem(VDATA);
-  if (raw === lastRaw || !raw) { lastRaw = raw; return null; }
-  let other = null; try { other = await V.decryptJSON(dek, JSON.parse(raw), 'state'); } catch (e) { /* de otra bóveda: no se mezcla */ }
+// Si otra pestaña guardó algo distinto, lo une y devuelve el resultado; si no, null.
+// seen: lo que avisó la otra pestaña; puede ser más nuevo que lo que esta alcanza a leer
+async function absorb(dek, mine, seen = null) {
+  const raw = localStorage.getItem(VDATA), text = seen || raw;
+  if (stale() || !text || (!seen && raw === lastRaw)) { lastRaw = raw; return null; }
+  let other = null; try { other = await V.decryptJSON(dek, JSON.parse(text), 'state'); } catch (e) { /* de otra bóveda: no se mezcla */ }
   lastRaw = raw;
-  if (!other) return null;
-  const open = S && DEK === dek, next = Sync.merge(open ? S : JSON.parse(mine), other);
+  if (!other || stale()) return null;
+  const open = S && DEK === dek; if (!open && !mine) return null;
+  const next = Sync.merge(open ? S : JSON.parse(mine), other);
   if (open) adoptState(next);
   return Sync.same(next, other) ? null : JSON.stringify(open ? S : next);
 }
-// Sin espacio: se quitan primero las copias automáticas más viejas; lo que acabas de registrar tiene prioridad
+// Sin espacio se quitan copias automáticas: primero las diarias más viejas, luego las especiales más viejas.
+// La última copia especial (la que permite deshacer una restauración) se conserva al menos 7 días.
+function dropSnap() {
+  const old = SNAPS.slice().sort((a, b) => a.at - b.at), sp = old.filter(x => x.reason), last = sp.at(-1);
+  const out = old.find(x => !x.reason) || sp.find(x => x !== last) || (last && last.at < Date.now() - 7 * 864e5 ? last : null);
+  if (out) SNAPS = SNAPS.filter(x => x !== out);
+  return !!out;
+}
 async function makeRoom(dek, write) {
   for (;;) {
     try { return write(); } catch (e) {
-      if (SNAPS.length < 2 || DEK !== dek) throw e;
-      SNAPS = SNAPS.slice().sort((a, b) => b.at - a.at).slice(0, -1);
+      if (DEK !== dek || !dropSnap()) throw e;
       const box = JSON.stringify(await V.encryptJSON(dek, JSON.stringify(SNAPS), 'snaps'));
       try { localStorage.setItem(VSNAP, box); } catch (x) { /* sigue sin caber: se quita otra */ }
     }
   }
 }
+// Devuelve si las copias quedaron guardadas de verdad
 function persistSnaps() {
-  const dek = DEK, j = JSON.stringify(SNAPS); if (!dek) return wq;
+  const dek = DEK; let j = JSON.stringify(SNAPS), ok = false; if (!dek) return Promise.resolve(false);
   wq = wq.then(async () => {
-    const box = JSON.stringify(await V.encryptJSON(dek, j, 'snaps'));
-    try { localStorage.setItem(VSNAP, box); }
-    catch (e) { await makeRoom(dek, () => { if (j === JSON.stringify(SNAPS)) throw e; }).catch(() => {}); } // las copias caben o se acortan; tus datos ya están guardados
-  });
-  return wq;
+    for (;;) {
+      if (DEK === dek) j = JSON.stringify(SNAPS);
+      const box = JSON.stringify(await V.encryptJSON(dek, j, 'snaps'));
+      if (stale()) return;
+      try { localStorage.setItem(VSNAP, box); ok = true; return; } catch (e) { if (DEK !== dek || !dropSnap()) return; }
+    }
+  }).catch(() => {});
+  return wq.then(() => ok);
 }
 addEventListener('storage', e => {
-  const dek = DEK; if (e.key !== VDATA || !dek) return;
-  wq = wq.then(async () => { if (S && DEK === dek && await absorb(dek, null)) persistState(); }).catch(() => {});
+  const dek = DEK; if (!dek) return;
+  if (e.key === VEPOCH) return stale() && location.reload();
+  if (e.key === VDATA && e.newValue) wq = wq.then(async () => { if (S && DEK === dek && await absorb(dek, null, e.newValue)) persistState(); }).catch(() => {});
 });
 const readVault = () => { try { return JSON.parse(localStorage.getItem(VKEY) || 'null'); } catch (e) { return null; } };
 const saveVault = () => localStorage.setItem(VKEY, JSON.stringify(VAULT));
@@ -135,7 +154,7 @@ function adoptState(next) {
   if (Sync.same(next, S)) return false;
   const reset = (next.resetAt || 0) > (S.resetAt || 0) && S.setupDone;
   if (reset) {
-    snapshot('Antes de recibir un borrado o restauración de otro dispositivo');
+    snapshot('Antes de recibir un borrado o restauración de otro dispositivo').then(ok => { if (!ok) toast('No hubo espacio para guardar la copia de lo que tenías antes de la restauración.'); });
     const has = new Set((next.tx || []).map(t => t.id)), n = C.liveTx(S).filter(t => !has.has(t.id)).length;
     toast(n ? `Llegó una restauración de otro dispositivo. ${n} movimiento${n > 1 ? 's' : ''} de aquí no ${n > 1 ? 'están' : 'está'} en ella: sigue${n > 1 ? 'n' : ''} en Copias automáticas.` : 'Llegó una restauración de otro dispositivo.');
   }
@@ -150,7 +169,7 @@ const ATAJO_ON = false;
 // Una sola sincronización a la vez. Si algo cambia a la mitad, al terminar se hace otra. Devuelve si quedó al día
 function syncNow() {
   if (running) { again = true; return running; }
-  running = (async () => { let ok; do { again = false; ok = await syncRun(); } while (ok && again); return ok; })().finally(() => { running = null; });
+  running = (async () => { let ok; do { again = false; ok = await syncRun(); } while (again); return ok; })().finally(() => { running = null; });
   return running;
 }
 const sameRepo = (a, b) => !!a && !!b && ['owner', 'repo', 'token', 'key'].every(k => a[k] === b[k]);
@@ -322,20 +341,23 @@ function rerenderQuiet() { render(); }
 // Viven aparte del estado principal; borrar los datos no las borra.
 const snapList = () => SNAPS;
 function snapshot(reason = '') {
-  if (!S || !S.setupDone || !DEK) return;
+  if (!S || !S.setupDone || !DEK) return Promise.resolve(false);
   try {
     let list = snapList().map(x => ({ at: x.at || Date.parse(x.date + 'T12:00:00'), reason: x.reason || '', ...x }));
     if (!reason) list = list.filter(x => x.reason || x.date !== todayStr());
     list.unshift({ at: Date.now(), date: todayStr(), reason, data: JSON.parse(JSON.stringify(S)) });
     const daily = list.filter(x => !x.reason).slice(0, 5), special = list.filter(x => x.reason).slice(0, 5);
     SNAPS = [...daily, ...special].sort((a, b) => b.at - a.at);
-    persistSnaps();
-  } catch (e) { /* sin espacio: se conserva el estado principal */ }
+    return persistSnaps();
+  } catch (e) { return Promise.resolve(false); }
 }
 // Reemplaza todos los datos (restaurar copia o respaldo, borrar). Marca un reinicio para
 // que esta versión mande en todos los dispositivos sincronizados.
-function replaceState(next, reason) {
-  snapshot(reason);
+// Primero confirma que la copia de lo actual quedó guardada; si no cabe, no cambia nada (salvo borrado definitivo).
+async function replaceState(next, reason, noCopy = false) {
+  if (S.setupDone && !noCopy && !await snapshot(reason)) { toast('No cambié nada: no hay espacio para guardar antes una copia de tus datos. Crea un respaldo y borra copias viejas.'); return false; }
+  if (!S || !DEK) return false;
+  next = JSON.parse(JSON.stringify(next)); // la copia guardada no debe cambiar con lo que registres después
   const was = S.resetAt;
   S = Sync.keepHistory(migrate(next), S);
   S.resetAt = Math.max(C.now(), (was || 0) + 1); // aunque el reloj del otro dispositivo vaya adelantado
@@ -351,7 +373,7 @@ function snapsSheet() {
     $$('[data-snap]', sh).forEach(b => b.onclick = () => {
       const x = list[+b.dataset.snap];
       openSheet('Restaurar copia', `<p>Tus datos actuales se reemplazarán por la copia del ${esc(new Date(x.at || Date.parse(x.date)).toLocaleString('es-MX'))}. Antes se guardará una copia de lo que tienes ahora.</p><div class="btns" style="margin-top:14px"><button class="btn" id="snok">Restaurar esta copia</button></div>`, s2 => {
-        $('#snok', s2).onclick = () => { replaceState(x.data, 'Antes de restaurar una copia'); closeSheet(); location.hash = 'inicio'; render(); toast('Copia restaurada'); };
+        $('#snok', s2).onclick = async e => { e.currentTarget.disabled = true; if (!await replaceState(x.data, 'Antes de restaurar una copia')) return closeSheet(); closeSheet(); location.hash = 'inicio'; render(); toast('Copia restaurada'); };
       });
     });
   });
@@ -763,7 +785,7 @@ function msiPrevSheet(accId) {
     <label class="field" style="margin-top:12px"><span>Descripción</span><input id="md" placeholder="Ej. Bicicleta"></label>
     <div class="row2"><label class="field"><span>Mensualidad</span><input id="mm" inputmode="decimal"></label><label class="field"><span>Mensualidades que faltan</span><input id="ml" inputmode="numeric"></label></div>
     <p class="err" id="me"></p><div class="btns"><button class="btn" id="ms">Agregar</button></div>`, sh => {
-    $$('[data-mx]', sh).forEach(b => b.onclick = () => { S.accounts.find(x => x.id === accId).msiPrev = list.filter((_, i) => i !== +b.dataset.mx); closeSheet(); rerender(); });
+    $$('[data-mx]', sh).forEach(b => b.onclick = () => { const now = S.accounts.find(x => x.id === accId), l = now.msiPrev || [], k = l.findIndex(m => JSON.stringify(m) === JSON.stringify(list[+b.dataset.mx])); now.msiPrev = l.filter((_, i) => i !== k); closeSheet(); rerender(); });
     $('#ms', sh).onclick = () => {
       const m = { desc: $('#md', sh).value.trim() || 'Compra a meses', monthly: num($('#mm', sh).value), left: Math.round(num($('#ml', sh).value) || 0), since: todayStr() };
       if (!(m.monthly > 0) || !(m.left > 0)) return $('#me', sh).textContent = 'Escribe la mensualidad y cuántas faltan.';
@@ -1507,11 +1529,15 @@ function bPlan(v) {
       <label class="toggle"><span>Borrado definitivo: eliminar también las copias automáticas de este dispositivo</span><input type="checkbox" class="sw" id="wdef"></label>
       <p class="small">Sin esta opción el borrado es recuperable desde Copias automáticas. Con ella no se puede deshacer desde la app${sync ? ' (en GitHub quedan versiones anteriores cifradas en el historial)' : ''}. Te conviene crear antes un respaldo.</p>
       <p style="margin-top:12px">Escribe <b>BORRAR</b> para confirmar.</p><label class="field" style="margin-top:8px"><input id="wc" autocomplete="off"></label><div class="btns"><button class="btn danger" id="wk">Borrar definitivamente</button></div>`, sh => {
-      $('#wk', sh).onclick = () => {
+      $('#wk', sh).onclick = async () => {
         if ($('#wc', sh).value.trim().toUpperCase() !== 'BORRAR') return;
-        if (sync && !$('#wall', sh).checked) { snapshot('Antes de borrar'); setSyncCfg(null); S = C.emptyState(); save(); }
-        else replaceState(C.emptyState(), 'Antes de borrar');
-        if ($('#wdef', sh).checked) { SNAPS = []; persist(VSNAP, 'snaps', null); }
+        const def = $('#wdef', sh).checked, solo = sync && !$('#wall', sh).checked; $('#wk', sh).disabled = true;
+        if (S.setupDone && !def && !await snapshot('Antes de borrar')) { closeSheet(); return toast('No borré nada: no hay espacio para guardar antes una copia. Elige el borrado definitivo o crea un respaldo.'); }
+        if (!S || !DEK) return;
+        await wq; newEpoch();
+        if (solo) { setSyncCfg(null); S = C.emptyState(); save(); }
+        else await replaceState(C.emptyState(), '', true);
+        if (def) { SNAPS = []; persist(VSNAP, 'snaps', null); }
         closeSheet(); location.hash = ''; render();
       };
     });
@@ -1792,7 +1818,7 @@ async function migrateToVault(pw) {
 }
 async function openVault(dek) {
   await wq; // que termine de guardarse lo último antes de volver a leer
-  lastRaw = localStorage.getItem(VDATA);
+  lastRaw = localStorage.getItem(VDATA); epoch = localStorage.getItem(VEPOCH);
   const st = await readBox(dek, VDATA, 'state');
   CFG = await readBox(dek, VSYNC, 'sync');
   SNAPS = (await readBox(dek, VSNAP, 'snaps')) || [];
@@ -1839,7 +1865,7 @@ function showLock(auto = true) {
   const lf = $('#lf', v);
   if (lf) { lf.onclick = () => go(faceUnlock, lf); if (auto) setTimeout(() => lf.click(), 250); }
   $('#lreset', v).onclick = () => openSheet('Empezar de cero', `<p>Se borrarán los datos cifrados de <b>este dispositivo</b>. No se borra nada en GitHub ni en tus respaldos. Escribe <b>BORRAR</b> para confirmar.</p><label class="field" style="margin-top:12px"><input id="rc" autocomplete="off"></label><div class="btns"><button class="btn danger" id="rk">Borrar este dispositivo</button></div>`, sh => {
-    $('#rk', sh).onclick = () => { if ($('#rc', sh).value.trim().toUpperCase() !== 'BORRAR') return; [VKEY, VDATA, VSYNC, VSNAP].forEach(k => localStorage.removeItem(k)); VAULT = null; closeSheet(); showProtect(); };
+    $('#rk', sh).onclick = () => { if ($('#rc', sh).value.trim().toUpperCase() !== 'BORRAR') return; newEpoch(); [VKEY, VDATA, VSYNC, VSNAP].forEach(k => localStorage.removeItem(k)); VAULT = null; closeSheet(); showProtect(); };
   });
 }
 
@@ -1915,7 +1941,7 @@ function secSheet(first = false) {
       const plain = [[KEY, S], [SKEY, CFG], [SNAP, SNAPS]];
       for (const [k, val] of plain) val == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(val));
       if (plain.some(([k, val]) => val != null && localStorage.getItem(k) !== JSON.stringify(val))) { plain.forEach(([k]) => localStorage.removeItem(k)); return er.textContent = 'No se pudo verificar la copia sin cifrar. No cambié nada.'; }
-      [VKEY, VDATA, VSYNC, VSNAP].forEach(k => localStorage.removeItem(k));
+      newEpoch(); [VKEY, VDATA, VSYNC, VSNAP].forEach(k => localStorage.removeItem(k));
       DEK = null; S = null; VAULT = null; closeSheet();
       gateShell('<h1 class="title" style="font-size:30px;margin-top:40px">Cifrado quitado</h1><p class="lead">Tus datos quedaron sin cifrar en este dispositivo. Si abres esta versión otra vez, te pedirá crear una contraseña.</p>');
     };
@@ -1951,7 +1977,7 @@ function restoreFlow(text) {
   let info;
   try { info = V.inspectBackup(text); } catch (e) { return toast(e.message); }
   const confirmReplace = d => openSheet('Restaurar respaldo', `<p>El respaldo tiene ${d.tx.filter(t => !t.del).length} movimientos y ${d.accounts.length} cuentas. Reemplazará lo que hay ahora${syncCfg() ? ' en todos tus dispositivos' : ''}. Antes se guarda una copia automática de lo actual.</p>${info.kind === 'legacy' ? '<p class="note warn" style="margin-top:10px">Este respaldo es de una versión anterior y está sin cifrar. Después de restaurarlo, crea uno cifrado y borra el archivo viejo.</p>' : ''}<div class="btns"><button class="btn" id="ok">Restaurar</button></div>`, sh => {
-    $('#ok', sh).onclick = () => { replaceState(d, 'Antes de restaurar un respaldo'); closeSheet(); render(); toast('Respaldo restaurado. Si te equivocaste, ve a Copias automáticas.'); };
+    $('#ok', sh).onclick = async e => { e.currentTarget.disabled = true; if (!await replaceState(d, 'Antes de restaurar un respaldo')) return closeSheet(); closeSheet(); render(); toast('Respaldo restaurado. Si te equivocaste, ve a Copias automáticas.'); };
   });
   if (info.kind === 'legacy') return confirmReplace(info.data);
   openSheet('Abrir respaldo cifrado', `<label class="field"><span>Contraseña del respaldo</span><input id="rp" type="password" autocomplete="current-password"></label><p class="err" id="re"></p><div class="btns"><button class="btn" id="rok">Abrir</button></div>`, sh => {

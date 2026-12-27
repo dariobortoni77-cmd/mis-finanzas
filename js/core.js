@@ -973,6 +973,11 @@ export const STAMP_ARRAYS = ['accounts', 'recurring', 'goals', 'review'];
 export const STAMP_MAPS = ['settings', 'budgets', 'catClass', 'customCats', 'prices', 'fx', 'assets', 'etfWeights', 'learn'];
 // Secciones donde cada dato lleva su propia hora ('budgets/Comida'), para que cambiar uno aquí no borre otro cambiado allá
 export const STAMP_KEYED = ['settings', 'budgets', 'catClass', 'prices', 'fx', 'assets', 'etfWeights'];
+// La 2.1 y anteriores solo marcan la sección completa. Esa hora ('budgets/*') vale para todos sus datos
+export function keyFloor(st, k) {
+  let top = 0; for (const n in st) if (n.startsWith(k + '/')) top = Math.max(top, st[n] || 0);
+  return (st[k] || 0) > top ? st[k] : st[k + '/*'] || 0;
+}
 const sansUpd = x => JSON.stringify({ ...x, upd: 0 });
 // Compara con la última versión guardada y marca la hora en lo que cambió.
 // La hora nueva siempre es mayor que la que ya tenía ese dato: si el reloj del otro dispositivo va
@@ -988,7 +993,8 @@ export function stampChanges(prev, cur) {
   const st = cur.stamps ||= {}, ps = prev.stamps || {}, diff = (a, b) => JSON.stringify(a ?? null) !== JSON.stringify(b ?? null);
   for (const k of STAMP_MAPS) {
     if (!diff(prev[k], cur[k])) continue;
-    st[k] = after(Math.max(ps[k] || 0, st[k] || 0));
-    if (STAMP_KEYED.includes(k)) for (const i of new Set([...Object.keys(prev[k] || {}), ...Object.keys(cur[k] || {})])) if (diff(prev[k]?.[i], cur[k]?.[i])) { const n = k + '/' + i; st[n] = after(Math.max(ps[n] || 0, st[n] || 0)); }
+    const f = keyFloor({ ...ps, ...st }, k); st[k] = after(Math.max(ps[k] || 0, st[k] || 0));
+    if (STAMP_KEYED.includes(k) && f) st[k + '/*'] = f;
+    if (STAMP_KEYED.includes(k)) for (const i of new Set([...Object.keys(prev[k] || {}), ...Object.keys(cur[k] || {})])) if (diff(prev[k]?.[i], cur[k]?.[i])) { const n = k + '/' + i; st[n] = Math.max(st[k], (ps[n] || 0) + 1, (st[n] || 0) + 1); }
   }
 }

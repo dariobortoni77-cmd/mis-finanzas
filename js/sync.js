@@ -1,6 +1,6 @@
 import { guardedFetch } from './net.js';
 import { intact } from './diario.js';
-import { STAMP_KEYED } from './core.js';
+import { STAMP_KEYED, keyFloor } from './core.js';
 // Sincronización cifrada entre dispositivos usando un repositorio PRIVADO de GitHub.
 // Los datos se cifran en el dispositivo (AES-GCM 256, llave derivada de tu
 // contraseña con PBKDF2) antes de salir. GitHub solo guarda texto cifrado.
@@ -60,11 +60,11 @@ function pickTx(x, y) {
 }
 // Une una sección dato por dato. Si ninguno lleva hora propia (versiones anteriores), manda la sección más reciente
 function joinKeys(k, a = {}, b = {}, sa, sb, win) {
-  const out = {};
+  const out = {}, fa = k === 'prices' ? 0 : keyFloor(sa, k), fb = k === 'prices' ? 0 : keyFloor(sb, k);
   for (const i of new Set([...Object.keys(a || {}), ...Object.keys(b || {})])) {
-    const n = k + '/' + i, x = a?.[i], y = b?.[i], p = sa[n] || 0, q = sb[n] || 0;
+    const n = k + '/' + i, x = a?.[i], y = b?.[i], p = Math.max(sa[n] || 0, fa), q = Math.max(sb[n] || 0, fb);
     let v = p > q ? x : q > p ? y : win === a ? x : y;
-    if (p === q && k === 'prices') v = !x ? y : !y ? x : (y.date || '') > (x.date || '') ? y : (x.date || '') > (y.date || '') ? x : top(x, y);
+    if (k === 'prices') v = !x ? y : !y ? x : (y.date || '') > (x.date || '') ? y : (x.date || '') > (y.date || '') ? x : p === q ? top(x, y) : v; // primero la fecha del precio
     if (v !== undefined) out[i] = v;
   }
   return out;
@@ -103,7 +103,7 @@ function adopt(win, lose) {
     const need = new Set((lose.tx || []).filter(t => (t.ts || 0) > R && !ids.has(t.id)).flatMap(t => [t.acc, t.to])), got = more2.accounts || win.accounts || [], miss = (lose.accounts || []).filter(a => need.has(a.id) && !got.some(b => b.id === a.id));
     if (miss.length) more2.accounts = [...got, ...miss];
     for (const a of more2.accounts || []) accs.add(a.id);
-    const ls = lose.stamps || {}, ws = win.stamps || {}, late = Object.fromEntries(Object.entries(ls).filter(([n, t]) => n.includes('/') && t > R && t > (ws[n] || 0)));
+    const ls = lose.stamps || {}, ws = win.stamps || {}, late = Object.fromEntries(Object.entries(ls).filter(([n, t]) => n.includes('/') && !n.endsWith('/*') && t > R && t > (ws[n] || 0)));
     for (const k of STAMP_KEYED) if (Object.keys(late).some(n => n.startsWith(k + '/'))) {
       const o = { ...win[k] }; for (const n of Object.keys(late)) if (n.startsWith(k + '/')) { const i = n.slice(k.length + 1); if (lose[k]?.[i] === undefined) delete o[i]; else o[i] = lose[k][i]; }
       more2[k] = o; more2.stamps = joinStamps(ws, late);
@@ -162,6 +162,7 @@ export function merge(local, remote) {
   // Secciones de configuración: gana la que se modificó más recientemente
   const ls = local.stamps || {}, rs = remote.stamps || {};
   out.stamps = joinStamps(ls, rs);
+  for (const k of STAMP_KEYED) { const f = Math.max(keyFloor(ls, k), keyFloor(rs, k)); if (f) out.stamps[k + '/*'] = f; }
   for (const k of STAMP_KEYED) {
     const a = ls[k] || 0, b = rs[k] || 0, pick = b > a ? remote : a > b ? local : newer;
     if (local[k] || remote[k]) out[k] = joinKeys(k, local[k], remote[k], ls, rs, pick[k] ? pick[k] : local[k] || remote[k]);
@@ -180,7 +181,7 @@ export function merge(local, remote) {
 export const sig = s => JSON.stringify([s.tx.length, s.tx.reduce((x, t) => x + stamp(t), 0), s.savedAt || 0, s.resetAt || 0]);
 
 // ---------- GitHub ----------
-const WAIT = 45000;
+const WAIT = 45000, WAIT_PUT = 180000; // subir puede tardar más con señal débil
 export class GitHubStore {
   constructor({ owner, repo, token, path = 'finanzas.cifrado.json' }, fetchFn = guardedFetch) {
     const clean = v => String(v || '').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
@@ -189,7 +190,7 @@ export class GitHubStore {
   url(p) { return `https://api.github.com/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}${p ? '/' + p : ''}`; }
   async req(p, opts = {}) {
     // Una conexión colgada no debe dejar la sincronización detenida para siempre
-    const stop = new AbortController(); setTimeout(() => stop.abort(), WAIT).unref?.();
+    const stop = new AbortController(); setTimeout(() => stop.abort(), opts.method ? WAIT_PUT : WAIT).unref?.();
     const red = () => { throw Object.assign(new Error('Sin conexión con GitHub.'), { code: 'red' }); };
     const r = await this.f(this.url(p), { cache: 'no-store', signal: stop.signal, ...opts, headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${this.token}`, 'X-GitHub-Api-Version': '2022-11-28', ...(opts.headers || {}) } }).catch(red);
     if (r.status === 401) throw Object.assign(new Error('GitHub no reconoce tu llave. Puede que se haya copiado incompleta: genera una nueva y cópiala completa.'), { code: 'auth' });
