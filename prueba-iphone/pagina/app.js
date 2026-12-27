@@ -1,7 +1,8 @@
 // Página de la prueba. Solo habla con su propia dirección. Los avisos se cifran aquí, igual que en Norte.
-import { PRUEBAS, prepara, hora } from './casos.js'; import { activa, puedeAvisar } from '../../servicio/dispositivo/avisos.js';
+import { PRUEBAS as TODAS, prepara, hora } from './casos.js'; import { activa, puedeAvisar } from '../../servicio/dispositivo/avisos.js';
 const $ = q => document.querySelector(q), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const api = async (que, x) => { const r = await fetch('api/' + que, x ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(x) } : { cache: 'no-store' }), j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || 'No se pudo conectar.'), { s: r.status }); return j; };
+const PRUEBAS = TODAS.filter(p => p.n < 9); // la de ocho semanas quedó pendiente por decisión de la persona usuaria
 let E = null, err = '', ocupado = false; const ruta = location.origin + location.pathname, ios = (navigator.userAgent.match(/Version\/([\d.]+)/) || [])[1] || '';
 const inst = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const ESTADO = { pendiente: 'Programado', enviando: 'Enviando', enviado: 'Entregado a Apple', cancelado: 'Cancelado', vencido: 'Vencido', rechazado: 'Rechazado' };
