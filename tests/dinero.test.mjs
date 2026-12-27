@@ -117,6 +117,23 @@ test('Una promoción no detiene lo demás, y "si no cambias nada" habla solo de 
   let s = base([[sav('A', { rate: .5 }), 50000], [sav('B', { rate: 10, promoEnd: C.addDays(T, 100), rateAfter: 3 }), 50000]]); prod(s, { name: 'X', rate: 7, min: 80000 }); prod(s, { name: 'Z', rate: 6 }); let x = by(D.myMoney(s), 'cuentas:'); assert.equal(x.status, 'hoy'); assert.deepEqual(x.steps, ['$50,000 de Cuenta A a Z']);
   s = base([[sav('A', { rate: .5 }), 100000], [sav('B', { rate: 10, promoEnd: C.addDays(T, 60), rateAfter: 3 }), 50000]]); prod(s, { name: 'X', rate: 7 }); x = by(D.myMoney(s), 'cuentas:patrimonio:promo'); assert.match(x.keepIt, /Tus \$50,000/); assert.ok(!/\$8,/.test(x.keepIt), x.keepIt);
 });
+// ---- Tercera vuelta ----
+const plan = (s, x) => { const r = L.savePlan(s, x); return r; }, into = (r, to) => r.reduce((t, x) => t + x.steps.reduce((q, z) => q + (z.endsWith(' a ' + to) ? +z.match(/^\$([\d,]+)/)[1].replace(/,/g, '') : 0), 0), 0);
+test('Solo espera la parte que hoy gana más quedándose; el resto se mueve hoy', () => {
+  let s = base([[sav('B', { rate: 9, promoEnd: C.addDays(T, 60), rateAfter: 2 }), 100000]]); plan(s, { kind: 'emergencia', amt: 10000, acc: 'B' }); prod(s, { name: 'Plazo', rate: 11, termDays: 90 }); prod(s, { name: 'V', rate: 7 }); let r = D.myMoney(s); assert.equal(into(r.hoy, 'Plazo'), 90000); assert.equal(into(r.vigilar, 'V'), 10000);
+  s = base([[sav('B', { rate: 9, promoEnd: C.addDays(T, 60), rateAfter: 2 }), 100000]]); prod(s, { name: 'Tope', rate: 12, limit: 60000, rateOver: 0 }); prod(s, { name: 'V', rate: 7 }); r = D.myMoney(s); assert.equal(into(r.hoy, 'Tope'), 60000); assert.equal(into(r.vigilar, 'V'), 40000);
+});
+test('Lo de hoy más los avisos nunca mandan a plazo el fondo ni lo que quieres a la mano', () => {
+  let z = 5; const rnd = () => (z = z * 48271 % 2147483647) / 2147483647, ri = (a, b) => Math.round(a + rnd() * (b - a));
+  for (const [cfg, em, min] of [[{}, 10000, 10000], [{ liquidKeep: 30000 }, 1000, 30000], ...Array.from({ length: 60 }, () => { const k = ri(0, 50000), e = ri(1000, 28000); return [{ liquidKeep: k }, e, Math.max(k, e)]; })]) {
+    const A0 = min === 10000 || min === 30000 ? 30000 : ri(30000, 90000), B0 = ri(20000, 90000), s = base([[sav('A', { rate: 9, promoEnd: C.addDays(T, ri(1, 100)), rateAfter: 1 }), A0], [sav('B', { rate: 4 }), B0]], cfg); plan(s, { kind: 'emergencia', amt: em, acc: 'A' }); prod(s, { name: 'Plazo', rate: ri(5, 11), termDays: 90 }); if (rnd() < .5) prod(s, { name: 'Vista', rate: 6 });
+    const r = D.myMoney(s); assert.ok(A0 + B0 - into([...r.hoy, ...r.vigilar], 'Plazo') >= Math.min(min, A0 + B0) - 2, JSON.stringify({ A0, B0, min }));
+  }
+});
+test('Tu máximo por institución cuenta también lo que se queda ahí porque no cupo en otro lado', () => {
+  const s = base([[sav('A', { inst: 'I1', rate: 7.8, limit: 20000, rateOver: 1.8 }), 154909], [sav('B', { inst: 'I3', rate: 1.7, limit: 20000, rateOver: .2 }), 221566], [brk(), 163881]]); limits(s, { maxInst: 50 }); for (const n of ['I1', 'I3']) cat(s, n, 1, 'sofipo');
+  prod(s, { name: 'P1', inst: 'I1', rate: 1.1 }); prod(s, { name: 'P2', inst: 'I1', rate: 10.1, guarantee: 'prosofipo' }); let i1 = 154909; for (const x of D.myMoney(s).hoy) for (const q of x.steps) { const [, v, f, to] = q.match(/^\$([\d,]+) de (.+) a (.+)$/), n = +v.replace(/,/g, ''); if (/^P/.test(to)) i1 += n; if (f === 'Cuenta A') i1 -= n; } assert.ok(i1 <= 540356 * .5 + 2, i1);
+});
 test('El panel no dice "Todo bien" si falta confirmar algo o no hay cuentas', () => { const s = base([[sav('A'), 200000]]); prod(s, { name: 'X', rate: 9, ...wait40 }); assert.equal(D.myMoney(s).calm, 'pendiente'); assert.equal(D.myMoney(C.emptyState()).calm, 'vacio'); });
 test('Cada institución arriba del seguro se avisa, aunque otra ya tenga aviso', () => { const s = base([[sav('A', { rate: 4 }), 3300000], [{ id: 'D', type: 'debito', block: 'cotidiano', tax: null }, 0]]); C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'D', amt: 4000000, date: ago(30) }); prod(s, { name: 'X', rate: 4 }); const t = all(D.myMoney(s)).map(x => x.title + x.why).join(' '); assert.match(t, /Banco A/); assert.match(t, /protegido en Banco D/); });
 test('Confirmado exige UDI vigente, tasa posterior, requisito de origen y categoría del banco', () => {

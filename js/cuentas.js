@@ -104,8 +104,8 @@ export function review(s, { days = 365, asOf = todayStr(), hold = {} } = {}) {
     out.push(pool);
     if (!amount) { pool.verdict = 'vacio'; return; }
     // Lo que debe seguir disponible: fondo de emergencia, compromisos, metas y lo reservado. Si no has definido un fondo, no se propone nada a plazo.
-    const ids = new Set(cur.map(c => c.o.acc)), firm = sum(lay.rows.filter(r => ids.has(r.acc) && r.liquid && !['libre', 'cotidiano'].includes(r.purpose)), r => r.amt), keep = cfg(s, 'liquidKeep'), stay = accs.reduce((t, a) => t + (hold[a.id] || 0), 0), stayHere = accs.reduce((t, a) => t + (ids.has(a.id) ? hold[a.id] || 0 : 0), 0);
-    pool.liquid = daily ? amount : Math.min(amount, Math.max(pos(r2(firm - stayHere)), keep == null ? (plansEmergency ? 0 : amount) : pos(r2(keep - stay)), pos(r2(amount - lock))));
+    const ids = new Set([...cur.map(c => c.o.acc), ...accs.filter(a => hold[a.id]).map(a => a.id)]), firm = sum(lay.rows.filter(r => ids.has(r.acc) && r.liquid && !['libre', 'cotidiano'].includes(r.purpose)), r => r.amt), keep = cfg(s, 'liquidKeep'), stay = accs.reduce((t, a) => t + (hold[a.id] || 0), 0);
+    pool.liquid = daily ? amount : Math.min(amount, Math.max(pos(r2(firm - stay)), keep == null ? (plansEmergency ? 0 : amount) : pos(r2(keep - stay)), pos(r2(amount - lock))));
     if (!daily && !plansEmergency && keep == null) notes.push('Como no has definido tu fondo de emergencia, no se propone nada a plazo ni que pueda bajar.');
     // Opciones: tus cuentas de este bloque y los instrumentos registrados
     const list = cur.map(c => c.o).filter(o => o.rate != null);
@@ -151,12 +151,15 @@ export function review(s, { days = 365, asOf = todayStr(), hold = {} } = {}) {
     // Si una institución ya rebasa su seguro, no debe recibir dinero de fuera: se recorta lo que exceda a lo que ya había ahí
     const before = o => r2(held(base, o) + sum(cur.filter(c => shares(c.o, o)), c => c.amount));
     const spread = (use, cut = {}, tries = 0) => {
-      const q = O.split(s, { amount, days, list: use, liquidMin: pool.liquid, needReq: false, maxFor: (o, p) => roomFor(o, p) - (insured(o) ? cut[key(o)] || 0 : 0), liquidVar: true }), put = new Map(q.rows.map(r => [r.o, r.amount]));
+      const q = O.split(s, { amount, days, list: use, liquidMin: pool.liquid, needReq: false, maxFor: (o, p) => roomFor(o, p) - Math.max(insured(o) ? cut[key(o)] || 0 : 0, cut['i|' + norm(o.inst || o.name)] || 0), liquidVar: true }), put = new Map(q.rows.map(r => [r.o, r.amount]));
       // Lo que no cabe en ningún lugar mejor se queda donde está
       let left = q.unallocated; for (const c of [...cur].sort((a, b) => !a.o.guarantee - !b.o.guarantee)) { if (left <= 0) break; const o = c.o, v = Math.min(left, pos(r2(c.amount - (put.get(o) || 0)))); if (v > 0) { put.set(o, r2((put.get(o) || 0) + v)); left = r2(left - v); } }
       const more = [...put.keys()].find(o => insured(o) && O.coverage(o.guarantee, m) != null && held(base, o) + placedAt(put, z => shares(z, o)) > Math.max(O.coverage(o.guarantee, m), before(o)) + 0.01);
       if (more && tries < 8) return spread(use, { ...cut, [key(more)]: r2((cut[key(more)] || 0) + held(base, more) + placedAt(put, z => shares(z, more)) - Math.max(O.coverage(more.guarantee, m), before(more))) }, tries + 1);
-      if (more) return mk('reparto', cur); // no se logró repartir sin aumentar el exceso: todo se queda donde está
+      // Lo que no cupo en otro lado y se queda también cuenta para tu máximo por institución
+      const k0 = o => norm(o.inst || o.name), capOver = o => (block !== 'patrimonio' || cap == null || o.guarantee === 'gobierno' ? 0 : r2(instOut(o) + placedAt(put, q => k0(q) === k0(o)) - Math.max(cap / 100 * x.P, instOut(o) + (inPool[k0(o)] || 0)))), full = !more && [...put.keys()].find(o => capOver(o) > 0.01);
+      if (full && tries < 8) return spread(use, { ...cut, ['i|' + k0(full)]: r2((cut['i|' + k0(full)] || 0) + capOver(full)) }, tries + 1);
+      if (more || full) return mk('reparto', cur); // no se logró repartir sin aumentar el exceso: todo se queda donde está
       return mk('reparto', [...put].map(([o, v]) => ({ o, amount: v })));
     };
     const now0 = mk('hoy', cur), singles = list.filter(o => roomFor(o, new Map()) >= amount && !(o.min && amount + (o.held || 0) - (o.soon || 0) < o.min) && !((o.termDays > 0 || o.variable) && pool.liquid > 0)).map(o => mk('una', [{ o, amount }]));

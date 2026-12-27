@@ -78,21 +78,27 @@ export function myMoney(s, { asOf = todayStr(), seen = R.cfg(s, 'moneySeen', [])
   // 1. Dónde está tu dinero. La revisión de cuentas manda: ya respeta topes, seguros, liquidez, fondos y tus límites
   const from0 = addDays(asOf, -1), hold = {}, waits = [];
   // Una promoción que hoy paga más se aprovecha hasta su último día. Solo espera ESE dinero: lo que está arriba de su tope se mueve hoy
-  for (const p of rv0.pools) {
-    if (!p.change || p.change === 'proteger') continue; const mine = {}, over = {};
+  const waitsOf = list => list.flatMap(p => {
+    if (!p.change || p.change === 'proteger') return []; const mine = {}, over = {};
     for (const v of p.moves) {
       if (!ending(v.from)) continue; const f = v.from, has = sum(p.current.filter(c => c.o.id === f.id), c => c.amount); over[f.id] ??= f.limit ? pos(r2(Math.min(has, (f.held || 0) + has - f.limit))) : 0;
-      const a = r2(Math.min(v.amount, over[f.id])), n = diffDays(asOf, f.promoEnd) + 1, cut = a >= 1 && v.amount - a >= 1 ? [{ ...v, amount: a, top: true }, { ...v, amount: r2(v.amount - a) }] : [{ ...v, top: a >= 1 }]; if (a >= 1) over[f.id] = r2(over[f.id] - a);
-      for (const q of cut) { const before = mine[f.id]?.gone || [], w = z => best2(worth(p.now.rows, z, p.afterTax, from0, n)); if (w([...before, q]) <= w(before) + .001) (mine[f.id] ||= { gone: before, late: [] }).late.push(q); else (mine[f.id] ||= { gone: [], late: [] }).gone = [...before, q]; }
+      const a = r2(Math.min(v.amount, over[f.id])), n = diffDays(asOf, f.promoEnd) + 1, cut = a >= 1 && v.amount - a >= 1 ? [{ ...v, amount: a }, { ...v, amount: r2(v.amount - a) }] : [v]; if (a >= 1) over[f.id] = r2(over[f.id] - a);
+      for (const q of cut) { const x = (mine[f.id] ||= { p, f, gone: [], mv: [] }), w = z => best2(worth(p.now.rows, z, p.afterTax, from0, n)); if (w([...x.gone, q]) <= w(x.gone) + .001) x.mv.push(q); else x.gone.push(q); }
     }
-    for (const [oid, x] of Object.entries(mine)) if (x.late.length) {
-      const c = p.current.find(q => q.o.id === oid), f = c.o, all = x.late.some(q => q.top), top = f.limit ? pos(r2(Math.min(c.amount, (f.held || 0) + c.amount - f.limit))) : 0;
-      hold[f.acc] = all ? c.amount : r2(c.amount - top); const byTo = new Map(); for (const q of x.late) { const z = byTo.get(q.to.id); z ? z.amount = r2(z.amount + q.amount) : byTo.set(q.to.id, { ...q }); }
-      waits.push({ p, f, mv: [...byTo.values()], amount: c.amount });
+    return Object.values(mine).filter(x => x.mv.length);
+  });
+  // Lo de hoy se calcula completo y aparte, sin contar con ese dinero: así se sostiene solo. Se repite porque, al faltar ese dinero, el resto puede cambiar de lugar
+  let rv = rv0;
+  for (let k = 0; k < 6; k++) {
+    const late = waitsOf(rv.pools); if (!late.length) break;
+    for (const { p, f, mv } of late) {
+      const p0 = rv0.pools.find(q => q.block === p.block), c = p0.current.find(q => q.o.id === f.id); let w = waits.find(q => q.f.id === f.id); if (!w) waits.push(w = { p: p0, f: c.o, amount: c.amount, mv: [] });
+      hold[f.acc] = k === 5 ? c.amount : Math.min(c.amount, r2((hold[f.acc] || 0) + sum(mv, q => q.amount)));
+      for (const q of mv) { const z = w.mv.find(y => y.to.id === q.to.id); z ? z.amount = r2(z.amount + q.amount) : w.mv.push({ ...q, from: c.o }); }
     }
+    rv = A.review(s, { asOf, hold });
   }
-  // Lo de hoy se calcula completo y aparte, sin contar con ese dinero: así se sostiene solo
-  const rv = waits.length ? A.review(s, { asOf, hold }) : rv0, known = p => p.afterTax;
+  const known = p => p.afterTax, flex = v => v.to.termDays > 0 || v.to.variable, atTerm = {};
   // Lo que se dice de un grupo de movimientos: solo lo que toca a esos lugares
   const about = (p, moves, rows, w, date) => { const from = uniq(moves.map(v => v.from)), dest = uniq(moves.map(v => v.to)), mine = [...from, ...dest].map(o => o.name), others = uniq(p.moves.flatMap(v => [v.from.name, v.to.name])).filter(n => !mine.includes(n)), ours = l => l.filter(q => !others.some(n => q.includes(n)) || mine.some(n => q.includes(n))), info = moving2(s, { from, to: dest, asOf, costSet, fee, moves: moves.length }), amt = sum(moves, v => v.amount), stayY = sum(rows, r => { const e = O.earn(r.o, r.amount, 365, m, date); return (w.net != null ? e.net : e.gross) || 0; });
     return { ...info, confirm: ours(p.confirm), needs: uniq([...ours(p.confirm), ...info.needs]), risks: uniq([...info.risks, ...(p.unseen || []), ...p.reasons.filter(q => q.startsWith('Aun así'))]), todo: moves.map(v => `Pasa ${pesos(v.amount)} de ${v.from.name} a ${v.to.name}.`), steps: moves.map(v => `${pesos(v.amount)} de ${v.from.name} a ${v.to.name}`), conds: ours(p.conds), benefit: benefit(w.gross, w.net, fee * moves.length), amt, names: dest.map(o => o.name).join(' y '), keepIt: `Tus ${same(sum(rows, r => r.amount), stayY, w.net != null)}`, keep: access(w.rows), safe: safety(w.rows, m), to: 'cuentas' }; };
@@ -112,7 +118,7 @@ export function myMoney(s, { asOf = todayStr(), seen = R.cfg(s, 'moneySeen', [])
       for (const v of go) moving.add(v.from.name);
       if (!protect && a.benefit.yearly < Math.max(min, .01)) add({ ...a, id, area: 'mejora', status: 'descartada', title: `${name}: mejor no lo muevas`, why: `Moverlo costaría ${pesos(a.benefit.cost)} y dejaría ${pesos(a.benefit.yearly)} al año.`, change: 'Que cueste menos moverlo o que la diferencia de tasas crezca.', benefit: null, todo: [], steps: [], needs: [] });
       else {
-        for (const v of go) { reserve(v.to, v.amount); if (v.to.termDays > 0 || v.to.variable) lock = pos(r2(lock - v.amount)); }
+        for (const v of go) { reserve(v.to, v.amount); if (flex(v)) { lock = pos(r2(lock - v.amount)); atTerm[p.block] = r2((atTerm[p.block] || 0) + v.amount); } }
         add({ ...a, id, adds: !protect, area: protect ? 'riesgo' : idle ? 'ocioso' : 'mejora', status: old && !protect ? 'vigilar' : 'hoy', title: protect ? `${name}: hay un riesgo que puedes bajar` : idle ? `${pesos(a.amt)} no están rindiendo` : `${name} podría rendir más`, why: (protect ? p.reasons[0] : `Moviendo ${pesos(a.amt)} a ${a.names}.${top > 0 && !idle ? ` ${pesos(top)} están arriba del tope de su tasa.` : ''}`) + (extra ? ` ${extra}` : ''), change: old ? a.confirm.join(' ') : null });
       }
     } else if (p.verdict === 'falta_informacion') add({ id, needs: p.missing.map(q => `Registra ${q}.`), data: p.current.map(c => dataOf(c.o, asOf)), keepIt: 'No se puede comparar todavía: con lo que se sabe, no hay motivo para moverlo.', area: 'dato', status: 'vigilar', title: `${name}: falta información`, why: p.reasons[0], change: 'Registrar ese dato para poder comparar.', to: 'cuentas' });
@@ -146,10 +152,13 @@ export function myMoney(s, { asOf = todayStr(), seen = R.cfg(s, 'moneySeen', [])
   // Una promoción por terminar: un aviso por cuenta, con lo que ganarías en el año que empieza al día siguiente. Va al final: hoy tiene prioridad en cada lugar
   for (const { p, f, mv: mv0, amount } of waits.sort((a, c) => a.f.promoEnd.localeCompare(c.f.promoEnd))) {
     const id = 'cuentas:' + p.block, net = known(p), patr = p.block === 'patrimonio', end = f.promoEnd, n = diffDays(asOf, end), next = addDays(end, 1), base0 = [{ o: f, amount }], occupied = z => ({ ...z, to: usedOpt[z.to.id] || z.to.balance ? { ...z.to, held: r2((z.to.balance || 0) + (usedOpt[z.to.id] || 0)) } : z.to });
-    const mv = trim(mv0.map(occupied), z => best2(worth(base0, z, net, end)), z => !broken(z, patr, true)), w = worth(base0, mv, net, end), a = about(p, mv, base0, w, end), old = a.confirm.length > 0, term = sum(mv.filter(v => v.to.termDays > 0 || v.to.variable), v => v.amount);
+    // A plazo solo cabe lo que no hace falta tener a la mano, contando lo que hoy ya se propone a plazo
+    let room = Math.min(lock, pos(r2(p.amount - p.liquid - (atTerm[p.block] || 0)))); const fit = mv0.map(v => { if (!flex(v)) return v; const a = r2(Math.min(v.amount, room)); room = r2(room - a); return { ...v, amount: a }; }).filter(v => v.amount >= 1);
+    if (!fit.length) continue;
+    const mv = trim(fit.map(occupied), z => best2(worth(base0, z, net, end)), z => !broken(z, patr, true)), w = worth(base0, mv, net, end), a = about(p, mv, base0, w, end), old = a.confirm.length > 0, term = sum(mv.filter(flex), v => v.amount);
     // Si ese lugar ya se ocupó, no lo acepta o casi no deja nada, solo se avisa la fecha
-    if (a.benefit.yearly < Math.max(min, .01) || broken(mv, patr, true) || term > lock + .01) continue;
-    for (const v of mv) { moving.add(v.from.name); reserve(v.to, v.amount); } lock = pos(r2(lock - term)); merged.add(f.name);
+    if (a.benefit.yearly < Math.max(min, .01) || broken(mv, patr, true)) continue;
+    for (const v of mv) { moving.add(v.from.name); reserve(v.to, v.amount); } lock = pos(r2(lock - term)); atTerm[p.block] = r2((atTerm[p.block] || 0) + term); merged.add(f.name);
     add({ ...a, id: `${id}:promo:${f.id}`, area: 'vence', status: old || n > SOON ? 'vigilar' : 'hoy', title: `La tasa de ${f.name} termina ${n ? `en ${n} ${n === 1 ? 'día' : 'días'}` : 'hoy'}`, why: `Paga ${pct(f.rate)}${f.rateAfter == null ? '' : ` y ${f.rateAfter < f.rate ? 'bajará' : 'cambiará'} a ${pct(f.rateAfter)}`}. Hasta el ${end} te conviene dejarlo; después, ${a.names}.`, due: end, todo: [`Espera al ${end}: hasta ese día te conviene la tasa actual.`, ...a.todo.map(q => `Después: ${q[0].toLowerCase()}${q.slice(1)}`)], keepIt: f.rateAfter == null ? `Desde el ${next} no se sabe cuánto te pagarían.` : `Desde el ${next}, ${f.name} pagaría ${pct(f.rateAfter)}. ${a.keepIt}`, change: old ? a.confirm.join(' ') : n > SOON ? `Pasará a la lista de hoy cuando falten ${SOON} días.` : null });
   }
 
