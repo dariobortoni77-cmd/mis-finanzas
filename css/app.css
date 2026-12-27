@@ -222,3 +222,5 @@ table.c3 td:nth-child(2),table.c3 th:nth-child(2){text-align:right;padding:10px 
 #sheet .kv>span:first-child{min-width:0} #sheet .kv>:last-child:not(:first-child){flex-shrink:0;max-width:62%;text-align:right}
 #sheet .chips{flex-wrap:wrap;overflow:visible}
 .lnks{display:flex;gap:20px;flex-wrap:wrap;margin-top:4px}
+.h4{font-size:14px;font-weight:600;margin:12px 0 2px} .pts{margin:0;padding-left:18px;font-size:14px;line-height:1.45} .pts li{margin:3px 0}
+.grd{font-weight:600} .grd.confirmada{color:var(--pos)} .grd.falta{color:var(--warn)}

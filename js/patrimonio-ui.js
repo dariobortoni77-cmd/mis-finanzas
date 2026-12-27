@@ -33,7 +33,7 @@ export function wealthUI(ctx) {
       ${stat('trabajo', 'Dinero trabajando', M(w.working), parked > 0 ? `${M(parked)} sin rendimiento conocido` : w.est ? `~${M(w.est.monthly)} al mes estimado` : 'Todo tu capital')}
       ${stat('generado', 'Dinero generado', SM(y.generated), y.estimated ? 'Parcial: falta un precio' : 'Desde que usas la app')}
       ${stat('disfrutar', 'Disponible para disfrutar', d.available == null ? '<span class="mut">Por definir</span>' : M(d.available), d.available == null ? (d.status === 'falta_dato' ? 'Falta el dato de una inversión' : d.missing[0]?.includes('inflación') ? 'Falta la inflación' : 'Elige un capital de referencia') : d.reserved.left ? `${M(d.reserved.left)} ya reservados` : why[d.status] || (d.quality === 'parcial' ? QUAL.parcial : `${QUAL[d.quality] ? 'Estimado, sin' : 'Sin'} tocar el dinero que proteges`))}
-      ${stat('oport', 'Mi dinero', mm.nothing ? 'Todo bien' : `${mm.hoy.length} ${mm.hoy.length === 1 ? 'pendiente' : 'pendientes'}`, mm.total.yearly > 0 ? `${M(mm.total.monthly)} más al mes · ${M(mm.total.yearly)} al año` : later ? `${later} por vigilar` : 'No necesitas hacer nada')}
+      ${stat('oport', 'Mi dinero', mm.nothing ? 'Todo bien' : `${mm.hoy.length} ${mm.hoy.length === 1 ? 'pendiente' : 'pendientes'}`, mm.total.yearly > 0 ? `${mm.total.sure >= mm.total.yearly - .01 ? '' : 'Hasta '}${M(mm.total.monthly)} más al mes · ${M(mm.total.yearly)} al año` : later ? `${later} por vigilar` : 'No necesitas hacer nada')}
     </div>`;
   }
   function bind(v) {
@@ -263,7 +263,7 @@ export function wealthUI(ctx) {
       ${more('Topes, promoción y requisitos', `${field('Institución', 'ki', o.inst, 'placeholder="Banco o financiera"')}
         <div class="row2">${field('La tasa aplica hasta', 'kl', o.limit)}${field('Tasa del excedente (%)', 'ko', o.rateOver)}</div>
         <div class="row2">${field('Promoción vigente hasta', 'kp', o.promoEnd, 'type="date"')}${field('Tasa después (%)', 'ka', o.rateAfter)}</div>
-        ${field('Requisito', 'kq', o.req, 'placeholder="Ej. una compra al mes"')}<div class="row2">${sel('¿Lo cumples?', 'kc', [['', 'No sé'], ['1', 'Sí'], ['0', 'No']], o.reqOk == null ? '' : o.reqOk ? '1' : '0')}${field('Tasa sin cumplirlo (%)', 'kz', o.rateNoReq)}</div>
+        ${field('Requisito', 'kq', o.req, 'placeholder="Ej. una compra al mes"')}<div class="row2">${sel('¿Puedes abrirla y cumplirlo?', 'kc', [['', 'No sé'], ['1', 'Sí'], ['0', 'No']], o.reqOk == null ? '' : o.reqOk ? '1' : '0')}${field('Tasa sin cumplirlo (%)', 'kz', o.rateNoReq)}</div>
         <div class="row2">${field('Monto mínimo', 'km', o.min)}${field('Costo por salir antes', 'ky', o.penalty, 'placeholder="Ej. pierdes intereses"')}</div>${field('Enlace a la fuente', 'ku', o.url, 'placeholder="https://" inputmode="url"')}`, !isNew && !!(o.limit || o.promoEnd || o.req))}
       ${o.hist?.length ? more('Tasas anteriores', o.hist.slice().reverse().map(h => kv(`Hasta el ${esc(dY(h.until))}`, `<span>${p1(h.rate)}</span>`)).join('')) : ''}
       <p class="err" id="ke"></p><div class="btns"><button class="btn" id="kx">Guardar</button>${isNew ? '' : '<button class="btn danger" id="kq2">Eliminar</button>'}</div>`, sh => {

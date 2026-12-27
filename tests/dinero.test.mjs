@@ -58,4 +58,19 @@ test('Al azar: 150 situaciones cumplen protección, liquidez y suma', () => {
     for (const k in put) { const o = O.options(s).find(q => q.name === k), cov = O.coverage(o.guarantee, m); assert.notEqual(o.guarantee, 'ninguna'); assert.ok(put[k] <= cov + 3, `${k} ${put[k]} > ${cov}`); if (o.limit && !(o.rateOver > 0)) assert.ok(put[k] <= o.limit + 3, `${k} tope`); }
   }
 });
+// ---- Ficha completa de cada oportunidad (2.2) ----
+test('Certeza: solo "confirmada" si no queda nada por confirmar; cada supuesto la baja a estimación', () => {
+  const mk = (cfg, p) => { const s = base([[sav('A', { tax: 'exento' }), 100000]], cfg); prod(s, { name: 'Mejor', rate: 9, ...p }); return by(D.myMoney(s), 'cuentas:'); };
+  assert.equal(mk({ moveCost: 0 }, { reqOk: true }).grade, 'confirmada');
+  assert.equal(mk({}, { reqOk: true }).grade, 'estimada'); // sin costo indicado
+  const x = mk({ moveCost: 0 }, {}); assert.equal(x.grade, 'estimada'); assert.ok(x.needs.some(q => /puedes abrir Mejor/.test(q))); // nadie dijo que puedes abrirla
+  assert.equal(mk({ moveCost: 0 }, { reqOk: true, verified: ago(60) }).grade, 'falta'); assert.equal(mk({ moveCost: 0 }, { reqOk: true, tax: null }).grade, 'falta');
+});
+test('Requisito que no cumples o no sabes: no se propone', () => { for (const reqOk of [false, null]) { const s = base([[sav('A'), 100000]]); prod(s, { name: 'Nómina', rate: 12, req: 'Portar nómina', reqOk }); assert.ok(!by(D.myMoney(s), 'cuentas:').todo.length); } });
+test('ISR de otro año: deja de ser un dato confirmado', () => { const s = base([[sav('A'), 100000]], { moveCost: 0 }); prod(s, { name: 'Mejor', rate: 9, tax: 'retencion', reqOk: true }); R.setCfg(s, 'isr', .5, (+T.slice(0, 4) - 1) + '-06-01'); const x = by(D.myMoney(s), 'cuentas:'); assert.equal(x.grade, 'estimada'); assert.ok(x.data.find(d => /ISR/.test(d.what)).old); });
+test('Total confirmado nunca pasa del total y solo suma lo confirmado', () => { const s = base([[sav('A'), 100000]], { moveCost: 0 }); prod(s, { name: 'Mejor', rate: 9, reqOk: true }); let r = D.myMoney(s); near(r.total.sure, r.total.yearly); assert.ok(r.total.sure > 0); r = D.myMoney(persona()); assert.equal(r.total.sure, 0); assert.ok(r.total.yearly > 0); });
+test('Seguir igual: mismo rendimiento, misma base; sin rendir lo dice', () => { const s = base([[sav('A', { tax: 'exento' }), 100000]]); prod(s, { name: 'Mejor', rate: 9 }); const x = by(D.myMoney(s), 'cuentas:'), e = O.earn(O.normalize({ name: 'n', rate: 4, tax: 'exento' }), 100000, 365, O.marketOf(s)); assert.ok(x.keepIt.includes('$' + Math.round(e.net).toLocaleString('es-MX')), x.keepIt); assert.match(by(D.myMoney(persona()), 'cuentas:cotidiano').keepIt, /sin ganar nada/); });
+test('Todo caso con beneficio trae qué hacer, qué pasa si no, y origen con fecha de cada dato', () => {
+  for (const x of all(D.myMoney(persona()))) { assert.ok(D.GRADES[x.grade], x.id); assert.ok(x.keepIt, x.id); assert.ok(x.data.length, x.id); for (const d of x.data) { assert.ok(d.src); if (!d.at && !/Cuenta 0|Se cuenta 0|aprobaste/.test(d.src)) assert.ok(d.old, d.what); } if (x.benefit && x.status !== 'descartada') { assert.ok(x.todo.length, x.id); if (!x.loses) assert.ok(x.risks.length, x.id); } }
+});
 console.log(`\n${passed} pruebas pasaron`);
