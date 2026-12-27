@@ -120,6 +120,8 @@ También: reloj adelantado, dos aperturas a la vez, moneda corregida y clave de 
 
 Comprobado: las 27 pruebas de la rama de Infraestructura pasan sin cambios con este N3.
 
+La rama de Infraestructura detectó dos más, ya corregidas: el cierre de EE. UU. se pedía a las 20:15 de Nueva York, antes de que el plan gratuito lo publique, y si ese día respondía 403 no se intentaba el anterior. Ahora se pide al día siguiente y, si aún no está, se usa el anterior y luego se completa. **La hora viene de la documentación de Massive; falta confirmarla con una respuesta real.**
+
 **Queda pendiente:** un dividendo cancelado sin sustituto se conserva si el proveedor contesta vacío, y uno cuya fecha se mueve más de 10 días puede verse doble hasta la relectura de 90 días. Falta comprobar con el proveedor real si las páginas siguientes de precios usan la misma dirección.
 
 ## Con la rama de Infraestructura

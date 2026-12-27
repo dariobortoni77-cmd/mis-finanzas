@@ -1,6 +1,6 @@
 // Qué se tiene: emisora + mercado + moneda. "VOO" a secas no identifica nada: en EE. UU. vale dólares y en el SIC, pesos.
 export const MARKETS = {
-  US: { label: 'Estados Unidos', cur: 'USD', tz: 'America/New_York', ready: 20 * 60 + 15 }, // hora local en minutos desde la que hay cierre
+  US: { label: 'Estados Unidos', cur: 'USD', tz: 'America/New_York', ready: 24 * 60 }, // hora local en minutos desde la que hay cierre. En EE. UU., hasta el día siguiente: el plan gratuito de Massive lo publica pasada la medianoche (según su documentación; falta confirmarlo con una respuesta real)
   SIC: { label: 'SIC (Bolsa mexicana, valor extranjero)', cur: 'MXN', tz: 'America/Mexico_City', ready: 18 * 60 },
   BMV: { label: 'Bolsa mexicana', cur: 'MXN', tz: 'America/Mexico_City', ready: 18 * 60 },
 };

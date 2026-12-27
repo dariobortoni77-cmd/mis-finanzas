@@ -112,7 +112,8 @@ function clean(st, now) { for (const k in st.wait || {}) if (now - st.wait[k].t 
 const busy = new WeakMap();
 export async function run(st, ...rest) { const before = busy.get(st), mine = (async () => { await before?.catch(() => {}); return work(st, ...rest); })(); busy.set(st, mine); return mine; } // dos aperturas a la vez no gastan doble
 async function work(st, needs, now, { transport, providers = PROVIDERS, routes = ROUTES, maxSteps = 8 } = {}) {
-  const done = [], failed = [], skip = []; let deferred = [], calls = 0; st.wait ||= {}; st.cont ||= {}; st.changes ||= []; const ill = {}; clean(st, now);
+  const done = [], failed = [], skip = []; let deferred = [], calls = 0; st.wait ||= {}; st.cont ||= {}; st.changes ||= []; const ill = {}, tooSoon = new Set(); // un 403 puede ser "ese día aún no": se prueba el anterior una vez. Si también falla, es la clave y se deja al proveedor
+  clean(st, now);
   if (st.rev !== 2) { st.closed = {}; st.rev = 2; } // versiones anteriores podían guardar feriados falsos
   for (let step = 0; step < maxSteps; step++) {
     const todo = plan(st, needs, now, { providers, routes, skip }).calls.filter(c => !failed.some(f => f.id === sig(c))); deferred = []; let moved = false;
@@ -134,8 +135,9 @@ async function work(st, needs, now, { transport, providers = PROVIDERS, routes =
         } else { if (c.op === 'day' && p.groups) delete st.wait[`${p.id}:*${c.market}:${c.date}`]; save(st, c, all, now); if (rest) delete st.wait[rest]; if (c.full && !st.got[`series:${p.id}:${who}`]) moved = true; }
         done.push({ prov: c.prov, op: c.op, cost });
       } catch (e) {
-        delete st.cont[id]; const bad = e?.message === 'formato', alone = PER_CALL.includes(e?.status) || bad && (!!who || c.op === 'events'); if (who) (ill[p.id] ||= new Set()).add(who);
+        delete st.cont[id]; const bad = e?.message === 'formato', early = c.op === 'day' && p.groups && e?.status === 403 && !tooSoon.has(p.id) && !!tooSoon.add(p.id), alone = early || PER_CALL.includes(e?.status) || bad && (!!who || c.op === 'events'); if (who) (ill[p.id] ||= new Set()).add(who);
         failed.push({ id, prov: c.prov, op: c.op, why: bad ? 'La respuesta no tuvo el formato esperado' : 'No respondió' }); // sin mensaje del proveedor: podría traer la clave
+        if (early) miss(st, `${p.id}:*${c.market}:${c.date}`, now, DAY_RETRY, 24);
         if (rest && !old) miss(st, rest, now, alone ? [6, 24, 72, 168, 168] : [0, 0, 0, 1, 1, 6, 24, 24, 24, 24]); // si caducó una página pendiente, se empieza de nuevo sin castigo
         if (!alone && (!who || ill[p.id].size > 1)) skip.push(p.id); moved = true; // una emisora que falla no detiene al proveedor; dos distintas, sí
       }
