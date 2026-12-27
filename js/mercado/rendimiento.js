@@ -40,11 +40,12 @@ export function measure(series, wantDays, { minObs = 60 } = {}) {
 //         { type:'comision', date, amount, fx? }
 // mxn(date) → pesos por unidad de la moneda. under(date) y fx(date): solo SIC, para separar el dólar del precio en pesos.
 // Resultado exacto por construcción: activo + dólar + diferencia local + dividendos − impuestos − comisiones = neto.
-export function position(ins, trades, { splits = [], price, asOf, fix, under = null }) {
+export function position(ins, trades, { splits = [], price, priceDate = null, asOf, fix, under = null }) { // priceDate: día del precio; si hubo un split después, el precio se convierte
+  const since = (v, a, b) => splits.filter(s => s.date > a && s.date <= b).reduce((x, s) => x * s.from / s.to, v);
   const usd = ins.cur === 'USD', limits = new Set(), T = { asset: 0, fx: 0, basis: 0, divs: 0, tax: 0, fees: 0 }; let lots = [], paid = 0, got = 0, estFx = false, unsplit = 0, flows = [];
   const rate = (d, given) => { if (!usd) return 1; if (given > 0) return given; const f = at(fix, d); if (!f) return null; estFx = true; return f.value; };
   // p = u · f · b: valor de fuera, dólar y diferencia local
-  const parts = (d, p, f) => { if (usd) return { u: p, f, b: 1, sep: true }; if (!ins.under) return { u: p, f: 1, b: 1, sep: true }; const u = at(under, d), x = at(fix, d); return u && x ? { u: u.value, f: x.value, b: p / (u.value * x.value), sep: true } : { u: p, f: 1, b: 1, sep: false }; };
+  const parts = (d, p, f) => { if (usd) return { u: p, f, b: 1, sep: true }; if (!ins.under) return { u: p, f: 1, b: 1, sep: true }; const u = at(under, d), x = at(fix, d), w = u && since(u.value, u.date, d); return u && x ? { u: w, f: x.value, b: p / (w * x.value), sep: true } : { u: p, f: 1, b: 1, sep: false }; };
   const close = (q, l, e) => { // una parte del lote pasa de sus condiciones de compra a las de cierre
     if (l.sep && e.sep) { T.asset += q * (e.u - l.u) * l.f * l.b; T.fx += q * e.u * (e.f - l.f) * l.b; T.basis += q * e.u * e.f * (e.b - l.b); }
     else { const v = q * (e.u * e.f * e.b - l.u * l.f * l.b); T.asset += v; unsplit += v; }
@@ -66,7 +67,7 @@ export function position(ins, trades, { splits = [], price, asOf, fix, under = n
   }
   const q = held(); let value = 0;
   if (q > 0) {
-    if (!(price > 0)) return { ok: false, why: 'Falta el precio actual.' };
+    if (!(price > 0)) return { ok: false, why: 'Falta el precio actual.' }; const p0 = price; price = since(price, priceDate || asOf, asOf); if (price !== p0) limits.add('El precio es anterior a un split y se convirtió. Se confirma con el siguiente cierre.');
     const f = usd ? at(fix, asOf)?.value : 1; if (!f) return { ok: false, why: 'Falta el tipo de cambio de hoy.' };
     const e = parts(asOf, price, f); for (const l of lots) close(l.q, l, e); value = q * price * f; if (usd) limits.add('El valor en pesos usa el dólar FIX. Tu casa de bolsa puede aplicar otro al cambiar.');
   }

@@ -86,7 +86,7 @@ Ejemplo ficticio: 10 títulos de VOO comprados a 500 USD con el dólar a $17; ho
 ## Correcciones de esta rama
 | Falla | Qué pasaba | Ahora |
 |---|---|---|
-| **1. Vacío = feriado** | Un cierre sin publicar quedaba como feriado para siempre, y también los días anteriores | Se reintenta a 1, 2, 4, 8, 12 y 24 h. Solo es feriado si está en la lista o si sigue vacío más de dos días después habiendo sesiones posteriores |
+| **1. Vacío = feriado** | Un cierre sin publicar quedaba como feriado para siempre, y también los días anteriores | Se reintenta a 1, 2, 4, 8, 12 y 24 h. Solo es feriado si está en la lista o si sigue vacío cinco días después habiendo sesiones posteriores |
 | **2. Hueco permanente** | Un cierre tardío de EODHD no se volvía a pedir | Cada consulta trae los 10 días anteriores, sin gastar más |
 | **3. Páginas** | Solo se leía la primera página de splits y dividendos | Se siguen todas, aun repartidas en varios minutos. Se guarda el cursor, nunca el enlace, que puede traer la clave |
 | Dividendo corregido | Se sumaban el viejo y el nuevo | El nuevo sustituye y queda anotado en `changes` |
@@ -98,6 +98,27 @@ Ejemplo ficticio: 10 títulos de VOO comprados a 500 USD con el dólar a $17; ho
 | FIX tardío | No se volvía a pedir ese día | Se reintenta |
 | Días sin abrir la app | Quedaban huecos | Se recuperan hasta 14 días uno por uno; más, con una sola consulta de historia |
 | Precio o tasa corregidos | Se cambiaban sin aviso | Se sustituyen y queda la constancia |
+
+## Segunda revisión independiente
+
+Otro agente revisó la rama ya corregida, sin ver mis conclusiones. Encontró cuatro fallas graves y seis medias más:
+
+| Falla | Arreglo |
+|---|---|
+| Tras 45 días sin abrir quedaban huecos por meses | El hueco se anota y no se olvida hasta que llega la historia |
+| El día de un split, un precio atrasado multiplicaba el valor por 10 | `position` recibe `priceDate` y convierte el precio |
+| Una emisora con error dejaba a las demás sin eventos ni historia | Descansa esa emisora; el proveedor solo se salta si fallan dos distintas |
+| Los dividendos de todo el mercado podían no terminar de bajar | Con más de 20 días de atraso se pregunta por emisora; las páginas pendientes duran 7 días y solo guardan lo tuyo |
+| Una historia vacía contaba como recibida | Se vuelve a pedir |
+| Una emisora inexistente gastaba las 20 consultas diarias | Descansos de 6 h a 7 días |
+| Con más de 20 emisoras, las de la BMV se atrasaban | Se turnan todas, primero la más atrasada |
+| Lo guardado por la versión anterior conservaba feriados falsos | Se revisan una vez, y se releen los eventos |
+| Varios días sin publicar dejaban huecos | Sigue intentando una vez al día durante 14 días |
+| Pedir más historia no traía lo anterior | Se recuerda desde qué fecha está cubierta |
+
+También: reloj adelantado, dos aperturas a la vez, moneda corregida y clave de EE. UU. inválida. En EODHD la historia ahora viene en la misma consulta del día.
+
+**Queda pendiente:** un dividendo cancelado sin sustituto se conserva si el proveedor contesta vacío, y uno cuya fecha se mueve más de 10 días puede verse doble hasta la relectura de 90 días. Falta comprobar con el proveedor real si las páginas siguientes de precios usan la misma dirección.
 
 ## Con la rama de Infraestructura
 Cada arreglo vive en un solo lugar:

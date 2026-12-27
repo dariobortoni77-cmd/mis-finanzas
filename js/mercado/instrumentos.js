@@ -15,10 +15,11 @@ export function instrument({ symbol, market, cur, kind = 'accion', under = null,
   if (m && cur && cur !== m.cur) errs.push(`En ${m.label} se cotiza en ${m.cur}, no en ${cur}`);
   if (!KINDS.includes(kind)) errs.push('Tipo no reconocido');
   if (!(ratio > 0)) errs.push('La equivalencia debe ser mayor que cero');
+  if (market === 'SIC' && under != null && !SYMBOL.test(String(under).trim().toUpperCase())) errs.push('La clave de Estados Unidos no es válida');
   if (errs.length) return { errs, ins: null };
   const ins = { symbol: s, market, cur: m.cur, kind };
   // Título del SIC: qué valor de EE. UU. representa y cuántos de esos equivalen a uno de aquí
-  if (market === 'SIC') Object.assign(ins, { under: { symbol: String(under || s).toUpperCase(), market: 'US', cur: 'USD', kind }, ratio });
+  if (market === 'SIC') Object.assign(ins, { under: { symbol: String(under ?? s).trim().toUpperCase(), market: 'US', cur: 'USD', kind }, ratio });
   ins.key = keyOf(ins); if (ins.under) ins.under.key = keyOf(ins.under);
   return { errs, ins };
 }
@@ -45,7 +46,7 @@ function calendar(market, y) {
   if (market === 'US') { // sábado se recorre al viernes y domingo al lunes, salvo Año Nuevo en sábado
     const obs = (d, back = true) => { const w = new Date(d + 'T00:00:00Z').getUTCDay(); if (w === 0) out.add(shift(d, 1)); else if (w === 6) { if (back) out.add(shift(d, -1)); } else out.add(d); };
     obs(`${y}-01-01`, false); if (y >= 2022) obs(`${y}-06-19`); obs(`${y}-07-04`); obs(`${y}-12-25`); for (const d of [nth(y, 1, 1, 3), nth(y, 2, 1, 3), shift(e, -2), lastMon(y, 5), nth(y, 9, 1, 1), nth(y, 11, 4, 4)]) out.add(d);
-  } else for (const d of [`${y}-01-01`, nth(y, 2, 1, 1), nth(y, 3, 1, 3), shift(e, -3), shift(e, -2), `${y}-05-01`, `${y}-09-16`, nth(y, 11, 1, 3), `${y}-12-12`, `${y}-12-25`]) out.add(d); // México: falta cotejar con la lista oficial de cada año
+  } else for (const d of [`${y}-01-01`, nth(y, 2, 1, 1), nth(y, 3, 1, 3), shift(e, -3), shift(e, -2), `${y}-05-01`, `${y}-09-16`, `${y}-11-02`, nth(y, 11, 1, 3), `${y}-12-12`, `${y}-12-25`]) out.add(d); // México: falta cotejar con la lista oficial de cada año
   memo.set(k, out); return out;
 }
 export const holiday = (market, d) => calendar(market === 'US' ? 'US' : 'MX', +d.slice(0, 4)).has(d);
