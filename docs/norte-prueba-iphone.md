@@ -42,7 +42,7 @@ Hazlas en orden. En cada una, toca el botón, sigue los pasos, vuelve a abrir la
 | 6 | Pago modificado y pago cancelado | Esperas a «Programado», cierras y esperas 2 minutos | Llega solo «fecha corregida» |
 | 7 | Aviso repetido | Cierras, esperas 2 minutos y cuentas | Ves uno; si ves dos, también sirve saberlo |
 | 8 | Mañana a las 9:00 | Lo programas, reinicias el iPhone y no abres la app | Llega a las 9:00 |
-| 9 | Ocho semanas (opcional) | No abres la app; llega un aviso por semana | Llegan los ocho |
+| 9 | Ocho semanas (**pendiente**, no aparece en la página) | No abres la app; llega un aviso por semana | Llegan los ocho |
 
 En las pruebas 4 y 5, activa el modo avión justo después de tocar el botón: tienes menos de un minuto.
 
@@ -52,7 +52,7 @@ En las pruebas 4 y 5, activa el modo avión justo después de tocar el botón: t
 3. Mantén presionado el icono → Eliminar app. Eso retira también el permiso de avisos.
 4. Yo elimino el programa de Cloudflare y lo confirmo.
 
-Si eliges la prueba 9, deja los pasos 2 a 4 para el final de las ocho semanas.
+La prueba 9 (ocho semanas) queda pendiente. Se harán solo las pruebas 1 a 8.
 
 ## Qué decide cada resultado
 
@@ -93,3 +93,15 @@ Ninguno da acceso al repositorio de tus finanzas.
 - **[P]** Todo lo que depende de iOS y de Apple: por eso existe esta prueba. En el navegador se simuló la suscripción del iPhone.
 
 Para repetir la comprobación: `node prueba-iphone/pruebas.mjs` (menos de un minuto).
+
+## Publicación autorizada (condicional)
+
+Herramienta: `prueba-iphone/publica.mjs` (`revisar`, `publicar`, `enlace`, `eliminar`). Solo toca `norte-prueba-avisos`. No publica si queda algo de N2, si el permiso vence en menos de 40 horas o si Cloudflare pide pago. Comprobada contra un Cloudflare inventado: `prueba-iphone/publica.pruebas.mjs`.
+
+| Cuándo (Ciudad de México) | Qué |
+|---|---|
+| 5 de enero, 7:00 | Recogida de N2 (ya programada, sin cambios) |
+| 5 de enero, 9:00 | Si N2 está completa y sus recursos eliminados, se publica y se entrega el enlace. Si no, no se publica |
+| 8 de enero, 10:00 | Se elimina todo y se pide revocar el permiso |
+| 8 de enero, 18:00 | Segundo intento, por si el primero falló |
+| 8 de enero, 23:59 | Vence el permiso |
