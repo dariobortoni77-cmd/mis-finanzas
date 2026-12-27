@@ -63,7 +63,7 @@ Precios oficiales consultados el 27 de diciembre de 2026: Haiku 5.5 $0.10 y $0.5
 | 3 al mes, lo que resultó en tres años simulados | 1.1 | 20 |
 | 10 al mes | 3.7 | 67 |
 
-Las cantidades de texto son estimadas; hay que medirlas con reportes reales. El uso real dependerá de cuántas empresas sigas. **Con $100 MXN al mes caben al menos 10 investigaciones, aunque todas costaran el máximo.**
+Las cantidades de texto son estimadas; hay que medirlas con reportes reales. El uso real dependerá de cuántas empresas sigas. **Con $100 MXN al mes caben 10 investigaciones, aunque todas costaran el máximo, si el dólar no pasa de unos $19.**
 
 ### Control del gasto
 
@@ -75,16 +75,51 @@ Las cantidades de texto son estimadas; hay que medirlas con reportes reales. El 
 
 Opus 5.6 exige que el proveedor conserve los datos 30 días. Aquí solo recibiría información pública.
 
-## Alternativas
+## Tareas programadas de Claude o API dentro de Norte
 
-| Opción | Costo | A favor | En contra |
-|---|---|---|---|
-| **A. Tarea programada en tu cuenta de Claude** | Sin cargo aparte; usa los límites de tu plan | Automática, sin clave ni servicio nuevo | Menos control de formato y consumo; hay que resolver cómo llega la ficha a la app |
-| **B. Servicio propio con API** | $20 a $100 MXN al mes | La más controlada y verificable | Requiere cuenta de pago, clave y el servicio de N2 |
-| C. IA dentro del teléfono | $0 | Nada sale | No lee bien reportes largos; en iPhone, poco fiable |
-| D. Copiar y pegar | $0 | Ya funciona | Depende de ti |
+Ninguna de las dos te pide copiar, pegar ni investigar. Datos consultados el 27 de diciembre de 2026; lo que no se pudo confirmar está marcado.
 
-**Propuesta:** probar A con empresas públicas elegidas por el radar, medir calidad y consumo, y pasar a B solo si demuestra ser útil.
+**Tarea programada:** una sesión de Claude en la nube despierta a la hora fijada, investiga y deja la ficha en el buzón privado que ya prevé Infraestructura. Norte la recoge al abrirse.
+
+**API en Norte:** el servicio de Infraestructura llama a la IA con las cuatro etapas de este documento y deja la ficha en el mismo buzón.
+
+| | Tarea programada | API en Norte |
+|---|---|---|
+| Automatización | Corre con tu computadora apagada; mínimo cada hora ([documentación](https://code.claude.com/docs/en/routines)). Horario fijo; también se puede arrancar por solicitud | Arranca justo cuando el radar encuentra un motivo |
+| Puesta en marcha | Más corta: tu cuenta y un repositorio | Requiere N2, el servicio publicado, cuenta de API con pago y una clave |
+| Privacidad | Solo debe abrir el repositorio del buzón, nunca el de tus finanzas. Vive en tu cuenta personal y sigue sus reglas de datos; en planes personales puedes desactivar el uso para entrenamiento ([planes](https://claude.com/pricing)) | Solo sale la solicitud cerrada que arma el código. El modelo elegido exige conservar los datos 30 días |
+| Control de lo que hace | Menor: es un agente que decide sus pasos. Hay que limitarle red y permisos | Mayor: cuatro solicitudes fijas, sin herramientas para actuar |
+| Calidad | Puede explorar más. Resultado menos parejo entre corridas | Más pareja y repetible |
+| Comprobación de citas | La hace Norte al recibir la ficha | La hace el servicio y otra vez Norte |
+| Mantenimiento | Está en fase de prueba: sus límites y su comportamiento pueden cambiar | Cambios de modelo y precio, clave por cuidar, servicio propio |
+| Consumo | Usa los mismos límites que tus conversaciones con Claude. Si se acaban, la corrida se rechaza o, si activaste uso adicional, **se cobra** | Se mide y se detiene por peso gastado |
+| Costo | $0 adicional si ya pagas un plan que las incluye. No están en el plan gratuito | Ver tabla |
+
+**Sin confirmar:** cuánto de tu límite usaría una investigación. No hay una cifra oficial; solo se sabe midiéndolo.
+
+### Costo por cantidad
+
+| Investigaciones al mes | Tarea programada | API, normal | API, máximo | ¿Cabe en $100 con API? |
+|---|---|---|---|---|
+| 3 | $0 adicional | $20 | $28 | Sí |
+| 5 | $0 adicional | $33 | $47 | Sí |
+| 10 | $0 adicional | $67 | $93 | Sí |
+| 14 | $0 adicional | $93 | $131 | Solo si salen normales; el tope detendría las últimas |
+
+Pesos, con dólar a $18 supuesto. A $20, 10 investigaciones costarían de $74 a $104 y 14 de $104 a $145. No incluye IVA ni comisión de tu tarjeta por compra en dólares: **por confirmar**. Tampoco una compra mínima de saldo, si existe.
+
+Un plan de Claude contratado solo para esto **no cabe**: el más barato cuesta US$20 al mes, o US$17 pagando el año completo ([planes](https://claude.com/pricing)).
+
+### Recomendación
+
+1. **Empezar con la tarea programada, si tu plan actual la incluye.** No cuesta más, no hay clave que cuidar y no tienes que copiar nada. Comenzar con 3 al mes, con el uso adicional desactivado.
+2. Dejar que el código decida *si* hay motivo. Sin motivo, la tarea termina de inmediato.
+3. Medir durante 10 investigaciones: citas rechazadas, riesgos omitidos y cuánto de tu límite usó.
+4. **Pasar a la API** si gasta demasiado de tu límite, si el formato falla seguido o si la fase de prueba cambia. La ficha y el buzón son los mismos, así que no se rehace nada. Tope propuesto: $100 y 10 al mes.
+
+Copiar y pegar queda solo como respaldo. Una IA dentro del teléfono se descartó: no lee bien reportes largos.
+
+**Nada de esto está activado.** Hacen falta tres autorizaciones aparte: crear el buzón, programar la tarea y, en su caso, el gasto.
 
 ## Cómo sabríamos si sirve
 

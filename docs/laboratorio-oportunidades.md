@@ -20,12 +20,28 @@ Prototipo completo con datos ficticios, en la rama `radar-vigilancia`, que conti
 | `vigilancia.js` | Vigilancia diaria, investigación con motivo, revisión semanal y evaluación trimestral |
 | `clases.js`, `exposicion.js` | Criterios por tipo y exposición indirecta. Ver `cobertura-instrumentos.md` |
 | `ia.js` | Privacidad, consumo y comprobación de una futura IA. Ver `ia-investigacion.md` |
+| `cartera.js` | Seguimiento de inversiones que ya se tienen: razones, causas de movimientos, deterioro, concentración y postura |
 | `cambios.js` | Probar y adoptar reglas; activar el radar |
 | `registro.js` | Registro que solo crece, encadenado con huellas |
 | `virtual.js` | Portafolio virtual; las posiciones las calcula N3 |
 | `evaluacion.js` | Aciertos, errores, prueba del orden y observaciones |
 | `mundo.js`, `ejemplos.js`, `lectura.js` | Mercado, instrumentos y lectura de informes ficticios |
 | `pantalla.js` y `laboratorio.html` | Pantalla de prueba; no es el diseño definitivo |
+
+## Descubrir y vigilar
+
+| Capacidad | Qué hace | Lo que no hace |
+|---|---|---|
+| Empresas fuera de tu cartera | Marca cuáles no tienes ni traen tus ETFs, sin cambiar el orden del radar | No las sube de lugar por ser nuevas |
+| Inversiones actuales | Las sigue a diario aunque el radar no las elegiría | No genera avisos sin motivo |
+| Razones originales | Propone razones medibles al comprar; tú las confirmas. Un reporte malo pone la razón en duda; dos seguidos la rompen | No juzga razones que no confirmaste |
+| Por qué se movió el precio | Separa lo **comprobado** (dividendos, splits), lo **estimado** (el mercado), lo **posible** (un reporte o noticia de esos días) y lo **sin explicar** | Nunca llama causa a una coincidencia de fechas |
+| Deterioro del negocio | Exige tres reportes seguidos a peor | No usa el precio como señal de deterioro |
+| Concentración y riesgos emergentes | Cuenta lo que hay dentro de los ETFs; nota caídas juntas de un sector | Sin límite aprobado por ti, no juzga |
+| Postura simulada | Mantener, aumentar, reducir o reconsiderar, con motivos a favor y en contra | Nunca es una orden. Una caída sola no basta para reducir |
+| Espera de un mejor precio | Guarda buenas empresas caras con el precio que las haría entrar, recalculado con cada reporte | No promete que llegue a ese precio |
+
+**Las posturas tampoco están validadas.** Se registran con fecha para poder medirlas después.
 
 ## Cómo evita engañarse
 
@@ -66,7 +82,30 @@ Mundos inventados donde se sabe de antemano si el radar tiene mérito. Cada uno 
 | Al alza, con quiebras | 1 de 200 | 8 de 300 (2.7%) |
 | Mixto, con quiebras | 5 de 200 | 4 de 300 (1.3%) |
 
-Con quiebras queda un poco arriba de lo permitido: 19 de 900 (2.1%). Es compatible con que el precio de esas empresas inventadas cae meses antes de quebrar, así que descartarlas sí tiene mérito, pero no se demostró. "Resta" por error bajó de 14 de 300 a 1 de 200 en el mercado al alza sin quiebras.
+"Resta" por error bajó de 14 de 300 a 1 de 200 en el mercado al alza sin quiebras.
+
+### Por qué sale más de lo permitido con quiebras
+
+El 2.1% (19 de 900) estaba arriba del 1.25%. Se repitieron los mismos mundos cambiando una sola cosa: si el precio cae poco a poco antes de quebrar, o si la quiebra llega de golpe. Se compararon tres órdenes: el del radar, uno barajado cada vez y uno al azar que nunca cambia. 900 mundos por renglón; entre corchetes, el intervalo de 95%.
+
+| Orden | Quiebra gradual | Quiebra repentina |
+|---|---|---|
+| Radar | 19 (2.1%) [1.3 a 3.3] | 7 (0.8%) [0.3 a 1.6] |
+| Barajado cada vez | 7 (0.8%) [0.3 a 1.6] | 6 (0.7%) [0.2 a 1.4] |
+| Al azar, pero fijo | 18 (2.0%) [1.2 a 3.1] | 11 (1.2%) [0.6 a 2.2] |
+
+Hay dos causas, y no se pueden separar del todo:
+
+1. **Parte no es falsa alarma.** Con quiebra gradual, el radar separa a las empresas en 0.45 puntos por trimestre (error 0.05): esquiva a las que ya vienen cayendo. Con quiebra repentina la diferencia es cero. En esos mundos sí tenía un mérito pequeño.
+2. **Parte sí es un defecto.** Un orden al azar que no cambia no tiene mérito y aun así falla 2.0% de las veces. Una quiebra lenta afecta varios trimestres seguidos, y la prueba los cuenta como si fueran más independientes de lo que son.
+
+**No se cambió ninguna regla.** Ajustar la prueba hasta que diera 1.25% la volvería buena solo para estos mundos inventados.
+
+**Consecuencias:**
+- Si algún día dice "aporta", el riesgo de que sea error debe leerse como cerca de 2 en 100, no 1.25. En el peor mercado medido, el intervalo llega a 5.6.
+- Un "aporta" puede significar solo que evita empresas en caída, no que elige bien. Por eso debe leerse junto con las empresas que quebraron en el periodo.
+- "Aporta" nunca activa nada solo: requiere tu autorización.
+- Con datos reales no se sabe cuál de los dos tipos de quiebra domina.
 
 **Con ventaja: cuántas veces la detectó.** Generador original, 40 mundos por renglón, con quiebras.
 
@@ -111,7 +150,7 @@ Otro agente, con su propio generador de mercados, encontró 13 puntos. Las regla
 | Comparaba dólares contra CETES y omitía el efectivo generado | Corregido; falta la tasa en dólares del proveedor |
 | Se perdían períodos por contar 91 días | Corregido: 89 |
 | Casi no puede detectar ventajas realistas | **Es un límite, no un error.** Ver la tabla |
-| Quiebras graduales pueden subir la falsa alarma de un orden fijo a 5% | Pendiente |
+| Quiebras graduales pueden subir la falsa alarma de un orden fijo a 5% | Medido: 2.0%. Queda como límite conocido; ver arriba |
 | El S&P 500 virtual no paga el impuesto final; dos cálculos de CETES difieren un poco | Pendiente: afecta la gráfica, no el veredicto |
 | Dos reglas casi nunca se usaron en los mundos inventados | Pendiente |
 
