@@ -110,7 +110,18 @@ Por eso propongo una **verificación previa** de unas 2 horas con un programa te
 
 ## 3. Ensayo con reloj real
 
-En curso.
+Mismos programas que se publicarían, sin reloj simulado. Solo se aceleraron el ritmo de descarga y las fechas.
+
+| Base | Qué pasó |
+|---|---|
+| Principal | Proceso terminado a los 157 días y vuelto a abrir. Completó la carga y las siete noches en 43 segundos |
+| Fallas, noche 1 | Dos errores del proveedor: recuperada en 3 minutos |
+| Fallas, noche 2 | Tres archivos malos: recuperada en 8 minutos |
+| Fallas, noche 3 | Tres muertes reales del programa: recuperada en 6 minutos |
+| Fallas, noche 4 | Arranques dobles, archivo repetido y días dañados: 5 segundos |
+| Fallas, noche 5 | El cierre llegó con el proveedor caído y trabajo pendiente: se detuvo. En los 15 segundos observados después solo anotó el cierre |
+
+Las noches 6 y 7 de fallas no alcanzaron a correr con reloj real; sí con reloj virtual.
 
 ## 4. Cambios respecto a la propuesta
 
