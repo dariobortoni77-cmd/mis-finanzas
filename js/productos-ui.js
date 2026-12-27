@@ -54,7 +54,7 @@ export function productsUI(ctx) {
       const map = best ? Object.entries(pick.map).reduce((m, [c, id]) => { (m[id] ||= []).push(c); return m; }, {}) : {};
       const st = r.incomplete || r.verdict === 'falta_informacion' ? null : T.stress(r, best ? pick : r.current);
       body = `<div style="margin-top:12px">${kv('Hoy te dejan', r.incomplete ? '<span class="warn">Falta información</span>' : `<span>${SM(r.current.net)} al año</span>`)}${best ? `${kv('Con el cambio', `<span>${SM(pick.net)} al año</span>`)}${kv('Diferencia', `<span>${SM(pick.diffMonthly)} al mes · ${SM(pick.diff)} al año</span>`, 'total')}` : ''}</div>
-        ${r.confirm.length && best ? `<div class="note warn"><b>Antes de decidir</b>${list(r.confirm)}</div>` : ''}${r.confirm.length && !best ? more(`Datos por confirmar (${r.confirm.length})`, list(r.confirm)) : ''}
+        ${r.confirm.length && best ? `<div class="note warn"><b>Antes de decidir</b>${list(r.confirm)}</div>` : ''}${r.confirm.length && !best ? more(`Datos por confirmar (${r.confirm.length})`, list(r.confirm), r.verdict === 'por_confirmar') : ''}
         ${r.reasons.length ? `<div class="edu">${r.reasons.map(x => `<p>${tx(x)}</p>`).join('')}</div>` : ''}
         ${best ? `${pick.used.length > 1 ? `<h3 class="h3">Con cuál pagar</h3>${pick.used.map(u => kv(esc(u.card.name), `<span>${esc((map[u.card.id] || []).join(', ') || '—')}</span>`)).join('')}` : ''}<h3 class="h3">Lo recomendado</h3>${pick.rows.map(cardRow).join('')}` : `<h3 class="h3">Tus tarjetas hoy</h3>${r.current.rows.map(cardRow).join('') || '<p class="note">Aún no registras las condiciones de tus tarjetas.</p>'}`}
         ${st && (st.rows.length || st.limits.length) ? `<h3 class="h3">Cuándo dejaría de convenir</h3>${st.rows.map(q => kv(tx(q.label), `<span class="${q.ok ? '' : 'neg'}">${q.ok ? `${best ? 'Aún ganas' : 'Aún te dejan'} ${M(q.diff)}` : q.diff < 0 ? `${best ? 'Pierdes' : 'Te cuestan'} ${M(-q.diff)}` : 'Ya no ganas nada'}</span>`)).join('')}
@@ -79,6 +79,7 @@ export function productsUI(ctx) {
   function cardSheet(c0, back = cardsSheet) {
     const s = S(), isNew = !c0.id; let d = { ...T.normalizeCard(c0), id: c0.id };
     if (isNew && !c0.verified) d.verified = todayStr();
+    let fee0 = d.fee, cat0 = d.cat; // si cambias estos datos a mano, dejan de ser los de la fuente anterior
     const draw = () => {
       const pts = d.reward === 'puntos', unit = pts ? 'puntos por cada $100' : '% de la compra', cu = pts ? 'puntos' : '$', mine = s.accounts.filter(a => ['credito', 'debito'].includes(a.type) && !a.archived && (a.id === d.acc || !T.cards(s).some(c => c.acc === a.id)));
       const chip = (g, c, k) => `<button type="button" class="chip" data-${g}="${esc(c)}"${k != null ? ` data-k="${k}"` : ''} aria-pressed="${g === 'x' ? d.exclude.includes(c) : d.rules[k].cats.includes(c)}">${esc(c)}</button>`;
@@ -110,8 +111,9 @@ export function productsUI(ctx) {
         ${more('Requisitos, vigencia y promociones de entrada', `${field('Requisitos', 'crq', d.reqs, 'placeholder="Ej. ingreso mínimo, historial"')}${d.acc ? '' : tri('¿Los cumples?', 'cro', d.reqOk)}${field('Condiciones vigentes hasta', 'cun', d.until, 'type="date"')}
           ${d.acc ? '' : `<label class="toggle"><span>Primer año sin anualidad</span><input type="checkbox" class="sw" id="cff" ${d.firstFree ? 'checked' : ''}></label><div class="row2" style="margin-top:12px">${field('Bono de bienvenida ($)', 'cwl', d.welcome)}${field('Qué piden para el bono', 'cwr', d.welcomeReq, 'type="text"')}</div>`}`, !!(d.reqs || d.until))}
         <h3 class="h3">Fuente</h3>
-        <div class="row2">${field('Enlace oficial', 'cu', d.url, 'placeholder="https://" inputmode="url"')}${field('Verificada el', 'cvd', d.verified, `type="date" max="${todayStr()}"`)}</div>
-        ${d.note ? `<p class="small">${esc(d.note)}</p>` : ''}
+        <div class="row2">${field('Enlace oficial', 'cu', d.url, 'placeholder="https://" inputmode="url"')}${field(d.feeAt ? 'Recompensas verificadas el' : 'Verificada el', 'cvd', d.verified, `type="date" max="${todayStr()}"`)}</div>
+        ${d.feeAt ? `<p class="small">Anualidad y costos: datos al ${esc(dY(d.feeAt))} · ${link(d.feeUrl, 'fuente')}.${T.staleParts(s, d).some(p => p.at === d.feeAt) ? ' Son históricos: sirven de referencia, no para decidir.' : ''}</p><label class="toggle"><span>Ya confirmé la anualidad con el banco</span><input type="checkbox" class="sw" id="cfn"></label>` : ''}
+        ${d.note ? `<p class="small">${esc(d.note)}</p>` : ''}${c0.hist?.length ? more(`Condiciones anteriores (${c0.hist.length})`, c0.hist.slice().reverse().map(h => `<p class="small"><b>Hasta el ${esc(dY(h.until))}</b></p>${Object.entries(h.was).map(([k, v]) => kv(esc(K.LABELS[k] || k), `<span class="small">${tx(K.show(k, v))}</span>`)).join('')}`).join('') + '<p class="small">Solo para consultar: no se usan en ningún cálculo.</p>') : ''}
         <p class="err" id="ce"></p><div class="btns"><button class="btn" id="cx">Guardar</button>${isNew ? '' : '<button class="btn danger" id="cdel">Eliminar condiciones</button>'}</div>`, mount);
     };
     const read = sh => {
@@ -120,6 +122,7 @@ export function productsUI(ctx) {
       set('name', t('cn')); set('inst', t('ci')); set('kind', t('ck')); set('acc', t('ca')); set('reward', t('cr')); set('base', n('cb')); set('pointValue', n('cv')); set('useShare', n('cs'));
       set('capMonth', n('cm')); set('capYear', n('cy')); set('minMonth', n('cmm')); set('msiEarn', b('cmsi')); set('minRedeem', n('cmr')); set('expiry', n('cex'));
       set('fee', n('cf')); set('feePer', t('cfp')); set('feeIva', b('cfi')); set('rate', n('crt')); set('cat', n('cct')); set('otherFees', n('cof')); set('carry', n('cca')); set('reqs', t('crq')); set('reqOk', b('cro')); set('until', t('cun')); set('welcome', n('cwl')); set('welcomeReq', t('cwr')); set('url', t('cu')); set('verified', t('cvd'));
+      if (d.feeAt && (d.fee !== fee0 || d.cat !== cat0 || $('#cfn', sh)?.checked)) d.feeAt = d.feeUrl = null;
       const ff = $('#cff', sh); if (ff) d.firstFree = ff.checked;
       const w = t('cw'); d.waive = w ? { type: w, amt: n('cwa') ?? (d.waive?.type === w ? d.waive.amt : null), text: t('cwt') ?? (d.waive?.type === w ? d.waive.text : null), ok: $('#cwo', sh) ? b('cwo') : d.waive?.type === w ? d.waive.ok : null } : null;
       d.rules.forEach((r, k) => { if ($(`#r${k}r`, sh)) Object.assign(r, { rate: n(`r${k}r`), until: t(`r${k}u`), capUnits: n(`r${k}c`), capSpend: n(`r${k}s`), over: t(`r${k}o`) }); });
@@ -139,7 +142,7 @@ export function productsUI(ctx) {
         try {
           const cat = await K.banxico(), l = K.search(cat, q.value);
           o.innerHTML = q.value.trim().length < 2 ? '' : l.length ? `<div class="list" style="margin-bottom:14px">${l.map((c, i) => `<button type="button" class="item wrap" data-b="${i}"><span class="tx"><b>${esc(c.name)}</b><span>${esc(c.segment)} · anualidad $${esc(c.fee.toLocaleString('es-MX'))} · CAT ${esc(c.cat)}%</span></span></button>`).join('')}</div>` : '<p class="small" style="margin-bottom:12px">No está en el comparativo. Captura los datos de su folleto.</p>';
-          $$('[data-b]', o).forEach(b => b.onclick = () => { read(sh); d = { ...d, ...K.fromBanxico(l[+b.dataset.b], cat) }; draw(); });
+          $$('[data-b]', o).forEach(b => b.onclick = () => { read(sh); d = { ...d, ...K.fromBanxico(l[+b.dataset.b], cat) }; fee0 = d.fee; cat0 = d.cat; draw(); });
         } catch (e) { o.innerHTML = '<p class="small" style="margin-bottom:12px">No se pudo abrir el comparativo. Puedes capturar los datos a mano.</p>'; }
       };
       on(sh, '#cx', () => { read(sh); const r = T.saveCard(S(), d, d.id); if (r.errs.length) return $('#ce', sh).textContent = r.errs[0]; closeSheet(); rerender(); back(); toast('Tarjeta guardada'); });
@@ -205,7 +208,7 @@ export function productsUI(ctx) {
       const show = () => {
         const amt = num($('#pa', sh).value); if (!(amt > 0)) return $('#po', sh).innerHTML = '<p class="note">Escribe el monto.</p>';
         const l = T.bestFor(S(), { cat: $('#pc', sh).value, amt, msi: $('#pm', sh).checked });
-        $('#po', sh).innerHTML = l.map((r, i) => `<div class="scn${r.avoid ? ' off' : ''}"><div class="lnk"><b>${esc(r.card.name)}${i === 0 && !r.avoid && r.value > 0 && !(l[1]?.value === r.value) ? ' <span class="pill">La que más da</span>' : ''}</b><span>${r.value == null ? '—' : M(r.value)}</span></div>
+        $('#po', sh).innerHTML = l.map((r, i) => `<div class="scn${r.avoid ? ' off' : ''}"><div class="lnk"><b>${esc(r.card.name)}${i === 0 && !r.avoid && r.value > 0 && !(l[1]?.value === r.value) ? ` <span class="pill">${l.some(q => q.stale) ? 'Quizá la que más da' : 'La que más da'}</span>` : ''}</b><span>${r.value == null ? '—' : M(r.value)}</span></div>
           <p class="small">${r.value == null ? 'Faltan datos de sus recompensas.' : `${p2(r.value / amt * 100)} de regreso`}${r.payBy ? ` · la pagas hasta el ${esc(dY(r.payBy))}` : ''}</p>${list(r.notes)}</div>`).join('');
       };
       sh.oninput = () => { if ($('#po', sh)) show(); }; show();
@@ -220,9 +223,9 @@ export function productsUI(ctx) {
       return `<h3 class="h3">${esc(A.POOLS[p.block])}</h3>${p.amount ? `<p class="lbl">${M(p.amount)}</p>` : ''}<div class="scn"><b>${esc(A.VERDICTS[p.verdict])}</b>${p.verdict === 'confirmar' ? `<p class="small">${esc(A.VERDICTS[p.change])}.</p>` : ''}
         ${best ? `<p class="act">${p.pick.yearly >= 0 ? `Dejaría ${M(p.pick.monthly)} más al mes · ${M(p.pick.yearly)} al año` : `Dejaría ${M(-p.pick.monthly)} menos al mes, a cambio de menos riesgo`}</p>` : ''}${p.reasons.map(x => `<p>${tx(x)}</p>`).join('')}
         ${best ? p.moves.map(m => kv(`${esc(m.from.name)} → ${esc(m.to.name)}`, M(m.amount))).join('') : ''}
-        ${best && p.conds.length ? `<div class="edu"><b>A cambio y condiciones</b>${p.conds.map(x => `<p>${tx(x)}</p>`).join('')}</div>` : ''}${best && p.confirm.length ? `<div class="note warn"><b>Antes de decidir</b>${list(p.confirm)}</div>` : ''}
+        ${best && p.conds.length ? `<div class="edu"><b>A cambio y condiciones</b>${p.conds.map(x => `<p>${tx(x)}</p>`).join('')}</div>` : ''}${p.confirm?.length ? `<div class="note warn"><b>${best ? 'Antes de decidir' : 'Para poder concluir'}</b>${list(p.confirm)}</div>` : ''}
         ${p.plans && p.verdict !== 'falta_informacion' ? more('Comparación', `<table class="t c3"><thead><tr><th>Opción</th><th>Al año</th><th>Contra hoy</th></tr></thead><tbody>${p.plans.filter((q, i, l) => i === 0 || q.rows.length > 1 || q.id === 'una').map(q => `<tr><td>${q.id === 'hoy' ? 'Como está hoy' : q.rows.map(x => esc(x.o.name)).join(' + ')}</td><td>${M(r2(q.gain * 365 / r.days))}</td><td>${q === p.now ? '—' : SM(q.yearly)}</td></tr>`).join('')}</tbody></table><p class="small">${p.afterTax ? 'Después de ISR retenido' : 'Antes de impuestos'}. Lo que debe seguir disponible: ${M(p.liquid)}.</p>`) : ''}
-        ${best ? more('Cómo quedaría', p.pick.rows.map(x => kv(`${esc(x.o.name)}<br><span class="small">${p2(x.o.rate)} · ${last(x.o)}${x.o.guarantee ? ' · ' + esc(O.GUARANTEES[x.o.guarantee].label) : ''}</span>`, M(x.amount))).join('')) : ''}
+        ${best ? more('Cómo quedaría', p.pick.rows.map(x => kv(`${esc(x.o.name)}<br><span class="small">${p2(x.o.limit && x.o.held >= x.o.limit - 1 ? x.o.rateOver : x.o.rate)} · ${last(x.o)}${x.o.guarantee ? ' · ' + esc(O.GUARANTEES[x.o.guarantee].label) : ''}</span>`, M(x.amount))).join('')) : ''}
         ${p.locked.length ? `<p class="small">A plazo, no se mueve: ${p.locked.map(x => `${esc(x.o.name)} (${M(x.amount)})`).join(', ')}.</p>` : ''}
         ${p.skipped?.length ? more(`No se consideraron (${p.skipped.length})`, p.skipped.map(x => `<p class="small"><b>${esc(x.o.name)}:</b> ${tx(x.why)}</p>`).join('')) : ''}${list(p.notes)}</div>`;
     };
@@ -280,14 +283,19 @@ export function productsUI(ctx) {
       <h3 class="h3">Cargar condiciones de un texto</h3><p class="small">Para no teclear: copia la plantilla, llénala con lo que diga el folleto oficial y pégala aquí. Antes de guardar verás qué cambia. No pongas saldos ni contraseñas.</p>
       <label class="field" style="margin-top:10px"><span>Texto del catálogo</span><textarea id="kt" rows="4" spellcheck="false"></textarea></label><p class="err" id="kr"></p>
       <div class="btns"><button class="btn" id="kc">Revisar texto</button><button class="btn sec2" id="kp">Copiar plantilla</button></div>
-      <p class="edu">La app no descarga tasas ni recompensas: no existe una fuente oficial que las publique en un formato automático. Lo único incluido es el comparativo de anualidad y CAT de Banxico, con datos a junio de 2026.</p>`, sh => {
+      <h3 class="h3">Consultar el comparativo de Banxico</h3><div id="ka"></div><label class="field"><span>Nombre de la tarjeta</span><input id="kq" autocomplete="off"></label><div id="ko"></div>
+      <p class="edu">La app no descarga tasas ni recompensas. Lo único incluido es la anualidad y el CAT que publica Banxico cada seis meses.</p>`, sh => {
+      K.banxico().then(cat => {
+        const g = K.age(cat, s); $('#ka', sh).innerHTML = `<p class="small" style="margin-bottom:10px">Datos al ${esc(dY(g.date))}, de hace ${g.days} días.${g.historic ? ' <span class="warn">Consulta histórica:</span> no bastan para recomendar hasta que los confirmes.' : ''}</p>`;
+        $('#kq', sh).oninput = e => { const l = K.search(cat, e.target.value); $('#ko', sh).innerHTML = l.map(c => kv(`${esc(c.name)}<br><span class="small">${esc(c.segment)}</span>`, `<span>$${esc(c.fee.toLocaleString('es-MX'))} · CAT ${esc(c.cat)}%</span>`)).join('') || (e.target.value.trim() ? '<p class="small">No está en el comparativo.</p>' : ''); };
+      }).catch(() => { const o = $('#ka', sh); if (o) o.innerHTML = '<p class="small">No se pudo abrir el comparativo.</p>'; });
       $$('[data-v]', sh).forEach(b => b.onclick = go(() => { const x = l[+b.dataset.v]; x.kind === 'tarjeta' ? cardSheet(T.cards(S()).find(c => c.id === x.id), sourcesSheet) : x.kind === 'cuenta' ? accSheet(acc(x.id)) : x.kind === 'institucion' ? instSheet(A.institutions(S()).find(i => i.id === x.id)) : compareSheet(); }));
       on(sh, '#kp', async () => { try { await navigator.clipboard.writeText(K.TEMPLATE); toast('Plantilla copiada'); } catch (e) { $('#kt', sh).value = K.TEMPLATE; } });
       on(sh, '#kc', () => { const r = K.readCatalog(S(), $('#kt', sh).value, cats()); if (r.err) return $('#kr', sh).textContent = r.err; closeSheet(); previewSheet(r); });
     });
   }
   function previewSheet(r) {
-    openSheet('Revisar catálogo', `${r.ok.map(x => kv(`${esc(x.name)}<br><span class="small">${x.kind === 'tarjeta' ? 'Tarjeta' : 'Instrumento'} · verificada el ${esc(dY(x.item.verified))} · ${link(x.item.url, 'fuente')}</span>`, `<span>${x.action}</span>`) + x.changes.map(q => `<p class="small">${tx(q)}</p>`).join('')).join('') || '<p class="note">No hay nada que se pueda guardar.</p>'}
+    openSheet('Revisar catálogo', `${r.ok.map(x => kv(`${esc(x.name)}<br><span class="small">${x.kind === 'tarjeta' ? 'Tarjeta' : 'Instrumento'} · verificada el ${esc(dY(x.date))} · ${link(x.src, 'fuente')}${x.only ? `<br>${esc(x.only)}` : ''}</span>`, `<span>${x.action}</span>`) + x.changes.map(q => `<p class="small">${tx(q)}</p>`).join('')).join('') || '<p class="note">No hay nada que se pueda guardar.</p>'}
       ${r.bad.length ? `<h3 class="h3">Se rechazan</h3>${r.bad.map(x => kv(esc(x.name), `<span class="small">${esc(x.why)}</span>`)).join('')}` : ''}
       ${r.ok.length ? `<p class="small" style="margin-top:12px">No cambia tus saldos, ni qué beneficios usas ni qué requisitos cumples.</p><div class="btns" style="margin-top:12px"><button class="btn" id="kg">Guardar ${r.ok.length}</button></div>` : ''}`, sh => on(sh, '#kg', () => {
       const q = K.applyCatalog(S(), r); closeSheet(); rerender(); toast(`${q.n} guardadas`, () => { K.undoCatalog(S(), q.before); rerender(); });

@@ -655,9 +655,14 @@ export function exposure(s) {
 }
 
 // ---------- Interés de cuentas de ahorro ----------
-// Estimación con tasa anual capitalizable diariamente (sin impuestos).
-export function savingsYield(balance, annualPct) {
+// Estimación con tasa anual capitalizable diariamente (sin impuestos). Con tope, lo que lo rebasa gana la otra tasa (o nada, si no se sabe).
+export function savingsYield(balance, annualPct, limit = null, overPct = null) {
   if (!annualPct || balance <= 0) return null;
+  if (limit > 0) {
+    let g = 0; const day = () => { const B = balance + g, i = Math.min(B, limit); return (i * annualPct + (B - i) * (overPct || 0)) / 36500; }, daily = r2(day()); let monthly = 0;
+    for (let d = 1; d <= 365; d++) { g += day(); if (d === 30) monthly = r2(g); }
+    return { daily, monthly, yearly: r2(g) };
+  }
   const rd = annualPct / 100 / 365;
   return { daily: r2(balance * rd), monthly: r2(balance * (Math.pow(1 + rd, 30) - 1)), yearly: r2(balance * (Math.pow(1 + rd, 365) - 1)) };
 }

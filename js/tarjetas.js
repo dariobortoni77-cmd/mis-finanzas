@@ -24,7 +24,7 @@ export const staleDays = s => cfg(s, 'cardStale', STALE_CARD);
 // base y rules[].rate: % de cada compra (cashback) o puntos por cada $100 (puntos). La tasa de una categoría es la total, no la adicional.
 // Los topes de recompensa están en la misma unidad que se gana: pesos o puntos.
 const NUMS = ['base', 'pointValue', 'capMonth', 'capYear', 'minMonth', 'minRedeem', 'expiry', 'useShare', 'fee', 'otherFees', 'rate', 'cat', 'welcome', 'carry'];
-const TEXTS = ['name', 'inst', 'acc', 'welcomeReq', 'reqs', 'until', 'url', 'verified', 'note', 'src'];
+const TEXTS = ['name', 'inst', 'acc', 'welcomeReq', 'reqs', 'until', 'url', 'verified', 'feeAt', 'feeUrl', 'note', 'src'];
 const list = l => (Array.isArray(l) ? l : []).filter(q => q && typeof q === 'object');
 const tri = v => (v === true || v === false ? v : null);
 export function normalizeCard(x = {}) {
@@ -64,19 +64,26 @@ export function validateCard(o) {
   if (o.waive?.type === 'gasto' && !(o.waive.amt > 0)) e.push('Escribe el gasto con el que no cobran la anualidad.');
   if (o.benefits.some(b => b.value != null && b.value < 0)) e.push('Un beneficio no puede valer menos de cero.');
   if (o.url && !/^https:\/\//i.test(o.url)) e.push('El enlace debe empezar con https://');
-  for (const [d, l] of [[o.until, 'La vigencia'], [o.verified, 'La fecha de verificación']]) if (d && !YMD.test(d)) e.push(`${l} no es una fecha válida.`);
-  if (o.verified && o.verified > todayStr()) e.push('La fecha de verificación no puede ser futura.');
+  for (const [d, l] of [[o.until, 'La vigencia'], [o.verified, 'La fecha de verificación'], [o.feeAt, 'La fecha de la anualidad']]) if (d && !YMD.test(d)) e.push(`${l} no es una fecha válida.`);
+  if ([o.verified, o.feeAt].some(d => d && d > todayStr())) e.push('La fecha de verificación no puede ser futura.');
   return [...new Set(e)];
 }
-export const cards = s => (s.wealth?.cards || []).filter(c => !c.del).map(c => ({ ...normalizeCard(c), id: c.id }));
+export const cards = s => (s.wealth?.cards || []).filter(c => !c.del).map(c => ({ ...normalizeCard(c), id: c.id, hist: c.hist || [] }));
 export function saveCard(s, x, id = null) {
   const p = normalizeCard(x), errs = validateCard(p);
   if (p.acc && cards(s).some(c => c.acc === p.acc && c.id !== id)) errs.push('Esa cuenta ya tiene sus condiciones registradas.');
   if (errs.length) return { errs };
   const w = wealth(s), t = now(), old = id && (w.cards || []).find(c => c.id === id);
-  const n = { ...p, id: old ? id : uid(), at: old?.at || t, upd: Math.max(t, (old?.upd || 0) + 1) };
+  const n = { ...p, hist: history(old, p), id: old ? id : uid(), at: old?.at || t, upd: Math.max(t, (old?.upd || 0) + 1) };
   w.cards = old ? w.cards.map(c => (c.id === id ? n : c)) : [...(w.cards || []), n];
   return { errs, card: n };
+}
+// Condiciones anteriores: se guardan al renovar un dato con otra fecha, para poder consultarlas. Nunca se usan para calcular
+const PUBLIC = ['reward', 'base', 'pointValue', 'rules', 'exclude', 'msiEarn', 'capMonth', 'capYear', 'minMonth', 'minRedeem', 'expiry', 'fee', 'feePer', 'feeIva', 'waive', 'otherFees', 'rate', 'cat', 'reqs', 'until'];
+function history(old, p) {
+  const h = old?.hist || []; if (!old || (old.verified === p.verified && (old.feeAt ?? null) === p.feeAt)) return h;
+  const q = normalizeCard(old), was = Object.fromEntries(PUBLIC.filter(k => JSON.stringify(q[k]) !== JSON.stringify(p[k]) && q[k] != null && !(Array.isArray(q[k]) && !q[k].length)).map(k => [k, q[k]]));
+  return Object.keys(was).length ? [...h, { until: todayStr(), verified: q.verified, feeAt: q.feeAt, was }].slice(-12) : h;
 }
 export function removeCard(s, id) { const w = wealth(s), t = now(); w.cards = (w.cards || []).map(c => (c.id === id ? { ...c, del: t, upd: Math.max(t, (c.upd || 0) + 1) } : c)); }
 
@@ -198,7 +205,13 @@ export function evalCard(c, months, { iva = IVA, from = todayStr(), full = false
   const net = r2(rewards) + r2(benefits) - r2(fee) - r2(c.otherFees || 0) - r2(interest);
   return { spend: r2(spend), units: r2(units), lost: usable === 0 && units > 0, rewards: r2(rewards), benefits: r2(benefits), fee: r2(fee), feeFull: r2(feeFull), waived: feeFull > 0 && share === 0, other: r2(c.otherFees || 0), interest: r2(interest), net: r2(net), monthly: r2(net / 12), notes, missing };
 }
-export const isStale = (s, c, asOf = todayStr()) => !c.verified || diffDays(c.verified, asOf) > staleDays(s);
+// Cada dato vence por su cuenta: la anualidad puede venir de Banxico con una fecha y las recompensas del folleto con otra
+export function staleParts(s, c, asOf = todayStr()) {
+  const max = staleDays(s), parts = c.feeAt ? [{ what: 'La anualidad y los costos', at: c.feeAt }, { what: 'Las recompensas y condiciones', at: c.verified }] : [{ what: 'Las condiciones', at: c.verified }];
+  return parts.map(p => ({ ...p, age: p.at ? diffDays(p.at, asOf) : null })).filter(p => p.age == null || p.age > max)
+    .map(p => ({ ...p, text: `${p.what} de ${c.name} ${p.age == null ? 'no tienen fecha de verificación' : `son datos de hace ${p.age} días`}.` }));
+}
+export const isStale = (s, c, asOf = todayStr()) => staleParts(s, c, asOf).length > 0;
 
 // ---------- Reparto del gasto entre varias tarjetas ----------
 // Cada categoría se paga siempre con la misma tarjeta: es lo que se puede seguir en la vida real.
@@ -239,9 +252,16 @@ const subsets = (l, n) => (n === 0 ? [[]] : l.length < n ? [] : [...subsets(l.sl
 
 // Un plan: qué tarjetas usas, con cuál pagas cada cosa y qué pasa con las que ya no usas
 function buildPlan(id, use, by, map, ctx) {
-  const rows = use.map(c => ({ card: c, role: 'usar', own: ctx.ownIds.has(c.id), isNew: !ctx.ownIds.has(c.id), ...evalCard(c, by[c.id], ctx.opt) }));
-  for (const c of ctx.own) if (!use.includes(c)) {
-    const e = evalCard(c, ctx.empty, ctx.opt), locked = ctx.locked.has(c.id);
+  // Un mismo beneficio en dos tarjetas se usa una vez: cuenta solo en la que más vale
+  const counted = b => b.used === true && b.value > 0, owner = new Map(), rest = ctx.own.filter(c => !use.includes(c));
+  for (const l of [use, rest]) { const top = new Map(); for (const c of l) for (const b of c.benefits.filter(counted)) { const k = norm(b.name); if (!owner.has(k) && !(top.get(k)?.v >= b.value)) top.set(k, { c, v: b.value }); } for (const [k, x] of top) owner.set(k, x.c); }
+  const val = (c, months) => {
+    const dup = c.benefits.filter(b => counted(b) && owner.get(norm(b.name)) !== c), calc = dup.length ? { ...c, benefits: c.benefits.filter(b => !dup.includes(b)) } : c, e = evalCard(calc, months, ctx.opt);
+    return { ...e, calc, notes: dup.length ? [...e.notes, `${dup.map(b => b.name).join(', ')}: ya se cuenta en otra tarjeta.`] : e.notes };
+  };
+  const rows = use.map(c => ({ card: c, role: 'usar', own: ctx.ownIds.has(c.id), isNew: !ctx.ownIds.has(c.id), ...val(c, by[c.id]) }));
+  for (const c of rest) {
+    const e = val(c, ctx.empty), locked = ctx.locked.has(c.id);
     // Sin usarla: si no cuesta (o aún debes en ella) se queda; si cuesta, dejarla ahorra ese costo
     rows.push(locked || e.net >= 0 ? { card: c, role: locked ? 'pendiente' : 'guardar', own: true, isNew: false, ...e } : { card: c, role: 'dejar', own: true, isNew: false, saves: r2(-e.net), ...e, fee: 0, other: 0, benefits: 0, interest: 0, net: 0, monthly: 0 });
   }
@@ -255,6 +275,7 @@ export const VERDICTS = {
   falta_informacion: 'Falta información para comparar con justicia',
   primero_deuda: 'Primero paga lo que debes: ninguna recompensa lo compensa',
   conservar: 'No cambies nada',
+  por_confirmar: 'Con lo registrado no conviene cambiar, pero hay datos por confirmar',
   usar_mejor: 'Quédate con tus tarjetas y usa cada una donde más te da',
   dejar: 'Usa menos tarjetas',
   agregar: 'Te convendría empezar a usar una tarjeta',
@@ -321,7 +342,7 @@ export function compareCards(s, o = {}) {
   out.pick = pick; out.best = out.plans.reduce(better, null);
   // Qué falta confirmar de lo recomendado
   for (const r of pick.rows) {
-    if (isStale(s, r.card, asOf)) out.confirm.push(r.card.verified ? `Las condiciones de ${r.card.name} se verificaron hace ${diffDays(r.card.verified, asOf)} días.` : `Las condiciones de ${r.card.name} no tienen fecha de verificación.`);
+    out.confirm.push(...staleParts(s, r.card, asOf).map(p => p.text));
     if (r.isNew && r.card.reqOk == null) out.confirm.push(`No has confirmado que cumples los requisitos de ${r.card.name}${r.card.reqs ? `: ${r.card.reqs}` : ''}.`);
   }
   for (const r of pick.drops) out.reasons.push(`Dejar ${r.card.name} ahorra ${pesos(r.saves)} al año. Antes de cancelarla: usa tus recompensas, cambia tus cargos automáticos y pide el comprobante de cancelación.`);
@@ -337,7 +358,10 @@ export function compareCards(s, o = {}) {
   for (const u of unknown) out.reasons.push(`No se consideró ${u.name}: faltan sus condiciones y no la usaste en estos meses. Revisa si te cobra anualidad.`);
   if (pick === cur) {
     const b = out.plans.filter(p => p !== cur).reduce(better, null);
-    return say('conservar', [!b || b.diff <= 0 ? 'Con tus gastos, ninguna alternativa registrada te deja más.' : `La mejor alternativa te dejaría ${pesos(b.diffMonthly)} más al mes: menos de los ${pesos(out.minYear / 12)} que pusiste como mínimo para cambiar.`]);
+    // "No cambies nada" también es una conclusión: con datos vencidos, tuyos o de las alternativas, no se afirma
+    out.confirm.push(...cand.flatMap(c => staleParts(s, c, asOf)).map(p => p.text));
+    const lack = out.skipped.filter(q => /^Falta /.test(q.why)).length; if (lack) out.reasons.push(`${lack === 1 ? 'Una tarjeta registrada no se comparó' : `${lack} tarjetas registradas no se compararon`} porque le${lack === 1 ? ' faltan' : 's faltan'} datos.`);
+    return say(out.confirm.length ? 'por_confirmar' : 'conservar', [!b || b.diff <= 0 ? 'Con tus gastos, ninguna alternativa registrada te deja más.' : `La mejor alternativa te dejaría ${pesos(b.diffMonthly)} más al mes: menos de los ${pesos(out.minYear / 12)} que pusiste como mínimo para cambiar.`]);
   }
   out.change = pick.news.length ? (pick.used.length > 1 ? 'combinar' : own.length ? 'cambiar' : 'agregar') : pick.used.length < cur.used.length && pick.drops.length ? 'dejar' : 'usar_mejor';
   if (!out.minSet) out.reasons.push('No has dicho desde cuánto te vale la pena cambiar: ponlo en los datos del análisis para ignorar diferencias pequeñas.');
@@ -372,7 +396,7 @@ export function breakEven(a, b, months, opt = {}) {
 export function stress(res, plan = res.pick) {
   const opt = { iva: res.iva, from: res.asOf }, cur = res.current, out = [], same = plan === cur, none = res.habits.months.map(() => ({}));
   // El cambio se aplica por igual a lo recomendado y a lo que haces hoy: la misma tarjeta puede estar en los dos lados
-  const total = (p, fc, fm, fo) => p.rows.reduce((t, r) => t + (r.role === 'dejar' ? 0 : evalCard(fc(r.card), fm(p.by[r.card.id] || none), { ...opt, ...fo }).net), 0);
+  const total = (p, fc, fm, fo) => p.rows.reduce((t, r) => t + (r.role === 'dejar' ? 0 : evalCard(fc(r.calc), fm(p.by[r.card.id] || none), { ...opt, ...fo }).net), 0);
   const gap = (fc = c => c, fm = m => m, fo = {}) => { const net = r2(total(plan, fc, fm, fo)); return { net, diff: r2(net - (same ? 0 : total(cur, fc, fm, fo))) }; };
   const add = (id, label, ...a) => { const g = gap(...a); out.push({ id, label, ...g, ok: g.diff > 0.004 }); };
   const used = plan.rows.filter(r => r.role === 'usar'), points = c => c.reward === 'puntos', worth = q => c => (points(c) ? { ...c, pointValue: (c.pointValue || 0) * q } : c);
@@ -410,7 +434,7 @@ export function bestFor(s, { cat, amt, msi = false, date = todayStr() }) {
     if (c.capYear != null) notes.push('Tiene un tope anual que aquí no se descuenta.');
     if (c.minRedeem || c.expiry) notes.push('Sus recompensas tienen mínimo para canjear o vencen.');
     const payBy = st?.known ? C.payDateFor(s.accounts.find(a => a.id === c.acc), C.lastCut(s.accounts.find(a => a.id === c.acc), date) === date ? date : st.nextCut) : null;
-    rows.push({ card: c, value: miss ? null : r2(u * v * (c.useShare ?? 100) / 100), payBy, days: payBy ? diffDays(date, payBy) : null, avoid: c.carry > 0, notes });
+    rows.push({ card: c, value: miss ? null : r2(u * v * (c.useShare ?? 100) / 100), payBy, days: payBy ? diffDays(date, payBy) : null, avoid: c.carry > 0, stale: isStale(s, c, date), notes });
   }
   return rows.sort((a, b) => (a.avoid - b.avoid) || (b.value ?? -1) - (a.value ?? -1) || (b.days ?? 0) - (a.days ?? 0) || a.card.name.localeCompare(b.card.name));
 }

@@ -1,6 +1,6 @@
 // Catálogo actualizable: de dónde sale cada dato, qué hay que volver a verificar y cómo cargar condiciones de un archivo.
-// Ninguna fuente oficial ofrece recompensas ni tasas de ahorro en un formato que se pueda leer solo: se capturan con su enlace
-// y su fecha. Lo único incluido es el comparativo público de Banxico (anualidad y CAT), en data/, con su fecha.
+// Las recompensas y las tasas de ahorro se capturan con su enlace y su fecha. Banxico tiene una API de tarjetas que se pide por
+// solicitud y firma; la app no la usa. Lo único incluido es el comparativo público de Banxico (anualidad y CAT), en data/, con su fecha.
 import * as C from './core.js';
 import * as O from './optimizador.js';
 import * as T from './tarjetas.js';
@@ -23,11 +23,14 @@ export const SOURCES = [
 // Todo lo que conviene volver a verificar, lo más viejo primero
 export function pending(s, asOf = todayStr()) {
   const out = [], add = (kind, id, name, verified, max, url) => { const age = verified ? diffDays(verified, asOf) : null; if (age == null || age > max) out.push({ kind, id, name, age, url: url || null }); };
-  for (const c of T.cards(s)) add('tarjeta', c.id, c.name, c.verified, T.staleDays(s), c.url);
+  for (const c of T.cards(s)) { const l = T.staleParts(s, c, asOf); if (l.length) { const p = l.find(p => p.age == null) || l.sort((a, b) => b.age - a.age)[0]; out.push({ kind: 'tarjeta', id: c.id, name: c.name, age: p.age, url: (p.at && p.at === c.feeAt ? c.feeUrl : c.url) || null }); } }
   for (const o of O.options(s)) if (!o.legacy) add(o.own ? 'cuenta' : 'instrumento', o.own ? o.acc : o.id, o.name, o.verified, O.STALE_DAYS, o.url);
   for (const i of A.institutions(s)) add('institucion', i.id, i.name, i.asOf || i.verified, A.INST_STALE, i.url);
   return out.sort((a, b) => (b.age ?? 1e9) - (a.age ?? 1e9) || a.name.localeCompare(b.name));
 }
+
+// Un dato publicado hace más de lo permitido no se renueva por ser "el último": se puede consultar, pero es histórico
+export function age(cat, s, asOf = todayStr()) { const days = diffDays(cat.datosAl, asOf); return { days, date: cat.datosAl, historic: days > T.staleDays(s) }; }
 
 // ---------- Comparativo de Banxico ----------
 let cache = null;
@@ -41,8 +44,8 @@ export function search(cat, q) {
   const w = norm(q).split(/\s+/).filter(Boolean); if (!w.length) return [];
   return cat.list.filter(c => { const n = norm(c.name); return w.every(x => n.includes(x)); }).slice(0, 12);
 }
-// Solo llena lo que publica la fuente; las recompensas quedan vacías a propósito
-export const fromBanxico = (c, cat) => ({ name: c.name, kind: 'credito', fee: c.fee, feePer: 'anual', feeIva: false, cat: c.cat, url: cat.url, verified: cat.datosAl, note: `Anualidad y CAT: Banco de México, datos al ${cat.datosAl} (${c.segment}).` });
+// Solo llena lo que publica la fuente, con la fecha de la fuente. Las recompensas quedan vacías y con su propia fecha
+export const fromBanxico = (c, cat) => ({ name: c.name, kind: 'credito', fee: c.fee, feePer: 'anual', feeIva: false, cat: c.cat, feeAt: cat.datosAl, feeUrl: cat.url, note: `Anualidad y CAT: Banco de México, datos al ${cat.datosAl} (${c.segment}).` });
 
 // ---------- Cargar condiciones de un texto ----------
 export const TEMPLATE = JSON.stringify({
@@ -82,7 +85,8 @@ function wrong(x, shape, cats, path = '') {
   if (shape === ACCOUNT && x.limit === 0) return '"limit" no puede ser 0. Si no hay tope, déjalo en null.';
   return null;
 }
-const show = (k, v) => {
+export const LABELS = LABEL;
+export const show = (k, v) => {
   if (v == null || (Array.isArray(v) && !v.length)) return 'sin dato';
   if (v === true || v === false) return v ? 'sí' : 'no';
   if (k === 'rules') return v.map(r => `${r.cats.join(', ')}: ${r.rate}${r.capUnits != null ? `, tope ${r.capUnits} al mes` : ''}${r.capSpend != null ? `, hasta $${r.capSpend} de gasto` : ''}${r.over === 'nada' ? ', arriba del tope nada' : ''}${r.until ? `, hasta ${r.until}` : ''}`).join('; ');
@@ -106,7 +110,9 @@ export function readCatalog(s, text, cats = [...C.EXPENSE_CATS.map(c => c[0]), .
     const bad = wrong(x, kind === 'tarjeta' ? CARD : ACCOUNT, cats); if (bad) { no(bad); continue; }
     const k = kind + norm(name) + '|' + norm(x.inst); if (seen.has(k)) { no('Está repetida en el texto.'); continue; } seen.add(k);
     const old = kind === 'tarjeta' ? T.cards(s).find(c => norm(c.name) === norm(name) && (!x.inst || !c.inst || norm(c.inst) === norm(x.inst))) : O.options(s).find(o => !o.own && !o.legacy && norm(o.name) === norm(name) && norm(o.inst) === norm(x.inst));
-    if (old?.verified && old.verified > x.verified) { no('Ya tienes un dato más reciente.'); continue; }
+    // Cada grupo conserva su fecha: un texto que solo trae la anualidad no vuelve recientes las recompensas, ni al revés
+    const costs = kind === 'tarjeta' && x.fee != null, rest = x.reward === 'ninguna' || (x.base != null && !!(x.reward || old?.reward)), oldFee = old?.feeAt || old?.verified;
+    if (kind === 'tarjeta' && old ? (costs && oldFee > x.verified) || ((rest || !costs) && old.verified > x.verified) : old?.verified > x.verified) { no('Ya tienes un dato más reciente.'); continue; }
     // Lo tuyo no se toca: a qué cuenta corresponde, saldo que financias, qué beneficios usas y qué requisitos cumples
     let item, errs;
     if (kind === 'tarjeta') {
@@ -117,10 +123,14 @@ export function readCatalog(s, text, cats = [...C.EXPENSE_CATS.map(c => c[0]), .
       // Cuánto vale para ti un beneficio lo decides tú: si ya lo habías puesto, se queda tu valor
       item.benefits = item.benefits.map(b => { const q = old?.benefits.find(q => norm(q.name) === norm(b.name)); return { ...b, value: q?.value ?? b.value, used: q?.used ?? null }; });
       if (old) item.benefits.push(...old.benefits.filter(q => !item.benefits.some(b => norm(b.name) === norm(q.name)))); // los que tú anotaste y el texto no menciona se quedan
+      if (rest) item.verified = x.verified; else { item.verified = old?.verified ?? null; item.url = old?.url ?? null; }
+      if (!rest && costs) { item.feeAt = x.verified; item.feeUrl = x.url; }
+      else if (costs) item.feeAt = item.feeUrl = null;
+      else if (rest) { item.feeAt = old ? oldFee ?? null : null; item.feeUrl = item.feeAt ? old.feeUrl || old.url : null; if (item.feeAt === item.verified) item.feeAt = item.feeUrl = null; }
       errs = T.validateCard(item);
     } else { item = O.normalize({ ...(old || {}), ...Object.fromEntries(Object.entries(x).filter(([, v]) => v != null)), reqOk: old && old.req === (x.req ?? old.req) ? old.reqOk : null, src: 'archivo' }); errs = O.validateProduct(item); }
     if (errs.length) { no(errs[0]); continue; }
-    out.ok.push({ kind, item, id: old?.id || null, name, action: old ? 'Actualiza' : 'Nueva', changes: changesOf(old, item, kind) });
+    out.ok.push({ kind, item, id: old?.id || null, name, action: old ? 'Actualiza' : 'Nueva', changes: changesOf(old, item, kind), only: kind !== 'tarjeta' || (costs && rest) ? null : costs ? 'Renueva solo la fecha de la anualidad y los costos' : rest ? 'Renueva solo la fecha de las recompensas y condiciones' : 'No renueva ninguna fecha: el texto trae datos sueltos', date: x.verified, src: x.url });
   }
   return out;
 }
