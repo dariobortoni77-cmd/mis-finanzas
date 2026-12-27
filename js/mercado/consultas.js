@@ -4,7 +4,7 @@ import { shift, days, lastClose, holiday } from './instrumentos.js';
 import { PROVIDERS, ROUTES, MACRO } from './proveedores.js';
 
 // closed: feriados confirmados · wait: cuándo volver a pedir lo que llegó vacío · cont: páginas pendientes · changes: correcciones del proveedor
-export const emptyStore = () => ({ px: {}, events: {}, macro: {}, closed: {}, got: {}, usage: {}, wait: {}, cont: {}, changes: [], rev: 2 });
+export const emptyStore = () => ({ px: {}, events: {}, macro: {}, closed: {}, got: {}, usage: {}, wait: {}, cont: {}, changes: [], rev: 2, facts: {} });
 const pxOf = (st, prov, key) => st.px[prov]?.[key] || {};
 const last = o => { let m = null; for (const d in o || {}) if (!m || d > m) m = d; return m; }, first = o => { let m = null; for (const d in o || {}) if (!m || d < m) m = d; return m; };
 const maxDate = l => l.sort().at(-1);
@@ -73,6 +73,9 @@ export function plan(st, needs, now, { providers = PROVIDERS, routes = ROUTES, s
         if (old.length && !failed(pe, 'events', what + ':*')) push(pe, { op: 'events', what, symbol: null, from: shift(old.map(upTo).sort()[0], -WINDOW), to: day, want: old.map(({ symbol, key }) => ({ symbol, key })) }, 1); // novedades de todo el mercado, sin decir cuáles interesan
       } }
   }
+  // Estados financieros: solo de las empresas que se pidan (las finalistas), y cada tantos días: cambian cuatro veces al año
+  const pf = needs.facts?.length && route('facts', 'facts');
+  if (pf) for (const f of needs.facts) { const d = lastClose('US', now), g = st.got['facts:' + f.key]; if (!f.cik) none.push(f.key); else if ((!g || days(g, d) >= (needs.factsEvery || 7)) && !failed(pf, 'facts', f.key)) push(pf, { op: 'facts', key: f.key, cik: f.cik, date: d }, 5); }
   return { calls: calls.sort((a, b) => a.pr - b.pr), none };
 }
 
@@ -83,7 +86,9 @@ export function room(st, p, now) {
 }
 function spend(st, p, now, n) { const u = st.usage[p.id] ||= {}; if (u.day !== dayUTC(now)) { u.day = dayUTC(now); u.used = 0; } u.used += n; u.stamps = [...(u.stamps || []).filter(t => t <= now && now - t < 6e4), ...Array(n).fill(now)]; }
 
-// Una corrección del proveedor sustituye al dato anterior y queda anotada
+// Estados financieros: un dato corregido no reemplaza al anterior; se guardan los dos, cada uno con su fecha de publicación
+const mergeFacts = (a = [], b = []) => [...new Map([...a, ...b].map(x => [[x.c, x.start, x.end, x.filed].join(), x])).values()];
+// En lo demás, una corrección del proveedor sustituye al dato anterior y queda anotada
 const note = (st, x) => { (st.changes ||= []).push(x); if (st.changes.length > 60) st.changes.shift(); };
 function save(st, c, r, now) {
   const on = dayUTC(now), top = c.date || c.to, low = c.from || null, inside = d => d <= top && (!low || d >= low), before = c.op === 'day' && !c.from ? c.want.map(w => [w.key, last(pxOf(st, c.prov, w.key))]) : [];
@@ -94,6 +99,7 @@ function save(st, c, r, now) {
   // Una historia vacía no cuenta como recibida; tampoco si a la consulta del día solo le llegaron los últimos días: se pide aparte
   if (c.op === 'series' || c.full) { const w = c.key || c.want[0].key, k = `${c.prov}:${w}`, short = c.full && days(r.px?.map(x => x.date).sort()[0] || top, top) <= HOLES; if (r.px?.length && !short) { st.got['series:' + k] = top; const f = c.full || c.from; if (!(st.got['desde:' + k] < f)) st.got['desde:' + k] = f; delete st.got['hueco:' + k]; delete st.wait[`${c.prov}:serie:${w}`]; } if (c.op === 'series' && !(last(pxOf(st, c.prov, w)) > shift(top, -HOLES))) miss(st, `${c.prov}:serie:${w}`, now, [24, 72, 240, 720]); }
   if (c.op === 'macro') for (const id of c.ids) { const k = `macro:${id}:${c.to}`; if (MACRO[id].every > 1 || st.macro[id]?.[c.to] != null || (st.wait?.[k]?.n || 0) >= MACRO_RETRY.length) st.got['macro:' + id] = c.to; else miss(st, k, now, MACRO_RETRY); if (r.macro?.some(x => x.id === id) && !(st.got['desde:macro:' + id] < c.from)) st.got['desde:macro:' + id] = c.from; }
+  if (c.op === 'facts') { (st.facts ||= {})[c.key] = mergeFacts(st.facts[c.key], r.facts); st.got['facts:' + c.key] = c.date; }
   if (c.op === 'events') {
     const k = c.what === 'splits' ? 'splits' : 'dividends', rows = r[c.what === 'splits' ? 'splits' : 'divs'] || [], who = c.want || [{ symbol: c.symbol, key: c.key }], dt = x => x.date || x.ex, id = x => (k === 'splits' ? x.date : [x.ex, x.amount, x.type || '', x.pay || ''].join()), brief = l => (k === 'splits' ? l.map(x => `${x.from}:${x.to}`).join() || null : l.length ? ((n, u) => (u === 'USD' ? n : `${n} ${u}`))(l.reduce((t, x) => t + x.amount, 0), l[0].cur || 'USD') : null);
     for (const w of who) {
@@ -104,7 +110,7 @@ function save(st, c, r, now) {
     }
   }
 }
-const FIELDS = ['px', 'splits', 'divs', 'macro'], PAGES = 60, PER_CALL = [400, 404, 422]; // errores de una sola consulta: el proveedor sigue sirviendo para las demás
+const FIELDS = ['px', 'splits', 'divs', 'macro', 'facts'], PAGES = 60, PER_CALL = [400, 404, 422]; // errores de una sola consulta: el proveedor sigue sirviendo para las demás
 function clean(st, now) { for (const k in st.wait || {}) if (now - st.wait[k].t > 45 * 24 * HOUR || st.wait[k].t > now) delete st.wait[k]; for (const k in st.cont || {}) if (now - st.cont[k].t > 168 * HOUR || st.cont[k].t > now) delete st.cont[k]; }
 
 // transport(call, path) → respuesta cruda del proveedor. En pruebas es simulado; en producción será el servidor propio.
@@ -118,7 +124,7 @@ async function work(st, needs, now, { transport, providers = PROVIDERS, routes =
   for (let step = 0; step < maxSteps; step++) {
     const todo = plan(st, needs, now, { providers, routes, skip }).calls.filter(c => !failed.some(f => f.id === sig(c))); deferred = []; let moved = false;
     for (const c0 of todo) {
-      const p = providers[c0.prov], id = sig(c0), old = st.cont[id], c = old ? { ...c0, to: old.to } : c0, cost = p.cost(c), who = c.symbol ? c.key : !p.groups && c.want?.length === 1 ? c.want[0].key : null, rest = c.op === 'day' ? who && `${p.id}:${who}` : c.op === 'macro' ? null : `falla:${p.id}:${c.op}:${c.what ? c.what + ':' : ''}${who || '*'}`;
+      const p = providers[c0.prov], id = sig(c0), old = st.cont[id], c = old ? { ...c0, to: old.to } : c0, cost = p.cost(c), who = c.symbol || c.op === 'facts' ? c.key : !p.groups && c.want?.length === 1 ? c.want[0].key : null, rest = c.op === 'day' ? who && `${p.id}:${who}` : c.op === 'macro' ? null : `falla:${p.id}:${c.op}:${c.what ? c.what + ':' : ''}${who || '*'}`;
       if (skip.includes(p.id) || failed.some(f => f.id === id)) continue;
       const all = old ? { ...old.rows } : {}; let cursor = old?.cursor || null, n = old?.n || 0, r = null, stop = false;
       try {

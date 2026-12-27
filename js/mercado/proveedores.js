@@ -2,8 +2,8 @@
 // El resto de la app usa registros normalizados, así que cambiar de proveedor es cambiar una entrada de ROUTES.
 // Aquí no hay claves ni direcciones completas: la clave la agrega el servidor propio al enviar.
 //
-// Operaciones: day (cierres de un día), series (historia de una emisora), events (splits y dividendos), macro (series económicas)
-// parse devuelve next cuando hay más páginas (el cursor, nunca el enlace) y { px:[{key,date,close}], splits:[{symbol,date,from,to}], divs:[{symbol,ex,pay,amount,cur}], macro:[{id,date,value}] }
+// Operaciones: day (cierres de un día), series (historia de una emisora), events (splits y dividendos), macro (series económicas), facts (estados financieros)
+// parse devuelve next cuando hay más páginas (el cursor, nunca el enlace) y { px:[{key,date,close}], splits:[{symbol,date,from,to}], divs:[{symbol,ex,pay,amount,cur}], macro:[{id,date,value}], facts:[{c,start,end,val,filed,form}] }
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const num = v => { const n = typeof v === 'number' ? v : typeof v === 'string' && /^-?[\d,]+(\.\d+)?$/.test(v.trim()) ? Number(v.replace(/,/g, '')) : NaN; return Number.isFinite(n) ? n : null; };
 const list = (raw, k) => { const l = k ? raw?.[k] : raw; if (l == null && raw?.status === 'OK') return []; if (!Array.isArray(l)) throw new Error('formato'); return l; };
@@ -61,11 +61,32 @@ export const banxico = {
     return { macro };
   },
 };
-export const PROVIDERS = { massive, eodhd, banxico };
+// Estados financieros por empresa. Lo indispensable es "filed": el día en que el dato se hizo público.
+// Cada concepto puede venir con etiquetas distintas según la empresa y el año; se toma la primera que exista para ese período.
+export const FACTS = {
+  revenue: ['RevenueFromContractWithCustomerExcludingAssessedTax', 'Revenues', 'SalesRevenueNet'], gross: ['GrossProfit'], ebit: ['OperatingIncomeLoss'], net: ['NetIncomeLoss'], interest: ['InterestExpense'],
+  da: ['DepreciationDepletionAndAmortization', 'DepreciationAndAmortization'], cfo: ['NetCashProvidedByUsedInOperatingActivities'], capex: ['PaymentsToAcquirePropertyPlantAndEquipment'],
+  debt: ['DebtLongtermAndShorttermCombinedAmount', 'LongTermDebt'], cash: ['CashAndCashEquivalentsAtCarryingValue'], equity: ['StockholdersEquity'], shares: ['CommonStockSharesOutstanding', 'EntityCommonStockSharesOutstanding'],
+};
+export const sec = {
+  id: 'sec', label: 'SEC (EDGAR)', markets: ['US'], ops: ['facts'], perMinute: 300, perDay: null, historyDays: null, groups: false, quality: 'oficial',
+  cost: () => 1,
+  path: c => `/api/xbrl/companyfacts/CIK${String(c.cik).padStart(10, '0')}.json`,
+  parse(c, raw) {
+    if (!raw?.facts || typeof raw.facts !== 'object') throw new Error('formato');
+    const tags = { ...raw.facts.dei, ...raw.facts['us-gaap'] }, facts = [];
+    for (const [k, names] of Object.entries(FACTS)) {
+      const seen = new Set();
+      for (const n of names) { const mine = []; for (const [unit, l] of Object.entries(tags[n]?.units || {})) if (unit === 'USD' || unit === 'shares') for (const x of Array.isArray(l) ? l : []) { const val = num(x.val), per = `${x.start || ''}|${x.end}`; if (ISO.test(x.end) && ISO.test(x.filed) && x.filed >= x.end && val != null && !seen.has(per)) mine.push({ per, c: k, start: ISO.test(x.start) ? x.start : null, end: x.end, val, filed: x.filed, form: x.form || null }); } for (const m of mine) { seen.add(m.per); delete m.per; facts.push(m); } }
+    }
+    return { facts, empty: !facts.length };
+  },
+};
+export const PROVIDERS = { massive, eodhd, banxico, sec };
 // Orden de preferencia por necesidad. Sustituir un proveedor es editar esta tabla y agregar su adaptador.
-export const ROUTES = { US: ['massive', 'eodhd'], SIC: ['eodhd'], BMV: ['eodhd'], events: ['massive'], macro: ['banxico'] };
+export const ROUTES = { US: ['massive', 'eodhd'], SIC: ['eodhd'], BMV: ['eodhd'], events: ['massive'], macro: ['banxico'], facts: ['sec'] };
 
-const OPS = ['day', 'series', 'events', 'macro'];
+const OPS = ['day', 'series', 'events', 'macro', 'facts'];
 export function checkProvider(p) {
   const e = [];
   if (!p?.id || !p.label) e.push('Falta identificación');
