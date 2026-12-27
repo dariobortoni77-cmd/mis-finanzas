@@ -27,6 +27,8 @@ export const GUARANTEES = {
 export const FREQS = { diaria: 'Se suma cada día', mensual: 'Se paga cada mes', vencimiento: 'Se paga al vencimiento' };
 export const TAXES = { retencion: 'Se retiene ISR', exento: 'No se retiene ISR' };
 export const STALE_DAYS = 30;
+// Una tasa sin fecha o de hace más de 30 días sirve para consultar, no para concluir
+export const isStale = (o, asOf = todayStr()) => !o.verified || o.verified > todayStr() || diffDays(o.verified, asOf) > STALE_DAYS;
 
 // Forma única de un instrumento. src queda listo para proveedores externos ('manual' | 'proveedor:…').
 const FIELDS = ['name', 'inst', 'kind', 'rate', 'rateMax', 'freq', 'termDays', 'limit', 'rateOver', 'min', 'promoEnd', 'rateAfter', 'req', 'reqOk', 'rateNoReq', 'penalty', 'tax', 'guarantee', 'variable', 'url', 'verified', 'base', 'src'];
@@ -34,14 +36,14 @@ const numOrNull = v => (v == null || v === '' || !isFinite(+v) ? null : +v);
 export function normalize(x) {
   const o = Object.fromEntries(FIELDS.map(k => [k, x[k] ?? null]));
   for (const k of ['rate', 'rateMax', 'limit', 'rateOver', 'min', 'rateAfter', 'rateNoReq', 'termDays', 'base']) o[k] = numOrNull(o[k]);
-  o.kind = KINDS[o.kind] ? o.kind : 'otro';
+  o.kind = Object.hasOwn(KINDS, o.kind) ? o.kind : 'otro';
   if (!(o.limit > 0)) o.limit = null;
   if (!(o.min > 0)) o.min = null;
   o.termDays = Math.max(0, Math.round(o.termDays || 0));
-  o.freq = FREQS[o.freq] ? o.freq : o.termDays > 0 ? 'vencimiento' : 'diaria';
+  o.freq = Object.hasOwn(FREQS, o.freq) ? o.freq : o.termDays > 0 ? 'vencimiento' : 'diaria';
   if (o.kind === 'gobierno' && !o.guarantee) o.guarantee = 'gobierno';
-  o.guarantee = GUARANTEES[o.guarantee] ? o.guarantee : null;
-  o.tax = TAXES[o.tax] ? o.tax : null;
+  o.guarantee = Object.hasOwn(GUARANTEES, o.guarantee) ? o.guarantee : null;
+  o.tax = Object.hasOwn(TAXES, o.tax) ? o.tax : null;
   // Convención de días: valores gubernamentales y pagarés cotizan sobre 360; el ahorro sobre 365
   o.base = o.base === 360 || o.base === 365 ? o.base : ['gobierno', 'pagare'].includes(o.kind) ? 360 : 365;
   if (o.kind === 'fondo') o.variable = true;
@@ -54,6 +56,7 @@ export function validateProduct(x) {
   if (x.rate == null || !(x.rate >= 0) || x.rate > 100) e.push('Escribe la tasa anual (entre 0 y 100).');
   for (const [k, l] of [['rateOver', 'sobre el excedente'], ['rateAfter', 'después de la promoción'], ['rateNoReq', 'sin cumplir requisitos']]) if (x[k] != null && !(x[k] >= 0 && x[k] <= 100)) e.push(`La tasa ${l} no es válida.`);
   if (x.promoEnd && !/^\d{4}-\d\d-\d\d$/.test(x.promoEnd)) e.push('La vigencia no es una fecha válida.');
+  if (x.verified && x.verified > todayStr()) e.push('La fecha de verificación no puede ser futura.');
   if (x.url && !/^https:\/\//i.test(x.url)) e.push('El enlace debe empezar con https://');
   return e;
 }
@@ -62,7 +65,7 @@ export function saveProduct(s, x, id = null) {
   if (errs.length) return { errs };
   const w = wealth(s), t = now(), old = id && w.products.find(q => q.id === id);
   const hist = old && old.rate !== p.rate ? [...(old.hist || []), { rate: old.rate, verified: old.verified, until: todayStr() }].slice(-24) : old?.hist || [];
-  const n = { ...p, id: old ? id : uid(), at: old?.at || t, upd: t, hist, verified: p.verified || todayStr() };
+  const n = { ...p, id: old ? id : uid(), at: old?.at || t, upd: t, hist, verified: p.verified || null };
   w.products = old ? w.products.map(q => (q.id === id ? n : q)) : [...w.products, n];
   return { errs, product: n };
 }
@@ -76,7 +79,7 @@ export function ingestQuotes(s, source, quotes) {
     if (!q.verified || !/^\d{4}-\d\d-\d\d$/.test(q.verified) || q.verified > todayStr()) { rejected.push({ q, why: 'sin fecha válida' }); continue; }
     if (old && (old.verified || '') > q.verified) { rejected.push({ q, why: 'más antiguo que el dato actual' }); continue; }
     const keep = old ? { ...old } : {};
-    const r = saveProduct(s, { ...keep, ...Object.fromEntries(Object.entries(q).filter(([, v]) => v != null)), reqOk: old?.reqOk ?? null, src: 'proveedor:' + source }, old?.id);
+    const r = saveProduct(s, { ...keep, ...Object.fromEntries(Object.entries(q).filter(([, v]) => v != null)), reqOk: old?.reqOk ?? null, verified: q.rate != null ? q.verified : old?.verified ?? null, src: 'proveedor:' + source }, old?.id);
     r.errs.length ? rejected.push({ q, why: r.errs[0] }) : done.push(r.product);
   }
   return { done, rejected };
@@ -93,7 +96,7 @@ export function fromAccount(s, a) {
 // Los requisitos suelen ser mensuales: "cumplido" vale para el mes en que lo marcaste
 const reqMet = a => (!a.req ? null : a.reqMonth === monthOf(todayStr()) ? true : a.reqMonth === undefined ? null : false);
 export const setReqMet = (a, ok) => { a.reqMonth = ok ? monthOf(todayStr()) : ''; };
-const savers = s => s.accounts.filter(a => a.type === 'ahorro' && !a.archived && ['patrimonio', 'ahorro'].includes(a.block));
+export const savers = s => s.accounts.filter(a => a.type === 'ahorro' && !a.archived && ['patrimonio', 'ahorro'].includes(a.block));
 export function options(s) {
   const prods = (s.wealth?.products || []).filter(p => !p.del).map(p => ({ ...normalize(p), id: p.id, hist: p.hist || [] }));
   // Opciones guardadas con el comparador de la versión 1.8
@@ -118,7 +121,13 @@ const taxKnown = (o, m) => o.tax === 'exento' || (o.tax === 'retencion' && m.isr
 
 // ---------- Rendimiento de un monto en un plazo ----------
 // Día por día: tope, tasa del excedente, fin de promoción, requisito y retención.
+// o.held es lo que ya hay en ese mismo lugar y no forma parte del monto. El tope y los intereses son de la cuenta completa:
+// lo que aporta el monto es lo que gana todo junto menos lo que ya ganaba sin él. Así, sumar las partes da siempre el total real.
 export function earn(o, amount, days, m = {}, from = todayStr()) {
+  if (o.held > 0 && amount > 0) {
+    const one = { ...o, held: 0 }, all = earn(one, r2(o.held + amount), days, m, from), was = earn(one, o.held, days, m, from), sub = k => (all[k] == null || was[k] == null ? null : r2(all[k] - was[k]));
+    return { gross: sub('gross'), tax: sub('tax'), net: sub('net'), notes: all.notes, placed: amount, avg: null };
+  }
   const out = { gross: 0, tax: null, net: null, notes: [], placed: amount, avg: null };
   const note = t => { if (!out.notes.includes(t)) out.notes.push(t); };
   if (!(amount > 0)) { out.tax = out.net = 0; return out; }
@@ -158,19 +167,22 @@ const addDays0 = (() => { const c = new Map(); return (d, n) => { const k = d + 
 const LEVEL = o => (o.guarantee ? GUARANTEES[o.guarantee].level : null);
 const sameInst = (a, b) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 export const instTotal = (s, inst, g = null) => r2(s.accounts.filter(a => !a.archived && ['ahorro', 'debito'].includes(a.type) && sameInst(a.inst, inst) && (!g || !a.guarantee || a.guarantee === g)).reduce((x, a) => x + pos(C.balances(s)[a.id] || 0), 0));
+// Tus cuentas ya tienen dinero: ese saldo ocupa parte del tope. De la cuenta de origen se descuenta lo que moverías.
+export const withHeld = (list, amount, currentId = null) => list.map(o => (o.own ? { ...o, held: o.id === currentId ? pos(r2(o.balance - amount)) : o.balance } : o));
 export function compare(s, { amount, days = 365, list = options(s), currentId = null }) {
-  const m = marketOf(s), today = todayStr();
+  const m = marketOf(s), today = todayStr(); list = withHeld(list, amount, currentId);
   const now0 = list.find(o => o.id === currentId) || null;
   const rows = list.map(o => {
     const e = earn(o, amount, days, m), eff = effectiveRate(o), limits = [], conds = [];
     if (o.rate == null) limits.push('Falta la tasa.');
-    const stale = !o.verified || diffDays(o.verified, today) > STALE_DAYS;
+    const stale = isStale(o, today);
     if (stale) limits.push(o.verified ? `Tasa verificada hace ${diffDays(o.verified, today)} días: confírmala.` : 'La tasa no tiene fecha de verificación.');
-    if (o.min && amount < o.min) limits.push(`Pide mínimo ${pesos(o.min)}.`);
+    const held = o.held || 0, low = o.min && amount + held < o.min;
+    if (low) limits.push(`Pide mínimo ${pesos(o.min)}.`);
     if (o.promoEnd && o.promoEnd < today) limits.push('La promoción ya terminó.');
     if (o.termDays > days) limits.push(`Su plazo (${o.termDays} días) es mayor al que comparas.`);
     if (!o.guarantee) limits.push('No se ha indicado qué protección tiene.');
-    if (o.limit && amount > o.limit) conds.push(`La tasa solo aplica a los primeros ${pesos(o.limit)}.`);
+    if (o.limit && amount + held > o.limit) conds.push(`La tasa solo aplica a los primeros ${pesos(o.limit)}${held ? `, y ahí ya tienes ${pesos(held)}` : ''}.`);
     if (o.promoEnd && o.promoEnd >= today) conds.push(`Promoción vigente hasta el ${o.promoEnd}.`);
     if (o.req) conds.push('Requisito: ' + o.req + (o.reqOk === true ? ' (cumplido este mes)' : ''));
     if (o.termDays > 0) conds.push(`Tu dinero queda ${o.termDays} días a plazo${o.penalty ? '; salir antes: ' + o.penalty : ''}.`);
@@ -183,7 +195,7 @@ export function compare(s, { amount, days = 365, list = options(s), currentId = 
     const uncovered = cov == null || cov === Infinity ? 0 : pos(r2(amount + already - cov));
     if (uncovered > 0 && o.guarantee !== 'ninguna') conds.push(`${pesos(uncovered)} quedarían arriba del monto protegido.`);
     if (['ipab', 'prosofipo'].includes(o.guarantee) && cov == null) limits.push('Falta el valor de la UDI para calcular la protección.');
-    return { o, gross: e.gross, net: e.net, tax: e.tax, eff, notes: e.notes, limits, conds, stale, cov, uncovered, usable: o.rate != null && !(o.min && amount < o.min) && !(o.promoEnd && o.promoEnd < today) && !(o.termDays > days) };
+    return { o, gross: e.gross, net: e.net, tax: e.tax, eff, notes: e.notes, limits, conds, stale, cov, uncovered, usable: o.rate != null && !low && !(o.promoEnd && o.promoEnd < today) && !(o.termDays > days) };
   });
   // Todas en la misma base: si a una le falta el dato fiscal, se ordenan y muestran antes de impuestos
   const afterTax = rows.filter(r => r.usable).every(r => r.net != null);
@@ -192,12 +204,12 @@ export function compare(s, { amount, days = 365, list = options(s), currentId = 
     r.real = m.infl == null || r.gain == null ? null : r2(r.gain - amount * (Math.pow(1 + m.infl / 100, days / 365) - 1));
   }
   const cur = rows.find(r => r.o.id === currentId) || null;
-  for (const r of rows) if (cur && r !== cur) r.vs = versus(r, cur, s);
+  for (const r of rows) if (cur && r !== cur) r.vs = versus(r, cur, s, days);
   rows.sort((a, b) => (b.usable - a.usable) || (b.gain ?? -1) - (a.gain ?? -1) || a.o.name.localeCompare(b.o.name));
-  return { rows, cur, market: m, amount, days, afterTax };
+  return { rows, cur, market: m, amount, days, afterTax, list };
 }
 // Qué ganas y qué cambias. Una tasa mayor nunca basta: solo es "comparable" si no empeora en nada conocido.
-export function versus(r, c, s = null) {
+export function versus(r, c, s = null, days = 365) {
   const a = r.o, b = c.o, worse = [], unknown = [];
   if (a.termDays > b.termDays) worse.push(`menos liquidez (${a.termDays} días a plazo)`);
   const la = LEVEL(a), lb = LEVEL(b);
@@ -211,40 +223,45 @@ export function versus(r, c, s = null) {
   const both = r.net != null && c.net != null, diff = r.gross == null || c.gross == null ? null : r2(both ? r.net - c.net : r.gross - c.gross);
   if (!both) unknown.push('los impuestos de alguno de los dos');
   if (r.stale || c.stale) unknown.push('si la tasa sigue vigente');
-  const min = s ? cfg(s, 'minGain', 0) : 0;
+  const min = s ? cfg(s, 'minGain', 0) * 12 * days / 365 : 0; // el mínimo se escribe por mes
+  // La retención es igual para todos los que retienen: solo puede cambiar el orden si uno retiene y el otro no, o si no se sabe
+  const unsure = r.stale || c.stale || (!both && (!a.tax || !b.tax || a.tax !== b.tax));
   let verdict;
   if (diff == null || !r.usable) verdict = 'no_comparable';
-  else if (diff <= 0) verdict = 'no_mejora';
-  else if (diff < min) verdict = 'trivial';
+  else if (diff <= 0) verdict = unsure ? 'por_confirmar' : 'no_mejora';
+  else if (diff < min) verdict = unsure ? 'por_confirmar' : 'trivial';
   else if (unknown.length) verdict = 'falta_informacion';
   else verdict = worse.length ? 'gana_mas_con_cambios' : 'mejora_comparable';
   return { diff, basis: both ? 'después de impuestos' : 'antes de impuestos', worse, unknown, verdict };
 }
 export const VERDICTS = {
-  no_comparable: 'No se puede comparar todavía', no_mejora: 'No genera más', trivial: 'La diferencia es muy pequeña',
+  no_comparable: 'No se puede comparar todavía', por_confirmar: 'Con estos datos no conviene más, pero falta confirmar algo', no_mejora: 'No genera más', trivial: 'La diferencia es muy pequeña',
   falta_informacion: 'Generaría más, pero falta información', gana_mas_con_cambios: 'Generaría más, a cambio de algo', mejora_comparable: 'Generaría más en condiciones comparables'
 };
 
 // ---------- Reparto de un monto ----------
 // Llena primero lo que más paga por peso, respetando topes, mínimos y la liquidez que pidas.
-export function split(s, { amount, days = 365, list = options(s), liquidMin = 0, needReq = true }) {
+// maxFor(o, ya) limita cuánto cabe en una opción (protección, concentración); liquidVar: lo que varía cuenta como no disponible.
+export function split(s, { amount, days = 365, list = options(s), liquidMin = 0, needReq = true, maxFor = null, liquidVar = false }) {
   const m = marketOf(s), today = todayStr(), segs = [];
   const ok = list.filter(o => o.rate != null && !(o.termDays > days) && !(o.promoEnd && o.promoEnd < today) && !(needReq && o.req && o.reqOk !== true));
   const afterTax = ok.every(o => taxKnown(o, m)), pick = e => (afterTax ? e.net : e.gross);
   for (const o of ok) {
-    const per = x => pick(earn(o, x, days, m));
+    const per = x => (x > 0 ? pick(earn(o, x, days, m)) : 0);
     if (o.limit) {
-      segs.push({ o, cap: o.limit, per: per(o.limit) / o.limit });
-      if (o.rateOver > 0) segs.push({ o, cap: Infinity, per: (per(o.limit + 1e4) - per(o.limit)) / 1e4, over: true });
+      const room = pos(r2(o.limit - (o.held || 0))); // lo que ya hay en ese lugar ocupa parte del tope
+      if (room >= 1) segs.push({ o, cap: room, per: per(room) / room });
+      if (o.rateOver > 0) segs.push({ o, cap: Infinity, per: (per(room + 1e4) - per(room)) / 1e4, over: true });
     } else segs.push({ o, cap: Infinity, per: per(1e4) / 1e4 });
   }
   segs.sort((a, b) => b.per - a.per || a.o.termDays - b.o.termDays);
   let left = amount, lockable = pos(amount - liquidMin); const put = new Map();
   for (const g of segs) {
-    let x = Math.min(left, g.cap); if (g.o.termDays > 0) x = Math.min(x, lockable);
+    const lock = g.o.termDays > 0 || (liquidVar && g.o.variable);
+    let x = Math.min(left, g.cap, maxFor ? pos(maxFor(g.o, put)) : Infinity); if (lock) x = Math.min(x, lockable);
     x = r2(x); if (x <= 0 || g.per <= 0) continue;
-    if (g.o.min && (put.get(g.o) || 0) + x < g.o.min) continue;
-    put.set(g.o, r2((put.get(g.o) || 0) + x)); left = r2(left - x); if (g.o.termDays > 0) lockable = r2(lockable - x);
+    if (g.o.min && (g.o.held || 0) + (put.get(g.o) || 0) + x < g.o.min) continue;
+    put.set(g.o, r2((put.get(g.o) || 0) + x)); left = r2(left - x); if (lock) lockable = r2(lockable - x);
   }
   const rows = [...put].map(([o, x]) => { const e = earn(o, x, days, m); return { o, amount: x, gain: pick(e), afterTax }; });
   return { rows, unallocated: left, afterTax, gain: r2(rows.reduce((x, r) => x + r.gain, 0)) };
@@ -276,7 +293,7 @@ export function opportunities(s, asOf = todayStr()) {
     if (o.promoEnd) c.push(`La tasa termina el ${o.promoEnd}`);
     if (o.variable) c.push('Su rendimiento varía');
     if (o.min) c.push(`Mínimo ${pesos(o.min)}`);
-    if (!o.verified || diffDays(o.verified, asOf) > STALE_DAYS) l.push('Confirma que la tasa siga vigente');
+    if (isStale(o, asOf)) l.push('Confirma que la tasa siga vigente');
     if (!o.guarantee) l.push(`No se ha indicado la protección de ${o.name}`);
     else if (src && src.guarantee && LEVEL(o) < LEVEL(src)) c.push('Tiene menor protección que donde está hoy');
     else if (src && !src.guarantee) l.push(`No se ha indicado la protección de ${src.name}`);
@@ -304,7 +321,8 @@ export function opportunities(s, asOf = todayStr()) {
   };
   const push = (type, title, why, b, src, extra = {}) => {
     const { c, l } = condsOf(b.o, src);
-    add({ type, title, why, yearly: b.y, ...extra, conds: [`Mover ${pesos(b.mv)} a ${b.o.name}`, ...c], limits: [...l, ...(b.tax ? [] : ['Estimado antes de impuestos']), ...(b.life < 1 ? ['El beneficio anual solo cuenta los días que dura la promoción'] : [])], dest: b.o.id, move: b.mv, pending: b.pend });
+    add({ type, title, why, yearly: b.y, ...extra, conds: [`Mover ${pesos(b.mv)} a ${b.o.name}`, ...c], limits: [...l, ...(b.tax ? [] : ['Estimado antes de impuestos']), ...(b.life < 1 ? ['El beneficio anual solo cuenta los días que dura la promoción'] : [])], dest: b.o.id, move: b.mv, pending: b.pend, stale: isStale(b.o, asOf) || (!!src && isStale(src, asOf)) });
+    if (src && isStale(src, asOf)) out.at(-1).limits.push(`Confirma la tasa que hoy te paga ${src.name}`);
     const x = out.at(-1); x.daily = b.daily; x.monthly = r2(b.life < 30 / 365 ? b.y : b.daily * 365 / 12);
   };
   const w = working(s, asOf);
@@ -376,7 +394,8 @@ export function opportunities(s, asOf = todayStr()) {
 // Resumen para la pantalla principal. Varias oportunidades pueden hablar de los mismos pesos: no se suman.
 export function oppSummary(list) {
   const gain = list.filter(x => !x.trivial && !x.risk && x.yearly > 0);
-  return { count: list.filter(x => !x.trivial && x.type !== 'dato_viejo').length, best: gain[0] || null };
+  // La cifra de la pantalla principal solo sale de datos vigentes
+  return { count: list.filter(x => !x.trivial && x.type !== 'dato_viejo').length, best: gain.find(x => !x.stale) || null, maybe: gain.filter(x => x.stale).length };
 }
 
 // ---------- Simulador de movimientos ----------

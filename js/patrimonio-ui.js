@@ -4,6 +4,7 @@ import * as C from './core.js';
 import * as R from './rendimientos.js';
 import * as O from './optimizador.js';
 import * as G from './riesgo.js';
+import { myMoney } from './dinero.js';
 import { fmt } from './insights.js';
 
 export function wealthUI(ctx) {
@@ -24,7 +25,7 @@ export function wealthUI(ctx) {
   const QUAL = { parcial: 'Parcial: falta información', estimado: 'Estimado' };
   // ================= Resumen en Inversiones =================
   function panel() {
-    const s = S(), w = R.working(s), y = R.yields(s), d = R.distributable(s), o = O.opportunities(s), sm = O.oppSummary(o);
+    const s = S(), w = R.working(s), y = R.yields(s), d = R.distributable(s), mm = myMoney(s), later = mm.vigilar.length;
     const parked = r2(w.idle + w.unknown);
     const stat = (id, l, v, sub) => `<button data-w="${id}"><span class="lbl">${l}<span class="chev"></span></span><b>${v}</b><span class="small">${sub}</span></button>`;
     const why = { sin_margen: 'Sin margen sobre el dinero que proteges', no_realizado: 'Tu ganancia está en papel: aún no vendes', reservado: 'Ya está todo reservado', sin_efectivo: 'No hay efectivo disponible' };
@@ -32,11 +33,11 @@ export function wealthUI(ctx) {
       ${stat('trabajo', 'Dinero trabajando', M(w.working), parked > 0 ? `${M(parked)} sin rendimiento conocido` : w.est ? `~${M(w.est.monthly)} al mes estimado` : 'Todo tu capital')}
       ${stat('generado', 'Dinero generado', SM(y.generated), y.estimated ? 'Parcial: falta un precio' : 'Desde que usas la app')}
       ${stat('disfrutar', 'Disponible para disfrutar', d.available == null ? '<span class="mut">Por definir</span>' : M(d.available), d.available == null ? (d.status === 'falta_dato' ? 'Falta el dato de una inversión' : d.missing[0]?.includes('inflación') ? 'Falta la inflación' : 'Elige un capital de referencia') : d.reserved.left ? `${M(d.reserved.left)} ya reservados` : why[d.status] || (d.quality === 'parcial' ? QUAL.parcial : `${QUAL[d.quality] ? 'Estimado, sin' : 'Sin'} tocar el dinero que proteges`))}
-      ${stat('oport', 'Oportunidades de mejora', String(sm.count), sm.best ? `La mayor: hasta ~${M(sm.best.yearly)} al año` : sm.count ? 'Datos y avisos por revisar' : 'Nada por ahora')}
+      ${stat('oport', 'Mi dinero', mm.nothing ? 'Todo bien' : `${mm.hoy.length} ${mm.hoy.length === 1 ? 'pendiente' : 'pendientes'}`, mm.total.yearly > 0 ? `${mm.total.sure >= mm.total.yearly - .01 ? '' : 'Hasta '}${M(mm.total.monthly)} más al mes · ${M(mm.total.yearly)} al año` : later ? `${later} por vigilar` : 'No necesitas hacer nada')}
     </div>`;
   }
   function bind(v) {
-    const open = { trabajo: workSheet, generado: genSheet, disfrutar: enjoySheet, oport: oppSheet, ref: refSheet, distrib: distSheet, mover: moveSheet, comparar: compareSheet, param: paramSheet };
+    const open = { trabajo: workSheet, generado: genSheet, disfrutar: enjoySheet, oport: () => ctx.mine(), ref: refSheet, distrib: distSheet, mover: moveSheet, comparar: compareSheet, param: paramSheet };
     $$('[data-w]', v).forEach(b => b.onclick = () => open[b.dataset.w]());
   }
   const planSection = () => {
@@ -226,19 +227,6 @@ export function wealthUI(ctx) {
     });
   }
 
-  // ================= Oportunidades =================
-  function oppSheet() {
-    const s = S(), l = O.opportunities(s), main = l.filter(x => !x.trivial), rest = l.filter(x => x.trivial);
-    const row = x => `<div class="scn"><b>${esc(x.title)}</b><p>${esc(x.why)}</p>
-      ${x.yearly != null ? `<p class="act">${x.risk ? 'Podrías dejar de ganar' : 'Beneficio estimado'}: ${M(x.daily)} al día · ${M(x.monthly)} al mes · ${M(x.yearly)} al año</p>` : ''}
-      ${x.conds.length ? `<p class="small">Condiciones: ${esc(x.conds.join(' · '))}.</p>` : ''}${x.limits.length ? `<p class="small">Falta o considera: ${esc(x.limits.join(' · '))}.</p>` : ''}</div>`;
-    openSheet('Oportunidades de mejora', `
-      ${main.length ? main.map(row).join('') : '<div class="ok"><b>Nada por ahora</b>Con los datos registrados no se detecta una mejora.</div>'}
-      ${rest.length ? more(`Diferencias pequeñas (${rest.length})`, rest.map(row).join('')) : ''}
-      <p class="edu">Varias pueden hablar del mismo dinero: no se suman. Una tasa mayor no hace mejor a una opción; revisa plazo, protección y requisitos. Las estimaciones suponen que las tasas no cambian.</p>
-      <div class="btns" style="margin-top:12px"><button class="btn" id="oc">Comparar instrumentos</button><button class="btn sec2" id="om">Simular un movimiento</button><button class="btn sec2" id="op">Parámetros</button></div>`, sh => { on(sh, '#oc', go(compareSheet)); on(sh, '#om', go(moveSheet)); on(sh, '#op', go(paramSheet)); });
-  }
-
   // ================= Comparador =================
   const HZ = [[28, '28 días'], [91, '3 meses'], [182, '6 meses'], [365, '1 año']];
   function compareSheet(keep = {}) {
@@ -250,14 +238,14 @@ export function wealthUI(ctx) {
       <div class="btns" style="margin-top:12px"><button class="btn" id="cn">Agregar instrumento</button><button class="btn sec2" id="cp">Parámetros (ISR, UDI, inflación)</button></div>`, sh => {
       const st = () => ({ amt: num($('#ca', sh).value) || 0, days: +$('#ch', sh).value, cur: $('#cc', sh)?.value });
       const draw = () => {
-        const q = st(), z = O.compare(S(), { amount: q.amt, days: q.days, currentId: q.cur }), sp = O.split(S(), { amount: q.amt, days: q.days });
+        const q = st(), z = O.compare(S(), { amount: q.amt, days: q.days, currentId: q.cur }), sp = O.split(S(), { amount: q.amt, days: q.days, list: z.list });
         $('#co', sh).innerHTML = `${z.rows.map(r => `<div class="scn${r.usable ? '' : ' off'}"><button class="lnk" data-e="${esc(r.o.id)}"><b>${esc(r.o.name)}${r === z.cur ? ' <span class="pill">Hoy</span>' : ''}</b><span>${r.gain == null ? '—' : M(r.gain)}</span></button>
           <p class="small">${esc(O.KINDS[r.o.kind])} · tasa ${p1(r.o.rate)}${r.afterTax ? ' · después de ISR' : ' · antes de impuestos'}</p>
           ${r.vs ? `<p class="act">${esc(O.VERDICTS[r.vs.verdict])}${r.vs.diff > 0 && r.usable ? `: <span class="m">+${esc(fmt(r.vs.diff))}</span> ${esc(r.vs.basis)}` : ''}${r.vs.worse.length ? `. A cambio: ${esc(r.vs.worse.join(', '))}` : ''}${r.vs.unknown.length && r.vs.verdict === 'falta_informacion' ? `. Falta saber ${esc(r.vs.unknown.join(', '))}` : ''}.</p>` : ''}
           ${more('Detalle', `${kv('Tasa efectiva anual', `<span>${p1(r.eff)}</span>`)}${kv('Ganancia antes de impuestos', r.gross == null ? '—' : M(r.gross))}${kv('ISR retenido estimado', r.tax == null ? na('No se sabe') : M(-r.tax))}${kv('Ganancia sobre la inflación', r.real == null ? na('Falta un dato') : SM(r.real))}
             ${kv('Disponibilidad', `<span>${r.o.termDays ? r.o.termDays + ' días a plazo' : 'Inmediata'}</span>`)}${kv('Protección', r.o.guarantee ? `<span>${esc(O.GUARANTEES[r.o.guarantee].label)}</span>` : na('Sin indicar'))}${r.uncovered ? kv('Fuera del monto protegido', M(r.uncovered)) : ''}
             ${kv('Última verificación', `<span>${esc(dY(r.o.verified))}</span>`)}${notes([...new Set([...r.conds, ...r.limits, ...r.notes])])}${r.o.url ? `<p class="small"><a href="${esc(r.o.url)}" target="_blank" rel="noopener noreferrer">Fuente de la tasa</a></p>` : ''}`)}</div>`).join('') || '<p class="note">Agrega un instrumento para comparar.</p>'}
-          ${sp.rows.length > 1 ? more('Reparto con mayor rendimiento estimado', `${sp.rows.map(r => kv(esc(r.o.name), M(r.amount))).join('')}${kv('Generaría en ese plazo', M(sp.gain), 'total')}${sp.unallocated > 0 ? kv('Sin colocar', M(sp.unallocated)) : ''}<p class="small">Solo mira el rendimiento, respetando topes y requisitos confirmados. No considera la protección ni si necesitas el dinero antes.</p>`) : ''}`;
+          ${sp.rows.length > 1 ? more('Reparto con mayor rendimiento estimado', `${sp.rows.map(r => kv(esc(r.o.name), M(r.amount))).join('')}${kv('Generaría en ese plazo', M(sp.gain), 'total')}${sp.unallocated > 0 ? kv('Sin colocar', M(sp.unallocated)) : ''}<p class="small">${sp.rows.some(r => O.isStale(r.o)) ? 'Incluye tasas por confirmar: no lo tomes como definitivo. ' : ''}Cuenta lo que ya tienes en cada lugar. Solo mira el rendimiento, respetando topes y requisitos confirmados. No considera la protección ni si necesitas el dinero antes.</p>`) : ''}`;
         $$('[data-e]', sh).forEach(b => b.onclick = () => { const o = O.options(S()).find(x => x.id === b.dataset.e), k = st(); closeSheet(); o.own ? ownSheet(acc(o.acc), k) : productSheet(o, k); });
       };
       sh.oninput = () => { if ($('#co', sh)) draw(); }; draw();
@@ -269,13 +257,13 @@ export function wealthUI(ctx) {
     const isNew = !o; o = o || { kind: 'ahorro', freq: 'diaria', verified: todayStr() };
     openSheet(isNew ? 'Nuevo instrumento' : o.name, `
       ${sel('Tipo', 'kk', Object.entries(O.KINDS), o.kind)}${field('Nombre', 'kn', o.name, 'placeholder="Ej. CETES 28 días"')}
-      <div class="row2">${field('Tasa anual (%)', 'kr', o.rate)}${field('Verificada el', 'kv', o.verified || todayStr(), 'type="date"')}</div>
+      <div class="row2">${field('Tasa anual (%)', 'kr', o.rate)}${field('Verificada el', 'kv', o.name ? o.verified || '' : todayStr(), `type="date" max="${todayStr()}"`)}</div>
       <div class="row2">${field('Días a plazo (0 = disponible)', 'kd', o.termDays || 0)}${sel('Pago', 'kf', Object.entries(O.FREQS), o.freq)}</div>
       <div class="row2">${sel('Protección', 'kg', gOpts, o.guarantee)}${sel('Impuestos', 'kt', tOpts, o.tax)}</div>
       ${more('Topes, promoción y requisitos', `${field('Institución', 'ki', o.inst, 'placeholder="Banco o financiera"')}
         <div class="row2">${field('La tasa aplica hasta', 'kl', o.limit)}${field('Tasa del excedente (%)', 'ko', o.rateOver)}</div>
         <div class="row2">${field('Promoción vigente hasta', 'kp', o.promoEnd, 'type="date"')}${field('Tasa después (%)', 'ka', o.rateAfter)}</div>
-        ${field('Requisito', 'kq', o.req, 'placeholder="Ej. una compra al mes"')}<div class="row2">${sel('¿Lo cumples?', 'kc', [['', 'No sé'], ['1', 'Sí'], ['0', 'No']], o.reqOk == null ? '' : o.reqOk ? '1' : '0')}${field('Tasa sin cumplirlo (%)', 'kz', o.rateNoReq)}</div>
+        ${field('Requisito', 'kq', o.req, 'placeholder="Ej. una compra al mes"')}<div class="row2">${sel('¿Puedes abrirla y cumplirlo?', 'kc', [['', 'No sé'], ['1', 'Sí'], ['0', 'No']], o.reqOk == null ? '' : o.reqOk ? '1' : '0')}${field('Tasa sin cumplirlo (%)', 'kz', o.rateNoReq)}</div>
         <div class="row2">${field('Monto mínimo', 'km', o.min)}${field('Costo por salir antes', 'ky', o.penalty, 'placeholder="Ej. pierdes intereses"')}</div>${field('Enlace a la fuente', 'ku', o.url, 'placeholder="https://" inputmode="url"')}`, !isNew && !!(o.limit || o.promoEnd || o.req))}
       ${o.hist?.length ? more('Tasas anteriores', o.hist.slice().reverse().map(h => kv(`Hasta el ${esc(dY(h.until))}`, `<span>${p1(h.rate)}</span>`)).join('')) : ''}
       <p class="err" id="ke"></p><div class="btns"><button class="btn" id="kx">Guardar</button>${isNew ? '' : '<button class="btn danger" id="kq2">Eliminar</button>'}</div>`, sh => {
@@ -295,7 +283,7 @@ export function wealthUI(ctx) {
     openSheet(a.name, `<p class="lbl" style="margin-bottom:12px">Tasa ${p1(C.rateAt(a, todayStr()))}${a.limit ? ` hasta ${M(a.limit)}` : ''}. Estos datos permiten compararla con justicia.</p>
       <div class="row2">${sel('Protección', 'qg', gOpts, a.guarantee)}${sel('Impuestos', 'qt', tOpts, a.tax)}</div>
       <div class="row2">${field('Promoción vigente hasta', 'qp', a.promoEnd, 'type="date"')}${field('Tasa después (%)', 'qa', a.rateAfter)}</div>
-      ${field('Tasa verificada el', 'qv', a.verified || a.rateDate || '', 'type="date"')}
+      ${field('Tasa verificada el', 'qv', a.verified || a.rateDate || '', `type="date" max="${todayStr()}"`)}
       ${a.req ? `<label class="toggle"><span>Este mes ya cumplí: ${esc(a.req)}</span><input type="checkbox" class="sw" id="qr" ${a.reqMonth === monthOf(todayStr()) ? 'checked' : ''}></label>${field('Tasa sin cumplirlo (%)', 'qz', a.rateNoReq)}` : ''}
       <div class="btns" style="margin-top:12px"><button class="btn" id="qo">Guardar</button><button class="btn sec2" id="qe">Editar tasa, tope y requisito</button></div>`, sh => {
       on(sh, '#qo', () => {

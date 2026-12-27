@@ -8,13 +8,14 @@ import * as R from './rendimientos.js';
 import { wealthUI } from './patrimonio-ui.js';
 import { decisionsUI } from './decisiones-ui.js';
 import { guideUI } from './guia-ui.js';
+import { productsUI } from './productos-ui.js';
 import * as G from './riesgo.js';
 import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer } from './insights.js';
 
 const { todayStr, monthOf, parseD, r2, uid, BLOCKS, ACC_TYPES, TRANSFER_SUBS, KIND_LABEL, INCOME_CATS } = C;
 
 // ================= Almacenamiento =================
-export const VERSION = '2.0';
+export const VERSION = '2.2';
 // Datos SIN cifrar de versiones anteriores: solo se leen una vez para migrarlos
 const KEY = 'mf-state-v1', SNAP = 'mf-snaps-v1', SKEY = 'mf-sync-v1';
 // Bóveda: metadatos (llaves envueltas, sin datos) y bloques cifrados con AES-GCM
@@ -1028,7 +1029,7 @@ function vInv() {
   <div class="btns" style="margin-top:12px">${splitAcc ? `<button class="btn" id="split" data-a="${esc(splitAcc.id)}">Desglosar saldo de ${esc(splitAcc.name)}</button>` : ''}<button class="btn sec2" id="recon">Conciliar cuentas</button></div>
   <div class="sec"><h2>Dónde está</h2><div class="bars">${pAcc.map(a => { const v = vals[a.id].value; return `<div class="bar"><div class="t"><span>${esc(a.name)} <span class="small">· ${esc(liq(a))}</span></span><span>${M(v)} · ${p.value ? Math.round(v / p.value * 100) : 0}%</span></div><div class="tr"><div class="f" style="width:${p.value ? Math.max(0, v / p.value * 100).toFixed(1) : 0}%"></div></div></div>`; }).join('')}</div></div>
 
-  ${savAcc.length ? `<div class="sec"><h2>Ahorro con rendimiento</h2>${savAcc.map(a => { const b = C.balances(S)[a.id]; const y = C.savingsYield(b, a.rate); const real = a.rate && infl ? ((1 + a.rate / 100) / (1 + infl.pct / 100) - 1) * 100 : null; return `<button class="item wrap" data-caj="${esc(a.id)}" style="align-items:flex-start"><span class="tx"><b>${esc(a.name)} <span class="small">${esc(BLOCKS[a.block])}</span></b><span>${a.rate ? `Tasa ${a.rate}% anual · vigente desde ${esc(dShort(a.rateDate || todayStr()))}` : 'Sin tasa registrada · toca para agregarla'}</span><span>${esc([a.liq === 'congelada' ? `Congelada${a.maturity ? ' hasta ' + dShort(a.maturity) : ''}` : 'Disponible al momento', a.limit ? `límite ${fmt(a.limit)}` : '', a.promo || '', a.req ? 'Requisito: ' + a.req : ''].filter(Boolean).join(' · '))}</span>${y ? `<span>Te genera ~${esc(fmt(y.daily))} al día · ~${esc(fmt(y.monthly))} al mes${real != null ? ` · rendimiento real ${real.toFixed(1)}%` : ''}</span>` : ''}${(() => { const e = C.savingsEstimate(S, a.id); if (!e) return ''; return `<span>Confirmado ${esc(fmt(e.confirmed.amt))} el ${esc(dShort(e.confirmed.date))}${e.confirmed.auto ? ' (saldo inicial)' : ''}</span>${e.method ? `<span>Estimado pendiente de confirmar: +${esc(fmt(e.pending))}${e.partial ? ' (parcial)' : ''} · proyectado ${esc(fmt(e.projected))}</span>` : '<span>Sin estimación: indica cómo calcula tu banco los rendimientos</span>'}<span>Rendimientos registrados: ${esc(fmt(e.realTotal))}${e.method ? ` · acumulados con estimado: ${esc(fmt(e.accumulated))}` : ''}</span>`; })()}</span><span class="amt">${M(b)}</span></button>`; }).join('')}
+  ${savAcc.length ? `<div class="sec"><h2>Ahorro con rendimiento</h2>${savAcc.map(a => { const b = C.balances(S)[a.id]; const y = C.savingsYield(b, a.rate, a.limit, a.rateOver); const real = y && infl ? ((1 + y.yearly / b) / (1 + infl.pct / 100) - 1) * 100 : null; return `<button class="item wrap" data-caj="${esc(a.id)}" style="align-items:flex-start"><span class="tx"><b>${esc(a.name)} <span class="small">${esc(BLOCKS[a.block])}</span></b><span>${a.rate ? `Tasa ${a.rate}% anual · vigente desde ${esc(dShort(a.rateDate || todayStr()))}` : 'Sin tasa registrada · toca para agregarla'}</span><span>${esc([a.liq === 'congelada' ? `Congelada${a.maturity ? ' hasta ' + dShort(a.maturity) : ''}` : 'Disponible al momento', a.limit ? `límite ${fmt(a.limit)}` : '', a.promo || '', a.req ? 'Requisito: ' + a.req : ''].filter(Boolean).join(' · '))}</span>${y ? `<span>Te genera ~${esc(fmt(y.daily))} al día · ~${esc(fmt(y.monthly))} al mes${real != null ? ` · rendimiento real ${real.toFixed(1)}%` : ''}</span>` : ''}${(() => { const e = C.savingsEstimate(S, a.id); if (!e) return ''; return `<span>Confirmado ${esc(fmt(e.confirmed.amt))} el ${esc(dShort(e.confirmed.date))}${e.confirmed.auto ? ' (saldo inicial)' : ''}</span>${e.method ? `<span>Estimado pendiente de confirmar: +${esc(fmt(e.pending))}${e.partial ? ' (parcial)' : ''} · proyectado ${esc(fmt(e.projected))}</span>` : '<span>Sin estimación: indica cómo calcula tu banco los rendimientos</span>'}<span>Rendimientos registrados: ${esc(fmt(e.realTotal))}${e.method ? ` · acumulados con estimado: ${esc(fmt(e.accumulated))}` : ''}</span>`; })()}</span><span class="amt">${M(b)}</span></button>`; }).join('')}
     <p class="small" style="margin-top:10px">Estimaciones antes de impuestos con la tasa que registraste. Verifica la tasa, los límites y la protección de tus depósitos en la app de tu banco: pueden cambiar.</p>
     <button class="btn sec2" id="cajc" style="margin-top:10px">Comparar instrumentos</button>
     <button class="link" id="infl">${infl ? `Inflación anual usada: ${infl.pct}% (${esc(dShort(infl.date))}) · cambiar` : 'Agregar inflación anual para ver tu rendimiento real'}</button></div>` : ''}
@@ -1319,9 +1320,10 @@ function reconSheet() {
   });
 }
 // ================= MOTOR DE RENDIMIENTOS =================
-const W3 = wealthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, txSheet, accSheet, acc, mark: (id, back) => DX.markSheet(id, back) });
+const W3 = wealthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, txSheet, accSheet, acc, mark: (id, back) => DX.markSheet(id, back), mine: () => PX.mineSheet() });
 const DX = decisionsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, goPractice: () => GX.toleranceSheet() });
 const GX = guideUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, goLimits: () => DX.wizard(0) });
+const PX = productsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, accSheet, compareSheet: () => W3.compareSheet(), ratesSheet: () => W3.paramSheet(), cats: expCats });
 
 // ================= PLAN =================
 function vPlan() {
@@ -1349,6 +1351,8 @@ function vPlan() {
   ${DX.section()}
 
   ${W3.planSection()}
+
+  ${PX.section()}
 
   <div class="sec"><h2>Patrimonio neto</h2><p class="small">Todo lo tuyo menos tus deudas. El capital patrimonial es la parte que tienes para crecer.</p>
     <div class="kv"><span>Dinero cotidiano</span>${M(tot.cotidiano)}</div>
@@ -1396,7 +1400,7 @@ function goalStatus(g) {
   return { expected, text: `Faltan ${fmt(left)} · separa ${fmt(Math.ceil(monthly))} al mes hasta ${dShort(g.date)}${behind ? ' · vas atrasado' : ''}` };
 }
 function bPlan(v) {
-  W3.bind(v); DX.bind(v); GX.bind(v);
+  W3.bind(v); DX.bind(v); GX.bind(v); PX.bind(v);
   const go2 = () => {
     const n = num($('#buyP', v).value); if (!(n > 0)) return $('#buyP', v).focus();
     const r = canIBuy(S, n);

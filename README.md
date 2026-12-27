@@ -23,6 +23,7 @@ App de finanzas personales e inversiones. Se instala en el iPhone desde Safari y
 - Registro en lenguaje natural, importación de estados de cuenta sin duplicados, gastos fijos, presupuestos y metas.
 - Inversiones: posiciones iniciales sin descontar efectivo, costo pendiente, rendimientos realizados y no realizados.
 - Motor de rendimientos: capital de referencia, dinero disponible para disfrutar, escenarios de reinversión, comparador de renta fija y simulador. Cálculo determinista; no mueve dinero ni descarga tasas.
+- Cuentas y tarjetas: si conviene conservar, cambiar o combinar, con condiciones verificadas por fuente y fecha. Detalle en `docs/n1-cuentas-tarjetas.md`.
 - Sincronización entre dispositivos y copias automáticas restaurables.
 
 ## Pruebas
