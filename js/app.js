@@ -15,7 +15,7 @@ import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer }
 const { todayStr, monthOf, parseD, r2, uid, BLOCKS, ACC_TYPES, TRANSFER_SUBS, KIND_LABEL, INCOME_CATS } = C;
 
 // ================= Almacenamiento =================
-export const VERSION = '2.1';
+export const VERSION = '2.2';
 // Datos SIN cifrar de versiones anteriores: solo se leen una vez para migrarlos
 const KEY = 'mf-state-v1', SNAP = 'mf-snaps-v1', SKEY = 'mf-sync-v1';
 // Bóveda: metadatos (llaves envueltas, sin datos) y bloques cifrados con AES-GCM
@@ -1320,7 +1320,7 @@ function reconSheet() {
   });
 }
 // ================= MOTOR DE RENDIMIENTOS =================
-const W3 = wealthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, txSheet, accSheet, acc, mark: (id, back) => DX.markSheet(id, back) });
+const W3 = wealthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, txSheet, accSheet, acc, mark: (id, back) => DX.markSheet(id, back), mine: () => PX.mineSheet() });
 const DX = decisionsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, goPractice: () => GX.toleranceSheet() });
 const GX = guideUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, goLimits: () => DX.wizard(0) });
 const PX = productsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, accSheet, compareSheet: () => W3.compareSheet(), ratesSheet: () => W3.paramSheet(), cats: expCats });

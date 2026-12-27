@@ -4,6 +4,7 @@ import * as C from './core.js';
 import * as R from './rendimientos.js';
 import * as O from './optimizador.js';
 import * as G from './riesgo.js';
+import { myMoney } from './dinero.js';
 import { fmt } from './insights.js';
 
 export function wealthUI(ctx) {
@@ -24,7 +25,7 @@ export function wealthUI(ctx) {
   const QUAL = { parcial: 'Parcial: falta información', estimado: 'Estimado' };
   // ================= Resumen en Inversiones =================
   function panel() {
-    const s = S(), w = R.working(s), y = R.yields(s), d = R.distributable(s), o = O.opportunities(s), sm = O.oppSummary(o);
+    const s = S(), w = R.working(s), y = R.yields(s), d = R.distributable(s), mm = myMoney(s), later = mm.vigilar.length;
     const parked = r2(w.idle + w.unknown);
     const stat = (id, l, v, sub) => `<button data-w="${id}"><span class="lbl">${l}<span class="chev"></span></span><b>${v}</b><span class="small">${sub}</span></button>`;
     const why = { sin_margen: 'Sin margen sobre el dinero que proteges', no_realizado: 'Tu ganancia está en papel: aún no vendes', reservado: 'Ya está todo reservado', sin_efectivo: 'No hay efectivo disponible' };
@@ -32,11 +33,11 @@ export function wealthUI(ctx) {
       ${stat('trabajo', 'Dinero trabajando', M(w.working), parked > 0 ? `${M(parked)} sin rendimiento conocido` : w.est ? `~${M(w.est.monthly)} al mes estimado` : 'Todo tu capital')}
       ${stat('generado', 'Dinero generado', SM(y.generated), y.estimated ? 'Parcial: falta un precio' : 'Desde que usas la app')}
       ${stat('disfrutar', 'Disponible para disfrutar', d.available == null ? '<span class="mut">Por definir</span>' : M(d.available), d.available == null ? (d.status === 'falta_dato' ? 'Falta el dato de una inversión' : d.missing[0]?.includes('inflación') ? 'Falta la inflación' : 'Elige un capital de referencia') : d.reserved.left ? `${M(d.reserved.left)} ya reservados` : why[d.status] || (d.quality === 'parcial' ? QUAL.parcial : `${QUAL[d.quality] ? 'Estimado, sin' : 'Sin'} tocar el dinero que proteges`))}
-      ${stat('oport', 'Oportunidades de mejora', String(sm.count), sm.best ? `La mayor: hasta ~${M(sm.best.yearly)} al año` : sm.maybe ? 'Primero confirma tus tasas' : sm.count ? 'Datos y avisos por revisar' : 'Nada por ahora')}
+      ${stat('oport', 'Mi dinero', mm.nothing ? 'Todo bien' : `${mm.hoy.length} ${mm.hoy.length === 1 ? 'pendiente' : 'pendientes'}`, mm.total.yearly > 0 ? `${M(mm.total.monthly)} más al mes · ${M(mm.total.yearly)} al año` : later ? `${later} por vigilar` : 'No necesitas hacer nada')}
     </div>`;
   }
   function bind(v) {
-    const open = { trabajo: workSheet, generado: genSheet, disfrutar: enjoySheet, oport: oppSheet, ref: refSheet, distrib: distSheet, mover: moveSheet, comparar: compareSheet, param: paramSheet };
+    const open = { trabajo: workSheet, generado: genSheet, disfrutar: enjoySheet, oport: () => ctx.mine(), ref: refSheet, distrib: distSheet, mover: moveSheet, comparar: compareSheet, param: paramSheet };
     $$('[data-w]', v).forEach(b => b.onclick = () => open[b.dataset.w]());
   }
   const planSection = () => {
@@ -224,19 +225,6 @@ export function wealthUI(ctx) {
       // Los supuestos se guardan al cambiarlos (solo configuración)
       $$('#dr,#dt', sh).forEach(i => i.onchange = () => { R.setCfg(S(), i.id === 'dr' ? 'simRate' : 'target', num(i.value)); save(); });
     });
-  }
-
-  // ================= Oportunidades =================
-  function oppSheet() {
-    const s = S(), l = O.opportunities(s), main = l.filter(x => !x.trivial), rest = l.filter(x => x.trivial);
-    const row = x => `<div class="scn"><b>${esc(x.title)}</b><p>${esc(x.why)}</p>
-      ${x.yearly != null ? `<p class="act">${x.risk ? 'Podrías dejar de ganar' : x.stale ? 'Posible beneficio, con tasas por confirmar' : 'Beneficio estimado'}: ${M(x.daily)} al día · ${M(x.monthly)} al mes · ${M(x.yearly)} al año</p>` : ''}
-      ${x.conds.length ? `<p class="small">Condiciones: ${esc(x.conds.join(' · '))}.</p>` : ''}${x.limits.length ? `<p class="small">Falta o considera: ${esc(x.limits.join(' · '))}.</p>` : ''}</div>`;
-    openSheet('Oportunidades de mejora', `
-      ${main.length ? main.map(row).join('') : '<div class="ok"><b>Nada por ahora</b>Con los datos registrados no se detecta una mejora.</div>'}
-      ${rest.length ? more(`Diferencias pequeñas (${rest.length})`, rest.map(row).join('')) : ''}
-      <p class="edu">Varias pueden hablar del mismo dinero: no se suman. Una tasa mayor no hace mejor a una opción; revisa plazo, protección y requisitos. Las estimaciones suponen que las tasas no cambian.</p>
-      <div class="btns" style="margin-top:12px"><button class="btn" id="oc">Comparar instrumentos</button><button class="btn sec2" id="om">Simular un movimiento</button><button class="btn sec2" id="op">Parámetros</button></div>`, sh => { on(sh, '#oc', go(compareSheet)); on(sh, '#om', go(moveSheet)); on(sh, '#op', go(paramSheet)); });
   }
 
   // ================= Comparador =================

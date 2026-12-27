@@ -6,12 +6,13 @@ import * as O from './optimizador.js';
 import * as T from './tarjetas.js';
 import * as A from './cuentas.js';
 import * as K from './catalogo.js';
+import * as D from './dinero.js';
 
 export function productsUI(ctx) {
   const { S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, accSheet, compareSheet, ratesSheet, cats } = ctx;
   const { r2, todayStr, parseD } = C;
   const dY = d => (d ? parseD(d).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
-  const tx = x => esc(x).replace(/[−-]?\$\d[\d,]*(\.\d+)?/g, m => `<span class="m">${m}</span>`); // los montos también se ocultan en modo privado
+  const tx = x => esc(x).replace(/\b\d{4}-\d\d-\d\d\b/g, d => dY(d)).replace(/[−-]?\$\d[\d,]*(\.\d+)?/g, m => `<span class="m">${m}</span>`); // los montos también se ocultan en modo privado
   const kv = (l, v, cls = '') => `<div class="kv ${cls}"><span>${l}</span>${v}</div>`;
   const more = (t, html, open = false) => `<details class="more"${open ? ' open' : ''}><summary>${t}</summary>${html}</details>`;
   const field = (l, id, v, x = '') => `<label class="field"><span>${l}</span><input id="${id}" value="${esc(v ?? '')}" ${x || 'inputmode="decimal"'}></label>`;
@@ -28,13 +29,43 @@ export function productsUI(ctx) {
   function section() {
     const s = S(), n = T.cards(s).length, pend = K.pending(s).length;
     const it = (id, t, sub) => `<button class="item wrap" data-px="${id}"><span class="tx"><b>${t}</b><span>${sub}</span></span><span class="chev"></span></button>`;
-    return `<div class="sec"><h2>Cuentas y tarjetas</h2><div class="list">
+    return `<div class="sec"><h2>Mi dinero</h2><div class="list">
+      ${it('dinero', 'Qué puedo mejorar', 'Dinero sin rendir, tasas por vencer, comisiones y riesgos')}
       ${it('tarjetas', '¿Me conviene mi tarjeta?', n ? `${n === 1 ? '1 registrada' : n + ' registradas'} · conservar, cambiar o combinar` : 'Compara lo que te dejan contra lo que te cuestan')}
-      ${it('cuentas', '¿Mi dinero está en el mejor lugar?', 'Rendimiento, protección, liquidez y concentración')}
       ${it('pagar', '¿Con cuál pago?', 'La tarjeta que más te deja en una compra que ya ibas a hacer')}
       ${it('catalogo', 'Catálogo y fuentes', pend ? `${pend === 1 ? '1 dato por verificar' : pend + ' datos por verificar'}` : 'De dónde sale cada dato')}</div></div>`;
   }
-  const bind = v => { const f = { tarjetas: cardsSheet, cuentas: moneySheet, pagar: paySheet, catalogo: sourcesSheet }; $$('[data-px]', v).forEach(b => b.onclick = () => f[b.dataset.px]()); };
+  const bind = v => { const f = { dinero: mineSheet, tarjetas: cardsSheet, cuentas: moneySheet, pagar: paySheet, catalogo: sourcesSheet }; $$('[data-px]', v).forEach(b => b.onclick = () => f[b.dataset.px]()); };
+
+  // ================= Mi dinero =================
+  function mineSheet() {
+    const s = S(), r = D.myMoney(s), g = r.guard, open = { cuentas: moneySheet, tarjetas: cardsSheet, comparar: compareSheet }, items = [...r.hoy, ...r.vigilar, ...r.descartada, ...r.quiet];
+    const money = x => { const b = x.benefit; if (!b) return ''; if (x.loses) return `<p class="act">${x.id === 'comisiones' ? 'Podrías evitar hasta' : x.first ? 'Te cuesta' : 'Dejarías de ganar'} ${M(b.monthly)} al mes · ${M(b.yearly)} al año</p>`;
+      return `<p class="act">${b.yearly >= 0 ? `${x.status === 'vigilar' ? 'Podrías ganar' : 'Ganarías'} ${M(b.monthly)} más al mes · ${M(b.yearly)} al año` : `Ganarías ${M(-b.monthly)} menos al mes, a cambio de menos riesgo`}</p>`; };
+    const calc = x => { const b = x.benefit; if (!b || x.loses || x.id === 'tarjetas') return ''; return `${kv('Rendimiento adicional en un año', SM(b.gross))}${kv('ISR estimado', b.tax == null ? '<span class="mut">Falta el dato</span>' : `<span>${SM(-b.tax)}</span>`)}${kv('Costo de moverlo, una vez', r.costSet ? M(-b.cost) : '<span class="mut">No indicado</span>')}${kv(b.afterTax ? 'Neto el primer año' : 'Antes de impuestos', SM(b.yearly), 'total')}`; };
+    const row = x => { const i = items.indexOf(x), body = `${calc(x)}${x.steps.length ? list(x.steps) : ''}${x.keep ? `<p class="small"><b>Liquidez:</b> ${tx(x.keep)}</p>` : ''}${x.safe ? `<p class="small"><b>Protección:</b> ${tx(x.safe)}</p>` : ''}${x.conds.length ? `<p class="small"><b>Condiciones:</b></p>${list(x.conds)}` : ''}`;
+      return `<div class="scn"><p class="small">${esc(D.AREAS[x.area])}</p><b>${tx(x.title)}</b><p>${tx(x.why)}</p>${money(x)}${x.change ? `<p class="small"><b>${x.status === 'vigilar' ? (x.area === 'dato' || x.benefit ? 'Falta:' : '') : x.status === 'descartada' ? 'Qué lo cambiaría:' : 'Considera:'}</b> ${tx(x.change)}</p>` : ''}${body ? more('Cómo se calcula y qué cambia', body) : ''}
+        ${x.to || x.status !== 'descartada' && !x.first ? `<div class="lnks">${x.to ? `<button class="link" data-go="${x.to}">Ver el detalle</button>` : ''}${x.quiet ? `<button class="link" data-wake="${i}">Volver a mostrar</button>` : x.status !== 'descartada' && !x.first ? `<button class="link" data-hush="${i}">No mostrar por ahora</button>` : ''}</div>` : ''}</div>`; };
+    const keep = [['Fondo de emergencia', g.emergencia], ['Para oportunidades', g.oportunidad], ['Compromisos', g.compromiso], ['Metas', g.metas], ['Reservado para disfrutar', g.disfrutar]].filter(q => q[1] > 0);
+    openSheet('Mi dinero', `${r.total.n ? `<p class="lbl">Si haces lo de hoy</p><div class="mid">${SM(r.total.monthly)} al mes</div><p class="lbl">${SM(r.total.yearly)} al año, ${r.total.afterTax ? 'después de ISR estimado' : 'antes de impuestos: falta un dato'}${r.total.cost ? ' y del costo de moverlo' : ''}</p>${r.later.map(q => `<p class="small">Aparte, ${SM(q.monthly)} al mes a partir del ${esc(dY(q.from))}.</p>`).join('')}` : `<div class="ok"><b>${r.nothing ? 'Hoy no necesitas hacer nada' : 'Revisa estos puntos'}</b>${r.nothing ? 'Con lo que tienes registrado, dejarlo como está es la mejor decisión.' : 'Ninguno te haría ganar más, pero te conviene atenderlos.'}</div>`}
+      ${r.hoy.length ? `<h3 class="h3">Para hoy</h3>${r.hoy.map(row).join('')}` : ''}
+      ${r.vigilar.length ? `<h3 class="h3">Para vigilar</h3>${r.vigilar.map(row).join('')}` : ''}
+      ${r.descartada.length ? more(`Mejor déjalo igual (${r.descartada.length})`, r.descartada.map(row).join('')) : ''}${r.quiet.length ? more(`Ocultos por ti (${r.quiet.length})`, r.quiet.map(row).join('')) : ''}
+      <h3 class="h3">Lo que se respetó</h3>${keep.map(q => kv(q[0], M(q[1]))).join('')}${g.protegido != null ? kv('Capital protegido', M(g.protegido)) : ''}${kv('Límites de riesgo', `<span>${g.limits ? 'Aprobados' : 'Sin definir'}</span>`)}
+      <p class="small">${g.emergencia > 0 ? 'Tu fondo y tus compromisos no se proponen a plazo ni en algo que pueda bajar.' : 'No has definido tu fondo de emergencia: por eso no se propone nada a plazo.'} Solo se sugieren lugares con seguro de depósito o respaldo del gobierno.</p>
+      <div class="btns" style="margin-top:14px"><button class="btn sec2" id="dc">Cuentas y dónde está mi dinero</button><button class="btn sec2" id="dp">Comparar instrumentos</button><button class="btn sec2" id="da">Costo de mover y mínimo</button></div>
+      <p class="edu">Solo se suman mejoras sobre dinero distinto y con datos vigentes. Son estimaciones con las tasas que registraste, si no cambian. La app no mueve dinero.</p>`, sh => {
+      on(sh, '#dc', go(moneySheet)); on(sh, '#dp', go(compareSheet)); on(sh, '#da', go(costSheet)); $$('[data-go]', sh).forEach(b => b.onclick = go(open[b.dataset.go]));
+      $$('[data-hush]', sh).forEach(b => b.onclick = () => { const x = items[+b.dataset.hush]; D.snooze(S(), x); closeSheet(); rerender(); mineSheet(); toast('Oculto. Vuelve si cambia o en 90 días', () => { D.wake(S(), x.id); closeSheet(); rerender(); mineSheet(); }); });
+      $$('[data-wake]', sh).forEach(b => b.onclick = () => { D.wake(S(), items[+b.dataset.wake].id); closeSheet(); rerender(); mineSheet(); });
+    });
+  }
+  function costSheet() {
+    const s = S();
+    openSheet('Costo de mover y mínimo', `${field('Lo que te cuesta cada transferencia ($)', 'dm', R.cfg(s, 'moveCost'), 'inputmode="decimal" placeholder="0 si no te cobran"')}${field('Solo cambiaría por más de ($ al mes)', 'dg', R.cfg(s, 'minGain'), 'inputmode="decimal" placeholder="Sin mínimo"')}<p class="small">El mínimo también lo usan tus cuentas y tarjetas.</p><p class="err" id="de"></p><div class="btns" style="margin-top:12px"><button class="btn" id="dx">Guardar</button></div>`, sh => on(sh, '#dx', () => {
+      const a = num($('#dm', sh).value), b = num($('#dg', sh).value); if (a < 0 || b < 0) return $('#de', sh).textContent = 'No puede ser negativo.'; R.setCfg(S(), 'moveCost', a); R.setCfg(S(), 'minGain', b); closeSheet(); rerender(); mineSheet();
+    }));
+  }
 
   // ================= Tarjetas: veredicto =================
   const PLAN = { hoy: 'Como las usas hoy', varias: 'Varias', mejor_uso: 'Las tuyas, mejor usadas', una: 'Una sola', dos: 'Dos', tres: 'Tres' };
@@ -301,5 +332,5 @@ export function productsUI(ctx) {
       const q = K.applyCatalog(S(), r); closeSheet(); rerender(); toast(`${q.n} guardadas`, () => { K.undoCatalog(S(), q.before); rerender(); });
     }));
   }
-  return { section, bind, cardsSheet, moneySheet, paySheet };
+  return { section, bind, mineSheet, cardsSheet, moneySheet, paySheet };
 }
