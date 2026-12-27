@@ -1,12 +1,13 @@
 // Cloudflare real, solo por API. La clave la pone el entorno. No necesita nada guardado de antes: todo se descubre por el prefijo.
-// node herramientas/nube.mjs revisar | publicar BASE AAAA-MM-DD [puerta] | parar | recoger | limpiar [sin-copia]
+// node herramientas/nube.mjs revisar | publicar BASE AAAA-MM-DD [puerta] | cerrar BASE FECHA puerta|semana MINUTOS [con-tareas] | parar [FECHA] | recoger | limpiar [sin-copia]
+if (process.env.HTTPS_PROXY && !process.env.NODE_USE_ENV_PROXY) { console.error('falta NODE_USE_ENV_PROXY=1: la clave la pone el proxy'); process.exit(2); }
 import fs from 'node:fs'; import { execFileSync } from 'node:child_process'; import { BASES, E, compila, config, crons } from './config.mjs'; import { verifica } from './verifica.mjs';
 const P = 'prueba-n2-', API = process.env.CF_API ?? 'https://api.cloudflare.com/client/v4', H = { Authorization: 'Bearer ' + (process.env.CLOUDFLARE_API_TOKEN || 'x'.repeat(40)) }, espera = ms => new Promise(r => setTimeout(r, ms)), PAUSA = +(process.env.PAUSA ?? 5000);
 let cta; const tapa = s => String(s).replaceAll(cta ?? '\0', '…').slice(0, 400);
 async function pide(metodo, ruta, cuerpo, crudo) {
   for (let i = 0; ; i++) {
     const f = cuerpo instanceof FormData, r = await fetch(API + ruta, { method: metodo, headers: f || !cuerpo ? H : { ...H, 'Content-Type': 'application/json' }, body: f ? cuerpo : cuerpo && JSON.stringify(cuerpo) }).catch(e => e);
-    if (r instanceof Error) { if (metodo === 'GET' && i < 5) { await espera(PAUSA); continue; } throw Error(tapa(`${metodo} ${ruta}: sin conexión`)); }
+    if (r instanceof Error) { if ((metodo === 'GET' || ruta === '/graphql') && i < 5) { await espera(PAUSA); continue; } throw Error(tapa(`${metodo} ${ruta}: sin conexión`)); }
     if (r.ok && crudo) return Buffer.from(await r.arrayBuffer()); const j = await r.json().catch(() => ({}));
     if (r.ok && j.success !== false) return j.result ?? j;
     if (r.status === 401 || r.status === 403) throw Error('CLAVE: Cloudflare no aceptó la clave (vencida, revocada o sin permiso). No se borró nada; los datos siguen en Cloudflare. Hay que crear una clave nueva con los mismos dos permisos.');
@@ -18,16 +19,20 @@ const cuentas = await pide('GET', '/accounts'); if (cuentas.length !== 1) throw 
 const lista = async () => { const w = (await pide('GET', C + '/workers/scripts')).map(x => x.id), o = await pide('GET', C + '/workers/durable_objects/namespaces'), t = []; for (const x of w) for (const s of (await pide('GET', `${C}/workers/scripts/${x}/schedules`)).schedules) t.push(x + '  ' + s.cron); return { w, o, t }; };
 const [orden, a, b, c] = process.argv.slice(2);
 if (orden === 'revisar') { const l = await lista(); console.log({ mios: l.w.filter(x => x.startsWith(P)), ajenos: l.w.filter(x => !x.startsWith(P)).length, bases: l.o.map(x => x.name), tareas: l.t }); }
-if (orden === 'publicar') {
+// cierre: hora de cierre distinta (parar usa la hora actual). La puerta corre un día antes que la semana, con cuota propia.
+async function publica(a, b, c, cierre) {
   if (!BASES.includes(a)) throw Error('base desconocida'); const D0 = Date.parse(b + 'T00:00:00Z'), n = P + (c === 'puerta' ? 'puerta' : a), nueva = !(await lista()).w.includes(n);
-  const cfg = c === 'puerta' ? { ...config(a, D0), CIERRE: Date.now() + 4 * 36e5, RITMO: 200 } : config(a, D0), clases = a === 'fallas' ? ['Base', 'Fuente', 'Testigo'] : ['Base', 'Fuente'];
-  if (c !== 'puerta' && D0 <= Date.now()) throw Error('el día de carga debe ser futuro');
+  const cfg = c === 'puerta' ? { ...config(a, D0), CIERRE: Date.now() + 5 * 36e5, RITMO: 200, TOPE: { l: 3e6, e: 4e4, sol: 1e4, gbs: 2000, bytes: 6e7 } } : config(a, D0), clases = a === 'fallas' ? ['Base', 'Fuente', 'Testigo'] : ['Base', 'Fuente'];
+  if (cierre) { if (nueva) throw Error('no existe ' + n); cfg.CIERRE = cierre; } else if (c !== 'puerta' && D0 <= Date.now()) throw Error('el día de carga debe ser futuro');
   const f = new FormData(); f.append('metadata', JSON.stringify({ main_module: 'w.js', compatibility_date: '2026-12-01', bindings: [{ type: 'plain_text', name: 'CONFIG', text: JSON.stringify(cfg) }, ...clases.map(k => ({ type: 'durable_object_namespace', name: k.toUpperCase(), class_name: k }))], ...(nueva ? { migrations: { new_tag: 'v1', new_sqlite_classes: clases } } : {}) }));
   f.append('w.js', new Blob([compila(a)], { type: 'application/javascript+module' }), 'w.js'); await pide('PUT', `${C}/workers/scripts/${n}`, f);
   await pide('POST', `${C}/workers/scripts/${n}/subdomain`, { enabled: false, previews_enabled: false }); // sin dirección pública
-  const cr = c === 'puerta' ? ['*/5 * * * *'] : crons(a, D0); await pide('PUT', `${C}/workers/scripts/${n}/schedules`, cr.map(cron => ({ cron }))); console.log(n, cr, 'cierre', new Date(cfg.CIERRE).toISOString());
+  const cr = cierre && !process.argv.includes('con-tareas') ? [] : c === 'puerta' ? ['*/5 * * * *'] : crons(a, D0); await pide('PUT', `${C}/workers/scripts/${n}/schedules`, cr.map(cron => ({ cron }))); console.log(n, cr, 'cierre', new Date(cfg.CIERRE).toISOString());
 }
-if (orden === 'parar') for (const x of (await lista()).w.filter(x => x.startsWith(P))) { await pide('PUT', `${C}/workers/scripts/${x}/schedules`, []); console.log(x, 'sin tareas'); }
+if (orden === 'publicar') await publica(a, b, c);
+if (orden === 'cerrar') await publica(a, b, c, Date.now() + (+process.argv[6] || 0) * 6e4); // adelanta el cierre N minutos desde ahora
+if (orden === 'parar') for (const x of (await lista()).w.filter(x => x.startsWith(P))) { // conserva los datos: quita tareas y adelanta el cierre a este momento
+  const n = x.slice(P.length); await pide('PUT', `${C}/workers/scripts/${x}/schedules`, []); await publica(n === 'puerta' ? 'fallas' : n, a ?? '2026-12-28', n === 'puerta' ? 'puerta' : undefined, Date.now()); }
 if (orden === 'recoger') {
   const dir = E + 'copias/'; fs.mkdirSync(dir, { recursive: true }); const l = await lista(), res = [];
   for (const o of l.o.filter(o => o.script?.startsWith(P) && o.class === 'Base')) {
