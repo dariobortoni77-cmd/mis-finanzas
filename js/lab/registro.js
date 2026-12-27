@@ -16,7 +16,7 @@ function append(lab, date, x) {
   const e = JSON.parse(JSON.stringify({ seq: lab.log.length + 1, prev: last?.hash || null, date, rec: clock(), ...x })); e.id = sha256(`${e.seq}|${date}|${canon(x)}`).slice(0, 16); e.hash = hashOf(e); lab.log.push(e);
   return { errs: [], entry: e };
 }
-export const record = (lab, date, x) => (['cambio', 'activacion'].includes(x.type) ? append(lab, date, x) : { errs: ['Tipo no permitido.'] });
+export const record = (lab, date, x) => (['cambio', 'activacion', 'postura'].includes(x.type) ? append(lab, date, x) : { errs: ['Tipo no permitido.'] });
 // El protocolo se escribe ANTES de ver resultados: qué se mide, contra qué, a qué plazo y cuándo se permite concluir
 export const PROTOCOL = { group: 'hoy', strategy: 'compuesta', horizon: 365, bench: 'sp', against: 'control', reviews: [36, 60], alpha: .05, useful: .02, order: { horizon: 89 }, amount: 10000, capital: 100000, slots: 10 };
 export function create(date, { protocol = {}, over = {}, strategies = STRATEGIES, costs = COSTOS, of = null } = {}) {
