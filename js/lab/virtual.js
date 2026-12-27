@@ -19,7 +19,9 @@ export function trade(ix, { key, date, to, amt = 10000, asOf, costs = COSTOS, ex
   let j = low(s.d, shift(end, 1)) - 1, last = s.d[j], priced = s.d[j], price = s.v[j], close = end, status = to <= asOf ? 'cerrada' : 'abierta', range = null;
   const splits = (ev.splits || []).filter(x => x.date > start && x.date <= end), cost = costs.fee * (1 + costs.iva) + costs.spread / 2;
   if (gone) { close = gone.date; status = 'salio'; if (gone.value != null) { price = gone.value; priced = close; } else { range = { best: price }; price = 0; status = 'sin_resolver'; } } // sin saber cuánto se recuperó, cuenta como pérdida total
-  else if (days(last, end) > 10) { range = { best: price }; price = 0; close = last; status = 'sin_resolver'; }
+  else if (days(last, end) > 10) {
+    const all = seriesOf(ix, INDEX), n = low(all.d, shift(end, 1)); if (key === INDEX || !n || days(all.d[n - 1], end) > 10) return none('sin_dato', 'Faltan los precios recientes de todo el mercado.'); // falló la fuente, no la empresa
+    range = { best: price }; price = 0; close = last; status = 'sin_resolver'; }
   const f1 = market === 'US' ? fixAt(ix, close) : 1; if (!f1) return none('sin_dato', 'Falta el tipo de cambio de cierre.');
   const qty = amt / (s.v[i] * f0 * (1 + cost)), fee = qty * s.v[i] * cost, at = d => splits.filter(x => x.date <= d).reduce((q, x) => q * x.to / x.from, qty);
   const divs = (ev.dividends || []).filter(x => x.ex > start && x.ex <= close).map(x => ({ type: 'dividendo', date: x.ex, gross: at(shift(x.ex, -1)) * x.amount, tax: at(shift(x.ex, -1)) * x.amount * costs.div, fx: market === 'US' ? fixAt(ix, x.ex) || f0 : 1 }));

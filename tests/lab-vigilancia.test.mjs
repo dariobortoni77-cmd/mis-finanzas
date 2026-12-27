@@ -6,6 +6,7 @@ import { index, shift, days, view } from '../js/lab/datos.js';
 import * as G from '../js/lab/vigilancia.js';
 import * as Re from '../js/lab/registro.js';
 import { read } from '../js/lab/lectura.js';
+import * as C from '../js/lab/cambios.js';
 let passed = 0; const test = async (n, f) => { try { await f(); passed++; console.log('✓', n); } catch (e) { console.error('✗', n, '\n ', e.stack); process.exitCode = 1; } };
 const copy = x => JSON.parse(JSON.stringify(x)), W = world({ n: 48, seed: 4242, from: '2023-01-02', to: '2025-06-30', crash: null }), D = W.dates, calm = W.members.find(m => !W.events[m.key].gone && !W.events[m.key].splits.length && W.events[m.key].dividends.length > 8), K = calm.key, d1 = D[500], d0 = D[499], f = [{ key: K, name: calm.name }];
 // Mundo sin acontecimientos esos días, para meter uno a la vez
@@ -46,9 +47,7 @@ await test('La vigilancia no depende del desempeño: sin evaluaciones da exactam
   const src = fs.readFileSync(new URL('../js/lab/vigilancia.js', import.meta.url), 'utf8'), w = src.slice(src.indexOf('export function watch'), src.indexOf('// ---------- Ritmos')); assert.ok(!/\bE\.|judge/.test(w));
   const ix = index(W), lab = Re.create(span[0]), st = G.start(span[0]), out = []; for (const d of span.slice(1)) { st.lastEval = d; out.push(G.runDay(ix, lab, st, d, { evidence: read })); } assert.deepEqual(out.map(o => [o.day, o.research, o.week?.scan]), A.out.map(o => [o.day, o.research, o.week?.scan])); assert.equal(out.filter(o => o.evaluation).length, 0);
 });
-await test('Modo experimental: no se activa sin datos reales, prueba y permiso; y no muestra precios de compra', () => {
-  const lab = Re.create('2024-01-02'); assert.equal(G.mode(lab).live, false); assert.equal(Re.activate(lab, '2024-01-03', { authorized: true, verdict: 'aporta' }).errs.length, 1); assert.equal(Re.activate(lab, '2024-01-03', { authorized: true, data: 'real', verdict: 'no_se_sabe' }).errs.length, 1); assert.equal(Re.activate(lab, '2024-01-03', { data: 'real', verdict: 'aporta' }).errs.length, 1);
-  assert.deepEqual(Re.activate(lab, '2024-01-03', { authorized: true, data: 'real', verdict: 'aporta' }).errs, []); assert.ok(G.mode(lab, { data: 'real', verdict: 'aporta' }).live); assert.ok(!G.mode(lab, { data: 'real', verdict: 'resta' }).live, 'si deja de demostrarlo, vuelve a experimental');
-  assert.ok(!/US\$/.test(G.plain({ price: 10, change: 'Que baje a unos US$10.00' })));
+await test('Modo experimental: no se activa y no muestra precios de compra', () => {
+  const ix = index(W); for (const o of [{}, { authorized: true }, { authorized: true, data: 'real' }, { authorized: true, data: 'real', verdict: 'aporta' }]) assert.ok(C.activate(A.lab, ix, span.at(-1), o).errs.length, JSON.stringify(o)); const m = C.mode(A.lab, ix, span.at(-1)); assert.equal(m.live, false); assert.ok(m.miss.length >= 3); assert.ok(!/US\$/.test(G.plain({ price: 10, change: 'Que baje a unos US$10.00' })));
 });
 console.log(`\n${passed} pruebas pasaron`);

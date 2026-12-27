@@ -50,8 +50,8 @@ export function tCrit(p, df) { let lo = 0, hi = 1e4; for (let i = 0; i < 80; i++
 // Diferencia contra el azar. Ideas de fechas cercanas comparten el mismo pedazo de mercado, así que no son pruebas independientes:
 // se agrupan en bloques tan largos como el plazo y cada bloque cuenta como UNA observación.
 export function versusRandom(a, b, start, horizon) {
-  const block = r => Math.floor(days(start, r.i.date) / horizon), B = new Map(); for (const [l, k] of [[a, 0], [b, 1]]) for (const r of l) { const n = block(r); if (!B.has(n)) B.set(n, [[], []]); B.get(n)[k].push(r.o.ret); }
-  const pairs = [...B.values()].filter(([x, y]) => x.length && y.length); return { blocks: pairs.map(([x, y]) => mean(x) - mean(y)), ideas: a.length, control: b.length };
+  const C = new Map(), I = new Map(), put = (m, k, x) => m.set(k, [...(m.get(k) || []), x]); for (const r of b) put(C, r.i.date, r.o.ret); for (const r of a) if (C.has(r.i.date)) put(I, r.i.date, r.o.ret); // solo contra el azar del MISMO día
+  const B = new Map(); for (const [d, l] of I) put(B, Math.floor(days(start, d) / horizon), mean(l) - mean(C.get(d))); return { blocks: [...B.values()].map(mean), ideas: a.length, control: b.length };
 }
 export const VERDICTS = { sin_datos: 'Todavía no hay resultados', pronto: 'Aún es pronto para saber', no_se_sabe: 'No se puede distinguir de la suerte', aporta: 'Hay evidencia de que aporta', no_aporta: 'No aporta lo suficiente', resta: 'Resta: elegir al azar fue mejor' };
 // Fecha hasta la que se permite mirar para concluir: la última revisión ya cumplida. Entre revisiones el veredicto no se mueve.
@@ -90,18 +90,20 @@ export function marketMove(ix, date, to) {
   const div = (ix.st.events[INDEX]?.dividends || []).filter(x => x.ex > s.d[i] && x.ex <= s.d[j]).reduce((t, x) => t + x.amount, 0), T = ix.macro('tbill'), k = T.d.filter(d => d <= date).length, rate = k ? T.v[k - 1] / 100 : null; return { ret: (s.v[j] + div) / s.v[i] - 1 - (rate || 0) * days(s.d[i], s.d[j]) / 365, rate };
 }
 export function judgeOrder(lab, ix, asOf, { strategy } = {}) {
-  const P = protocol(lab), p = P.protocol, h = p.order.horizon, st = strategy || p.strategy, list = [], { k, at, next } = stage(lab, asOf, h), until = at || asOf; let free = null, lost = 0, noBeta = 0, noRate = false;
+  const P = protocol(lab), p = P.protocol, h = p.order.horizon, st = strategy || p.strategy, list = [], { k, at, next } = stage(lab, asOf, h), until = at || asOf; let free = null, lost = 0, noBeta = 0, noRate = false, open = 0;
   // Solo fechas que no se enciman: así cada una es una prueba aparte
   for (const e of lab.log) {
-    if (e.type !== 'revision' || !e.ranks?.[st] || free && e.date < free || shift(e.date, h) > until) continue;
+    if (e.type !== 'revision' || e.ver !== P.ver || !e.ranks?.[st] || free && e.date < free || shift(e.date, h) > until) continue;
     const got = Object.entries(e.ranks[st]).map(([key, s]) => ({ key, s, o: trade(ix, { key, date: e.date, to: shift(e.date, h), amt: p.amount, asOf: until, costs: { ...P.costs, gain: 0 } }) })), l = got.filter(x => x.o.ret != null); lost += got.length - l.length; if (l.length < 15) continue; const mk = marketMove(ix, e.date, shift(e.date, h)); if (!mk) continue; free = shift(e.date, h);
-    noRate ||= mk.rate == null; const v = view(ix, e.date), idx = v.recent(INDEX, BETA.sessions + 1); for (const x of l) { const b = betaOf(v, x.key, idx); if (b == null) noBeta++; x.r = x.o.ret - (b ?? 1) * mk.ret; }
-    const r = spreadOf(l.map(x => x.s), l.map(x => x.r)); if (r == null) continue; const top = [...l].sort((a, b) => b.s - a.s).slice(0, Math.ceil(l.length / 5)); list.push({ date: e.date, n: l.length, spread: r, raw: spreadOf(l.map(x => x.s), l.map(x => x.o.ret)), top: mean(top.map(x => x.r)) - mean(l.map(x => x.r)) });
+    noRate ||= mk.rate == null; const v = view(ix, e.date), idx = v.recent(INDEX, BETA.sessions + 1); for (const x of l) { const b = betaOf(v, x.key, idx); if (b == null) noBeta++; const h0 = (b ?? 1) * mk.ret; x.r = x.o.ret - h0; x.hi = (x.o.best ?? x.o.ret) - h0; if (x.o.best != null) open++; }
+    const r = spreadOf(l.map(x => x.s), l.map(x => x.r)); if (r == null) continue; const top = [...l].sort((a, b) => b.s - a.s).slice(0, Math.ceil(l.length / 5)); list.push({ date: e.date, n: l.length, spread: r, best: spreadOf(l.map(x => x.s), l.map(x => x.hi)), raw: spreadOf(l.map(x => x.s), l.map(x => x.o.ret)), top: mean(top.map(x => x.r)) - mean(l.map(x => x.r)) });
   }
-  const alpha = p.alpha / 2 / p.reviews.length, t = tTest(list.map(x => x.spread)), out = { strategy: st, list, lost, noBeta, noRate, alpha, t, top: mean(list.map(x => x.top)), at, next };
+  const alpha = p.alpha / 2 / p.reviews.length, t = tTest(list.map(x => x.spread)), out = { strategy: st, list, lost, open, noBeta, noRate, alpha, t, top: mean(list.map(x => x.top)), at, next };
   if (!list.length) return { ...out, verdict: 'sin_datos', why: 'Ninguna revisión ha cumplido tres meses.' };
   if (!k || t.n < 6) return { ...out, verdict: 'pronto', why: k ? 'Hay menos de seis períodos independientes.' : `Se acordó no concluir antes del ${next.date}. Faltan ${next.left} meses.` };
   const q = tCrit(alpha, t.n - 1), lo = t.mean - q * (t.se || 0), hi = t.mean + q * (t.se || 0), verdict = lo > 0 ? 'aporta' : hi < 0 ? 'resta' : hi < p.useful * h / 365 ? 'no_aporta' : 'no_se_sabe';
+  // Empresas de las que no se sabe cuánto se recuperó: si suponer lo mejor cambia la conclusión, no hay conclusión
+  if (open) { const u = tTest(list.map(x => x.best)), w = q * (u.se || 0), other = u.mean - w > 0 ? 'aporta' : u.mean + w < 0 ? 'resta' : u.mean + w < p.useful * h / 365 ? 'no_aporta' : 'no_se_sabe'; if (other !== verdict) return { ...out, lo, hi, verdict: 'no_se_sabe', why: `La respuesta depende de ${open} casos sin precio final. Hay que confirmarlos.` }; }
   return { ...out, lo, hi, verdict, why: { aporta: 'Las mejor calificadas rindieron más que las demás, por encima de lo que explicarían la suerte y el movimiento del mercado.', resta: 'Las mejor calificadas rindieron menos que las demás.', no_aporta: `Aun en el mejor caso, su orden daría menos de ${p.useful * 100} puntos al año.`, no_se_sabe: 'Su orden todavía no se distingue de uno hecho al azar.' }[verdict] };
 }
 

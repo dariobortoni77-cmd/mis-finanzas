@@ -103,10 +103,6 @@ export function runDay(ix, lab, state, date, { evidence = null, rules = {} } = {
 }
 
 // ---------- Experimental ----------
-// Mientras no se cumplan las tres condiciones, el radar solo alimenta el portafolio virtual y sus textos no pueden pedir una acción.
-export function mode(lab, { data = 'ficticio', verdict = null } = {}) {
-  const ok = lab.log.some(e => e.type === 'activacion'), miss = []; if (data !== 'real') miss.push('Trabaja con datos inventados.'); if (verdict !== 'aporta') miss.push('No ha demostrado que su orden sea mejor que el azar.'); if (!ok) miss.push('No lo has autorizado.');
-  return { live: !miss.length, label: miss.length ? 'Experimental' : 'Activo', miss };
-}
+// Mientras no esté validado y autorizado (cambios.js), el radar solo alimenta el portafolio virtual y sus textos no pueden pedir una acción.
 // Quita de un texto los precios a los que "convendría": en modo experimental podrían leerse como una orden de compra
 export const plain = (w, live = false) => (live || w.price == null ? w.change : 'Que cueste menos frente a lo que gana, o que gane más.');

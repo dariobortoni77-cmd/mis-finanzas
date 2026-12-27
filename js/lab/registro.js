@@ -7,16 +7,20 @@ export const DECISIONS = { aceptada: 'Aceptada', rechazada: 'Rechazada', vigilar
 export const DECIDE = 30; // días para decidir; después cuenta como ignorada. Decidir tarde sería decidir viendo el resultado.
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
+// Cada anotación guarda también el día REAL en que se escribió. Sin eso, bastaría abrir varios laboratorios con fechas pasadas y quedarse con el mejor.
+let clock = () => new Date().toISOString().slice(0, 10); export const setClock = f => { clock = f; }; export const GRACE = 3;
+export const official = lab => lab.log.every(e => !['protocolo', 'revision', 'idea'].includes(e.type) || Math.abs(days(e.date, e.rec || '1970-01-01')) <= GRACE);
 function append(lab, date, x) {
   if (!ISO.test(date || '')) return { errs: ['Falta la fecha.'] };
   const last = lab.log.at(-1); if (last && date < last.date) return { errs: ['No se puede agregar algo con fecha anterior a lo ya registrado.'] };
-  const e = JSON.parse(JSON.stringify({ seq: lab.log.length + 1, prev: last?.hash || null, date, ...x })); e.id = sha256(`${e.seq}|${e.prev}|${canon(x)}`).slice(0, 16); e.hash = hashOf(e); lab.log.push(e);
+  const e = JSON.parse(JSON.stringify({ seq: lab.log.length + 1, prev: last?.hash || null, date, rec: clock(), ...x })); e.id = sha256(`${e.seq}|${date}|${canon(x)}`).slice(0, 16); e.hash = hashOf(e); lab.log.push(e);
   return { errs: [], entry: e };
 }
+export const record = (lab, date, x) => (['cambio', 'activacion'].includes(x.type) ? append(lab, date, x) : { errs: ['Tipo no permitido.'] });
 // El protocolo se escribe ANTES de ver resultados: qué se mide, contra qué, a qué plazo y cuándo se permite concluir
-export const PROTOCOL = { group: 'hoy', strategy: 'compuesta', horizon: 365, bench: 'sp', against: 'control', reviews: [36, 60], alpha: .05, useful: .02, order: { horizon: 91 }, amount: 10000, capital: 100000, slots: 10 };
-export function create(date, { protocol = {}, over = {}, strategies = STRATEGIES, costs = COSTOS } = {}) {
-  const lab = { log: [] }, p = { ...PROTOCOL, ...protocol }; append(lab, date, { type: 'protocolo', protocol: p, rules: valuesOf(over), ver: versionOf(valuesOf(over), strategies), strategies: Object.fromEntries(Object.entries(strategies).map(([k, s]) => [k, { label: s.label, w: s.w, shown: s.shown }])), costs }); return lab;
+export const PROTOCOL = { group: 'hoy', strategy: 'compuesta', horizon: 365, bench: 'sp', against: 'control', reviews: [36, 60], alpha: .05, useful: .02, order: { horizon: 89 }, amount: 10000, capital: 100000, slots: 10 };
+export function create(date, { protocol = {}, over = {}, strategies = STRATEGIES, costs = COSTOS, of = null } = {}) {
+  const lab = { log: [] }, p = { ...PROTOCOL, ...protocol }; append(lab, date, { type: 'protocolo', protocol: p, rules: valuesOf(over), ver: versionOf(valuesOf(over), strategies), strategies: Object.fromEntries(Object.entries(strategies).map(([k, s]) => [k, { label: s.label, w: s.w, shown: s.shown }])), costs, ...(of ? { of } : {}) }); return lab;
 }
 export const protocol = lab => lab.log.find(e => e.type === 'protocolo');
 export const sheetOf = (lab, i) => i.sheet || i.sheetOf && lab.log.find(e => e.id === i.sheetOf)?.sheet || null;
@@ -55,17 +59,8 @@ export function verify(lab) {
 }
 
 // ---------- Cambiar una regla ----------
-// Usarlo de verdad exige datos reales, que la prueba principal lo demuestre y tu autorización
-export function activate(lab, date, { authorized = false, verdict = null, data = 'ficticio' } = {}) { const errs = []; if (data !== 'real') errs.push('Solo se ha probado con datos inventados.'); if (verdict !== 'aporta') errs.push('La prueba no ha demostrado que aporte.'); if (authorized !== true) errs.push('Falta tu autorización.'); return errs.length ? { errs } : append(lab, date, { type: 'activacion' }); }
-// Una propuesta corre en paralelo, sin mostrarse. Adoptarla exige el tiempo del protocolo y tu autorización escrita. Nada se cambia solo.
+// Aquí solo se escribe la propuesta. Probarla y adoptarla está en cambios.js. Nada se cambia solo.
 export function propose(lab, date, { change, hypothesis, seenData = true }) {
   const errs = []; if (!change || !Object.keys(change).length || Object.keys(change).some(k => !(k in protocol(lab).rules))) errs.push('Di qué regla cambiaría y a cuánto.'); if (!(hypothesis || '').trim()) errs.push('Escribe por qué mejoraría, antes de probarlo.');
   return errs.length ? { errs } : append(lab, date, { type: 'propuesta', change, hypothesis: hypothesis.trim(), seenData, tries: lab.log.filter(e => e.type === 'propuesta').length + 1 });
 }
-export function adopt(lab, date, id, { authorized = false, verdict = null } = {}) {
-  const p = lab.log.find(e => e.id === id && e.type === 'propuesta'), errs = []; if (!p) return { errs: ['Esa propuesta no existe.'] };
-  if (days(p.date, date) < protocol(lab).protocol.reviews[0] * 30) errs.push(`Falta tiempo: una regla nueva se prueba ${protocol(lab).protocol.reviews[0]} meses antes de adoptarse.`);
-  if (verdict !== 'aporta') errs.push('La prueba no ha demostrado que sea mejor.'); if (authorized !== true) errs.push('Falta tu autorización.');
-  return errs.length ? { errs } : append(lab, date, { type: 'cambio', of: id, change: p.change });
-}
-export const rulesNow = lab => lab.log.filter(e => e.type === 'cambio').reduce((r, e) => ({ ...r, ...e.change }), protocol(lab).rules);

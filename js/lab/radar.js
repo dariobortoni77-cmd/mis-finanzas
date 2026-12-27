@@ -48,11 +48,12 @@ function priceToPass(m, sector, test) {
   return null;
 }
 // Requisitos absolutos de una idea "para hoy"
-function gates(x, sector, r, cetes) {
-  const s = scenarios(x.m, sector), o = [], base = s => s.base.annual * 100 > cetes, adv = s => s.adverse.total * 100 > -r.worstLoss;
+// Los escenarios van en dólares: se comparan con la tasa segura en dólares. Si falta, con CETES, que exige más porque también paga la inflación mexicana.
+function gates(x, sector, r, cetes, safe) {
+  const s = scenarios(x.m, sector), o = [], base = s => s.base.annual * 100 > (safe ?? cetes), adv = s => s.adverse.total * 100 > -r.worstLoss;
   if (cetes == null) return { s, o: [{ rule: 'sin_cetes', t: 'Falta la tasa de CETES para comparar.', change: 'Actualizar la tasa de CETES.' }] };
   if (!s.ok) return { s, o: [{ rule: 'sin_escenarios', t: s.why, change: 'Que vuelva a ganar dinero con su operación y publique los datos completos.' }] };
-  if (!base(s)) { const p = priceToPass(x.m, sector, base); o.push({ rule: 'precio', price: p, t: `En el escenario base daría ${pc(s.base.annual)} al año, menos que CETES (${x1(cetes)}%).`, change: p ? `Que baje a unos US$${p.toFixed(2)} (hoy US$${x.m.price.toFixed(2)}), o que sus ventas crezcan más rápido.` : 'Que sus ventas o su margen crezcan: ni con 80% de descuento alcanzaría.' }); }
+  if (!base(s)) { const p = priceToPass(x.m, sector, base); o.push({ rule: 'precio', price: p, t: `En el escenario base daría ${pc(s.base.annual)} al año, menos que ${safe != null ? 'los bonos cortos de EE. UU.' : 'CETES'} (${x1(safe ?? cetes)}%).`, change: p ? `Que baje a unos US$${p.toFixed(2)} (hoy US$${x.m.price.toFixed(2)}), o que sus ventas crezcan más rápido.` : 'Que sus ventas o su margen crezcan: ni con 80% de descuento alcanzaría.' }); }
   if (!adv(s)) { const p = priceToPass(x.m, sector, adv); o.push({ rule: 'adverso', price: p, t: `En el escenario adverso perderías ${pc(-s.adverse.total)}.`, change: p ? `Que baje a unos US$${p.toFixed(2)} (hoy US$${x.m.price.toFixed(2)}).` : 'Que baje su deuda o se estabilice su margen.' }); }
   if (x.m.restated?.some(f => f.val < f.first)) o.push({ rule: 'correccion', t: 'Corrigió a la baja cifras ya publicadas.', change: 'Que pase un año completo sin nuevas correcciones.' });
   return { s, o };
@@ -81,7 +82,7 @@ export function scan(v, { over = {}, strategies = STRATEGIES, past = [], evidenc
     if (!out.stale) for (const { x, s } of list) {
       if (s == null) continue;
       if (s < r.watchScore) { near.push({ x, s }); continue; }
-      const g = gates(x, u.sect[x.sector], r, cetes), f = st.shown ? full(x) : null, why = [...g.o]; if (s < r.minScore) why.unshift({ rule: 'lugar', t: `Está en el lugar ${Math.round(s)} de 100 contra su sector.`, change: `Que suba a ${r.minScore}. Lo que más la frena: ${weakest(x.fam, st.w)}.` });
+      const g = gates(x, u.sect[x.sector], r, cetes, v.macro('tbill', 21)?.value ?? null), f = st.shown ? full(x) : null, why = [...g.o]; if (s < r.minScore) why.unshift({ rule: 'lugar', t: `Está en el lugar ${Math.round(s)} de 100 contra su sector.`, change: `Que suba a ${r.minScore}. Lo que más la frena: ${weakest(x.fam, st.w)}.` });
       if (f?.uncertainty.level === 'alta') why.push({ rule: 'incertidumbre', t: 'Hay demasiada incertidumbre en su información.', change: f.uncertainty.why[0] });
       const group = why.length ? 'vigilar' : 'hoy', prev = open(x.key, [group, 'hoy']);
       // Repeticiones: una idea abierta no se vuelve a proponer. Si la rechazaste o la dejaste pasar, regresa tras el silencio o con un cambio importante

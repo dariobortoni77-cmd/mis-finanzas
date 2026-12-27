@@ -52,9 +52,9 @@ export function scenarios(m, sector = {}) {
   const gs = [m.growth3, m.growth1, sector.growth].filter(x => x != null), mg = [...m.margins, m.op], ref = Math.min(...[sector.mult, median(m.past || [])].filter(x => x > 0), Infinity), mu = ref === Infinity ? m.mult : ref, cl = (x, a, b) => Math.min(b, Math.max(a, x));
   // Múltiplo base: si hoy está más cara que su referencia (la menor entre su historia y su sector), vuelve a ella; si está más barata, recupera la mitad del camino.
   // Prudencia: nadie crece más de 20% en estos escenarios, y el favorable no supone que se pague más caro que hoy o que su referencia
-  const G = [Math.min(0, ...gs) - .02, median(gs), Math.max(...gs)].map(x => cl(x, -.15, .2)), M = [Math.min(...mg) - Math.abs(Math.min(...mg)) * .1, median(mg), Math.max(...mg)], X = [Math.min(m.mult, mu) * .75, m.mult <= mu ? Math.sqrt(m.mult * mu) : mu, Math.max(m.mult, mu)], dil = Math.max(0, m.dilution || 0);
-  const mk = i => { const rev = m.rev * (1 + G[i]) ** YEARS, ev = Math.max(0, rev * M[i] * X[i]), eq = Math.max(0, ev - (m.netDebt || 0)), k = eq / m.cap / (1 + dil) ** YEARS; return { growth: G[i], margin: M[i], mult: X[i], total: k - 1, annual: k > 0 ? k ** (1 / YEARS) - 1 : -1 }; };
-  return { ok: true, years: YEARS, adverse: mk(0), base: mk(1), good: mk(2), note: 'Sin dividendos, impuestos, cambios del dólar ni el efectivo que genere en esos años. La deuda se supone igual que hoy.' };
+  const G = [Math.min(0, ...gs) - .02, median(gs), Math.max(...gs)].map(x => cl(x, -.15, .2)), M = [Math.min(...mg) - Math.abs(Math.min(...mg)) * .1, median(mg), Math.max(...mg)], X = [Math.min(m.mult, mu) * .75, m.mult <= mu ? Math.sqrt(m.mult * mu) : mu, Math.max(m.mult, mu)], dil = Math.max(0, m.dilution || 0), cash = Math.max(0, m.fcf || 0) / m.cap * YEARS;
+  const mk = i => { const rev = m.rev * (1 + G[i]) ** YEARS, ev = Math.max(0, rev * M[i] * X[i]), eq = Math.max(0, ev - (m.netDebt || 0)), k = eq / m.cap / (1 + dil) ** YEARS; const all = k + (i ? cash : 0); return { growth: G[i], margin: M[i], mult: X[i], total: all - 1, annual: all > 0 ? all ** (1 / YEARS) - 1 : -1 }; };
+  return { ok: true, years: YEARS, adverse: mk(0), base: mk(1), good: mk(2), note: 'En dólares y sin impuestos. El efectivo que genera hoy se suma en el base y el favorable; en el adverso no. La deuda se supone igual.' };
 }
 
 // ---------- Ficha ----------
