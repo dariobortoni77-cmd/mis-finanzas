@@ -11,7 +11,7 @@ for (const x of g) {
   filas.push({ ...x, v: r?.k.var ?? (e ? vs[Math.floor(m / e[2]) % vs.length] : ''), fria: r ? r.k.fria : '?', completa: r ? JSON.parse(r.k.det).completa : undefined, sinBitacora: !r });
 }
 const tabla = (nom, a) => { const o = a.map(x => x.c).sort((x, y) => x - y), st = {}; for (const x of a) st[x.st] = (st[x.st] || 0) + x.n;
-  console.log([nom.padEnd(26), 'n=' + String(a.reduce((s, x) => s + x.n, 0)).padStart(3), 'P50', f(q(o, .5)), 'P90', f(q(o, .9)), 'P99', f(q(o, .99)), 'máx', f(o.at(-1)), '>10ms', a.filter(x => x.c > 10).length, JSON.stringify(st)].join('  ')); };
+  console.log([nom.padEnd(26), 'n=' + String(a.reduce((s, x) => s + (x.muestra === 1 ? x.n : 1), 0)).padStart(3), 'P50', f(q(o, .5)), 'P90', f(q(o, .9)), 'P99', f(q(o, .99)), 'máx', f(o.at(-1)), '>10ms', a.filter(x => x.c > 10).length, JSON.stringify(st)].join('  ')); };
 for (const s of [...Object.keys(conf), 'proveedor']) for (const v of new Set(filas.filter(x => x.s === s).map(x => x.v))) {
   const a = filas.filter(x => x.s === s && x.v === v); tabla(`${s} ${v}`, a); if (s === 'proveedor') continue;
   for (const [n, y] of [['   frío', 1], ['   caliente', 0], ['   sin bitácora', '?']]) { const b = a.filter(x => x.fria === y); if (b.length) tabla(n, b); }
