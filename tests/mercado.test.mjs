@@ -13,6 +13,7 @@ const VUS = mk({ symbol: 'voo', market: 'US', kind: 'etf' }), VMX = mk({ symbol:
 const NOW = Date.parse('2026-12-22T03:00:00Z'); // lunes 21, 22:00 en Nueva York
 const exact = p => near(p.asset + p.fx + p.basis + p.divs - p.tax - p.fees, p.net, 0.05);
 
+I.MARKETS.US.ready = 20 * 60 + 15; // Los relojes de estas pruebas suponen un cierre disponible a las 20:15. La hora real se comprueba aparte.
 await test('El mismo nombre en dos mercados son dos instrumentos con su moneda', () => {
   assert.equal(new Set(ALL.map(i => i.key)).size, 4); assert.equal(VUS.cur, 'USD'); assert.equal(VMX.cur, 'MXN'); assert.equal(VMX.under.key, VUS.key);
   assert.ok(I.instrument({ symbol: 'VOO', market: 'SIC', cur: 'USD' }).errs.length); assert.ok(I.instrument({ symbol: 'VOO' }).errs.length); assert.ok(I.instrument({ symbol: 'a/../b', market: 'US' }).errs.length);

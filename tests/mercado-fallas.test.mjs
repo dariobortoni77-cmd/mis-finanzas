@@ -14,6 +14,8 @@ const go = async (st, needs, t, w, o = {}) => { w.now = t; return Q.run(st, need
 const have = (st, i, prov = 'massive') => Object.keys(st.px[prov]?.[i.key] || {}).sort();
 const empty = { status: 'OK', results: [] };
 
+const READY = I.MARKETS.US.ready;
+I.MARKETS.US.ready = 20 * 60 + 15; // Los relojes de estas pruebas suponen un cierre disponible a las 20:15. La hora real se comprueba aparte.
 await test('1. Cierre aún no publicado: no es feriado; se vuelve a pedir y se obtiene', async () => {
   const w = wrap(simulator({ from: '2026-11-02' }), (c, r, t) => (c.op === 'day' && c.date === '2026-12-08' && t < T0 + 3 * H ? empty : r)), st = Q.emptyStore();
   await go(st, { instruments: [V] }, T0, w); assert.deepEqual(have(st, V), ['2026-12-07']); assert.ok(!(st.closed.US || []).length, 'marcó feriados: ' + st.closed.US);
@@ -105,4 +107,10 @@ await test('21. Reloj corregido, dos aperturas a la vez y clave de EE. UU. invá
 });
 await test('22. Una página pendiente que caducó se empieza de nuevo', async () => { let bad = false; const w = wrap(simulator({ from: '2026-11-02' }), (c, r) => { if (c.cursor && bad) throw Object.assign(new Error('x'), { status: 400 }); return c.op === 'events' ? (c.what === 'dividends' ? pages(divs, 3, c) : empty) : r; }), st = Q.emptyStore(), needs = { instruments: [V], events: true }; await go(st, needs, T0, w); bad = true; await go(st, needs, T0 + 61e3, w); bad = false; await open(st, needs, T0 + 122e3, w); assert.equal(st.events[V.key].dividends.length, 25); });
 await test('23. Un servicio que solo manda los últimos días no se confunde con la historia completa', async () => { const w = wrap(sim2(), (c, r) => (c.prov === 'eodhd' && c.op === 'day' ? r.filter(x => x.date >= I.shift(c.date, -10)) : r)), st = Q.emptyStore(); await open(st, { instruments: [VM], history: 365 }, day0, w); assert.ok(have(st, VM, 'eodhd').length > 240); });
+await test('24. EE. UU.: el cierre se pide hasta el día siguiente; si aun así responde 403, se usa el anterior y luego se completa', async () => {
+  I.MARKETS.US.ready = READY; assert.equal(I.lastClose('US', Date.parse('2026-12-09T04:59:00Z')), '2026-12-07'); assert.equal(I.lastClose('US', Date.parse('2026-12-09T05:01:00Z')), '2026-12-08'); assert.equal(I.lastClose('US', Date.parse('2026-12-14T06:00:00Z')), '2026-12-11');
+  const t0 = Date.parse('2026-12-09T05:01:00Z'), sim = simulator({ from: '2026-11-02' }), w = wrap(sim, (c, r, t) => { if (c.op === 'day' && c.prov === 'massive' && c.date === '2026-12-08' && t < t0 + 2 * H) throw Object.assign(new Error('x'), { status: 403 }); return r; }), st = Q.emptyStore();
+  await go(st, { instruments: [V] }, t0, w); assert.deepEqual(have(st, V), ['2026-12-07']); assert.ok(!w.log.some(c => c.prov === 'eodhd'), 'no gasta el otro proveedor'); for (let h = 1; h <= 5; h++) await go(st, { instruments: [V] }, t0 + h * H, w); assert.ok(have(st, V).includes('2026-12-08')); assert.ok(!(st.closed.US || []).length);
+  const k = wrap(sim, (c, r) => { if (c.prov === 'massive') throw Object.assign(new Error('x'), { status: 403 }); return r; }), s2 = Q.emptyStore(); await go(s2, { instruments: [V] }, t0, k); assert.ok(k.log.filter(c => c.prov === 'massive').length <= 2, 'clave inválida: no insiste'); assert.ok(have(s2, V, 'eodhd').length);
+});
 console.log(`\n${passed} pruebas pasaron`);
