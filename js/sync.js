@@ -1,6 +1,7 @@
 import { guardedFetch } from './net.js';
 import { intact } from './diario.js';
 import { fundeNorte } from './norte/estado.js';
+import { STAMP_KEYED, keyFloor } from './core.js';
 // Sincronización cifrada entre dispositivos usando un repositorio PRIVADO de GitHub.
 // Los datos se cifran en el dispositivo (AES-GCM 256, llave derivada de tu
 // contraseña con PBKDF2) antes de salir. GitHub solo guarda texto cifrado.
@@ -43,6 +44,33 @@ export const saltOf = text => JSON.parse(text).salt;
 // (alta, edición, baja y restauración marcan la hora). Así no se pierde nada
 // registrado en otro dispositivo. Lo demás se toma de la copia guardada más reciente.
 const stamp = t => Math.max(t.upd || 0, t.ts || 0, t.del || 0);
+// Comparación que no depende del orden de los campos
+const canon = x => JSON.stringify(x, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(i => [i, v[i]])) : v));
+export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b) || canon(a) === canon(b);
+const top = (x, y) => (canon(y) > canon(x) ? y : x); // empate exacto: los dos dispositivos eligen lo mismo
+// Movimiento editado en dos dispositivos a la vez: gana el más reciente y la otra versión queda en su historial
+const face = t => { const { hist, upd, del, ...x } = t; return canon(x); };
+function pickTx(x, y) {
+  if (x === y || JSON.stringify(x) === JSON.stringify(y)) return x;
+  const win = stamp(y) > stamp(x) ? y : stamp(x) > stamp(y) ? x : top(x, y), lose = win === x ? y : x;
+  if (!x.hist && !y.hist && face(x) === face(y)) return win;
+  const m = new Map(); for (const h of [...(x.hist || []), ...(y.hist || [])]) m.set(canon(h), h);
+  if (face(lose) !== face(win) && ![...m.values()].some(h => face(h.before || {}) === face(lose))) { const { hist, ...before } = lose, h = { at: stamp(lose), before }; m.set(canon(h), h); }
+  const hist = [...m.entries()].sort(([i, p], [j, q]) => (p.at || 0) - (q.at || 0) || (i < j ? -1 : 1)).map(e => e[1]);
+  return hist.length && canon(hist) !== canon(win.hist || []) ? { ...win, hist } : win;
+}
+// Une una sección dato por dato. Si ninguno lleva hora propia (versiones anteriores), manda la sección más reciente
+function joinKeys(k, a = {}, b = {}, sa, sb, win) {
+  const out = {}, fa = k === 'prices' ? 0 : keyFloor(sa, k), fb = k === 'prices' ? 0 : keyFloor(sb, k);
+  for (const i of new Set([...Object.keys(a || {}), ...Object.keys(b || {})])) {
+    const n = k + '/' + i, x = a?.[i], y = b?.[i], p = Math.max(sa[n] || 0, fa), q = Math.max(sb[n] || 0, fb);
+    let v = p > q ? x : q > p ? y : win === a ? x : y;
+    if (k === 'prices') v = !x ? y : !y ? x : (y.date || '') > (x.date || '') ? y : (x.date || '') > (y.date || '') ? x : p === q ? top(x, y) : v; // primero la fecha del precio
+    if (v !== undefined) out[i] = v;
+  }
+  return out;
+}
+const joinStamps = (a = {}, b = {}) => { const o = {}; for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) o[k] = Math.max(a[k] || 0, b[k] || 0) || undefined; return o; };
 function unionBy(a = [], b = [], pick) {
   const m = new Map(a.map(x => [x.id, x]));
   for (const x of b) m.set(x.id, m.has(x.id) ? pick(m.get(x.id), x) : x);
@@ -68,6 +96,22 @@ function adopt(win, lose) {
   const R = win.resetAt || 0;
   const ids = new Set((win.tx || []).map(t => t.id));
   const accs = new Set((win.accounts || []).map(a => a.id));
+  // Tras una restauración también cuenta lo que el otro dispositivo cambió después: cuentas nuevas, ediciones, metas y preferencias
+  const fix = win.setupDone && (win.wealth?.cfg?.wiped?.v || 0) < R, more2 = {};
+  if (fix) {
+    for (const k of ['accounts', 'recurring', 'goals', 'review']) { const l = (lose[k] || []).filter(x => (x.upd || 0) > R); if (l.length) more2[k] = unionBy(win[k], l, byUpd(top)); }
+    // Un movimiento posterior a la restauración trae consigo su cuenta, aunque la copia restaurada no la tuviera
+    const need = new Set((lose.tx || []).filter(t => (t.ts || 0) > R && !ids.has(t.id)).flatMap(t => [t.acc, t.to])), got = more2.accounts || win.accounts || [], miss = (lose.accounts || []).filter(a => need.has(a.id) && !got.some(b => b.id === a.id));
+    if (miss.length) more2.accounts = [...got, ...miss];
+    for (const a of more2.accounts || []) accs.add(a.id);
+    const ls = lose.stamps || {}, ws = win.stamps || {}, late = Object.fromEntries(Object.entries(ls).filter(([n, t]) => n.includes('/') && !n.endsWith('/*') && t > R && t > (ws[n] || 0)));
+    for (const k of STAMP_KEYED) if (Object.keys(late).some(n => n.startsWith(k + '/'))) {
+      const o = { ...win[k] }; for (const n of Object.keys(late)) if (n.startsWith(k + '/')) { const i = n.slice(k.length + 1); if (lose[k]?.[i] === undefined) delete o[i]; else o[i] = lose[k][i]; }
+      more2[k] = o; more2.stamps = joinStamps(ws, late);
+    }
+    const edited = new Map((lose.tx || []).filter(t => ids.has(t.id) && stamp(t) > R).map(t => [t.id, t]));
+    if (edited.size) more2.tx = win.tx.map(t => (edited.has(t.id) ? pickTx(t, edited.get(t.id)) : t));
+  }
   const extra = (lose.tx || []).filter(t => (t.ts || 0) > R && !ids.has(t.id) && accs.has(t.acc) && (!t.to || accs.has(t.to)));
   const w = lose.wealth, late = w && {
     refs: (w.refs || []).filter(x => (x.at || 0) > R), reserves: (w.reserves || []).filter(x => (x.at || 0) > R), products: (w.products || []).filter(x => (x.upd || 0) > R),
@@ -75,8 +119,8 @@ function adopt(win, lose) {
     ...Object.fromEntries(['plans', 'cards', 'insts'].map(k => [k, (w[k] || []).filter(x => (x.upd || 0) > R)])), ...history(win, w)
   };
   const more = late && (late.refs.length || late.reserves.length || late.products.length || late.plans.length || late.cards.length || late.insts.length || late.limits.length || late.journal.length || Object.keys(late.cfg).length);
-  if (!extra.length && !more) return win;
-  return { ...win, ...(extra.length ? { tx: [...win.tx, ...extra] } : {}), ...(more ? { wealth: mergeWealth(win.wealth, late) } : {}) };
+  if (!extra.length && !more && !Object.keys(more2).length) return win;
+  return { ...win, ...more2, ...(extra.length ? { tx: [...(more2.tx || win.tx), ...extra] } : {}), ...(more ? { wealth: mergeWealth(win.wealth, late) } : {}) };
 }
 const byUpd = fallbackNewer => (x, y) => { const a = x.upd || 0, b = y.upd || 0; return b > a ? y : a > b ? x : fallbackNewer(x, y); };
 // Motor de rendimientos: se une por elemento. Las referencias y reservas nunca se pierden aunque
@@ -108,28 +152,26 @@ export function merge(local, remote) {
   if (rr > lr) return adopt(remote, local);
   if (!local.setupDone) return remote;
   if (!remote.setupDone) return local;
-  const newer = (remote.savedAt || 0) > (local.savedAt || 0) ? remote : local;
+  const lt = local.savedAt || 0, rt = remote.savedAt || 0, newer = rt > lt ? remote : lt > rt ? local : top(local, remote);
   const older = newer === remote ? local : remote;
   const out = { ...older, ...newer };
-  out.tx = unionBy(local.tx, remote.tx, (x, y) => stamp(y) > stamp(x) ? y : x);
-  const preferNewer = (x, y) => (newer === remote ? y : x);
+  // Se respeta el orden de lo ya subido: si cada dispositivo pusiera primero lo suyo, nunca dejarían de subir
+  out.tx = unionBy(remote.tx, local.tx, pickTx);
+  const preferNewer = (x, y) => (newer === remote ? x : y);
   // Cuentas, fijos, metas y pendientes: gana la edición más reciente de CADA elemento
-  for (const k of ['accounts', 'recurring', 'goals', 'review']) out[k] = unionBy(local[k], remote[k], byUpd(preferNewer));
+  for (const k of ['accounts', 'recurring', 'goals', 'review']) out[k] = unionBy(remote[k], local[k], byUpd(preferNewer));
   // Secciones de configuración: gana la que se modificó más recientemente
   const ls = local.stamps || {}, rs = remote.stamps || {};
-  out.stamps = { ...older.stamps, ...newer.stamps };
-  for (const k of ['settings', 'budgets', 'catClass', 'etfWeights', 'fx', 'assets']) {
-    const a = ls[k] || 0, b = rs[k] || 0;
-    const pick = b > a ? remote : a > b ? local : newer;
-    if (pick[k] !== undefined) out[k] = pick[k];
-    out.stamps[k] = Math.max(a, b) || undefined;
+  out.stamps = joinStamps(ls, rs);
+  for (const k of STAMP_KEYED) { const f = Math.max(keyFloor(ls, k), keyFloor(rs, k)); if (f) out.stamps[k + '/*'] = f; }
+  for (const k of STAMP_KEYED) {
+    const a = ls[k] || 0, b = rs[k] || 0, pick = b > a ? remote : a > b ? local : newer;
+    if (local[k] || remote[k]) out[k] = joinKeys(k, local[k], remote[k], ls, rs, pick[k] ? pick[k] : local[k] || remote[k]);
   }
-  out.customCats = [...new Set([...(local.customCats || []), ...(remote.customCats || [])])];
+  out.customCats = [...new Set([...(remote.customCats || []), ...(local.customCats || [])])];
   out.learn = { ...(older.learn || {}), ...(newer.learn || {}) };
-  out.prices = { ...(local.prices || {}) };
-  for (const [k, p] of Object.entries(remote.prices || {})) if (!out.prices[k] || (p.date || '') > (out.prices[k].date || '')) out.prices[k] = p;
   const seen = new Set();
-  out.log = [...(local.log || []), ...(remote.log || [])].filter(l => { const k = l.at + l.op + l.id; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.at - b.at).slice(-1000);
+  out.log = [...(local.log || []), ...(remote.log || [])].filter(l => { const k = l.at + l.op + l.id; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.at - b.at || String(a.id).localeCompare(String(b.id)) || String(a.op).localeCompare(String(b.op))).slice(-1000);
   out.wealth = mergeWealth(local.wealth, remote.wealth);
   if (local.norte || remote.norte) out.norte = fundeNorte(local.norte, remote.norte);
   out.created = [local.created, remote.created].filter(Boolean).sort()[0];
@@ -141,6 +183,7 @@ export function merge(local, remote) {
 export const sig = s => JSON.stringify([s.tx.length, s.tx.reduce((x, t) => x + stamp(t), 0), s.savedAt || 0, s.resetAt || 0]);
 
 // ---------- GitHub ----------
+const WAIT = 45000, WAIT_PUT = 180000; // subir puede tardar más con señal débil
 export class GitHubStore {
   constructor({ owner, repo, token, path = 'finanzas.cifrado.json' }, fetchFn = guardedFetch) {
     const clean = v => String(v || '').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
@@ -148,7 +191,10 @@ export class GitHubStore {
   }
   url(p) { return `https://api.github.com/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}${p ? '/' + p : ''}`; }
   async req(p, opts = {}) {
-    const r = await this.f(this.url(p), { cache: 'no-store', ...opts, headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${this.token}`, 'X-GitHub-Api-Version': '2022-11-28', ...(opts.headers || {}) } });
+    // Una conexión colgada no debe dejar la sincronización detenida para siempre
+    const stop = new AbortController(); setTimeout(() => stop.abort(), opts.method ? WAIT_PUT : WAIT).unref?.();
+    const red = () => { throw Object.assign(new Error('Sin conexión con GitHub.'), { code: 'red' }); };
+    const r = await this.f(this.url(p), { cache: 'no-store', signal: stop.signal, ...opts, headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${this.token}`, 'X-GitHub-Api-Version': '2022-11-28', ...(opts.headers || {}) } }).catch(red);
     if (r.status === 401) throw Object.assign(new Error('GitHub no reconoce tu llave. Puede que se haya copiado incompleta: genera una nueva y cópiala completa.'), { code: 'auth' });
     if (r.status === 403) throw Object.assign(new Error('Tu llave no tiene permiso de escritura en el repositorio.'), { code: 'auth' });
     return r;
@@ -211,12 +257,15 @@ export class GitHubStore {
 }
 
 // Ciclo completo: bajar, fusionar, subir. Reintenta si otro dispositivo subió en medio.
+// Trabaja sobre una copia fija: lo que registres mientras tanto NO está en el resultado. Quien llama debe
+// unirlo con merge(estado de ese momento, resultado), nunca reemplazar el estado.
 export async function syncOnce(store, local, keyB64, salt) {
+  local = JSON.parse(JSON.stringify(local));
   for (let i = 0; i < 3; i++) {
     const remote = await store.get();
     let merged = local, remoteState = null;
     if (remote) { remoteState = await open(remote.text, keyB64); merged = merge(local, remoteState); }
-    if (remote && sig(merged) === sig(remoteState) && JSON.stringify(merged) === JSON.stringify(remoteState)) return { state: merged, pushed: false };
+    if (remote && same(merged, remoteState)) return { state: merged, pushed: false };
     const res = await store.put(await seal(merged, keyB64, salt), remote?.sha);
     if (!res.conflict) return { state: merged, pushed: true };
     local = merged;

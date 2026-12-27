@@ -756,6 +756,7 @@ export function addTx(s, t) {
 }
 
 export function updateTx(s, id, patch) {
+  { const { hist, id: _i, ts, ...rest } = patch; patch = rest; } // el historial solo crece: el formulario trae uno viejo
   const t = s.tx.find(x => x.id === id);
   if (!t) return null;
   const before = { ...t }; delete before.hist;
@@ -970,15 +971,30 @@ export function monthSignature(s, ym) { const m = monthStats(s, ym); return [m.i
 // ---------- Marcas de cambio (para sincronizar sin perder ediciones) ----------
 export const STAMP_ARRAYS = ['accounts', 'recurring', 'goals', 'review'];
 export const STAMP_MAPS = ['settings', 'budgets', 'catClass', 'customCats', 'prices', 'fx', 'assets', 'etfWeights', 'learn'];
+// Secciones donde cada dato lleva su propia hora ('budgets/Comida'), para que cambiar uno aquí no borre otro cambiado allá
+export const STAMP_KEYED = ['settings', 'budgets', 'catClass', 'prices', 'fx', 'assets', 'etfWeights'];
+// La 2.1 y anteriores solo marcan la sección completa. Esa hora ('budgets/*') vale para todos sus datos
+export function keyFloor(st, k) {
+  let top = 0; for (const n in st) if (n.startsWith(k + '/')) top = Math.max(top, st[n] || 0);
+  return (st[k] || 0) > top ? st[k] : st[k + '/*'] || 0;
+}
 const sansUpd = x => JSON.stringify({ ...x, upd: 0 });
-// Compara con la última versión guardada y marca la hora en lo que cambió
+// Compara con la última versión guardada y marca la hora en lo que cambió.
+// La hora nueva siempre es mayor que la que ya tenía ese dato: si el reloj del otro dispositivo va
+// adelantado, tu edición posterior no se descarta al sincronizar.
 export function stampChanges(prev, cur) {
   if (!prev) return;
-  const t = now();
-  for (const k of STAMP_ARRAYS) {
-    const pm = new Map((prev[k] || []).map(x => [x.id, sansUpd(x)]));
-    for (const x of cur[k] || []) if (pm.get(x.id) !== sansUpd(x)) x.upd = t;
+  const t = now(), after = old => Math.max(t, (old || 0) + 1), last = x => Math.max(x.upd || 0, x.ts || 0, x.del || 0);
+  const each = (a, b, f) => { const m = new Map((a || []).map(x => [x.id, x])); for (const x of b || []) { const o = m.get(x.id); if (o !== x && (!o || sansUpd(o) !== sansUpd(x))) f(x, o); } };
+  for (const k of STAMP_ARRAYS) each(prev[k], cur[k], (x, o) => { x.upd = after(o?.upd); });
+  each(prev.tx, cur.tx, (x, o) => { if (o && last(x) <= last(o)) x.upd = after(last(o)); });
+  for (const k of ['refs', 'reserves', 'products', 'plans', 'cards', 'insts']) each(prev.wealth?.[k], cur.wealth?.[k], (x, o) => { if (o && (x.upd || 0) <= (o.upd || 0)) x.upd = after(o.upd); });
+  for (const [k, x] of Object.entries(cur.wealth?.cfg || {})) { const o = prev.wealth?.cfg?.[k]; if (x && o && (x.upd || 0) <= (o.upd || 0) && sansUpd(o) !== sansUpd(x)) x.upd = after(o.upd); }
+  const st = cur.stamps ||= {}, ps = prev.stamps || {}, diff = (a, b) => JSON.stringify(a ?? null) !== JSON.stringify(b ?? null);
+  for (const k of STAMP_MAPS) {
+    if (!diff(prev[k], cur[k])) continue;
+    const f = keyFloor({ ...ps, ...st }, k); st[k] = after(Math.max(ps[k] || 0, st[k] || 0));
+    if (STAMP_KEYED.includes(k) && f) st[k + '/*'] = f;
+    if (STAMP_KEYED.includes(k)) for (const i of new Set([...Object.keys(prev[k] || {}), ...Object.keys(cur[k] || {})])) if (diff(prev[k]?.[i], cur[k]?.[i])) { const n = k + '/' + i; st[n] = Math.max(st[k], (ps[n] || 0) + 1, (st[n] || 0) + 1); }
   }
-  cur.stamps ||= {};
-  for (const k of STAMP_MAPS) if (JSON.stringify(prev[k] ?? null) !== JSON.stringify(cur[k] ?? null)) cur.stamps[k] = t;
 }
