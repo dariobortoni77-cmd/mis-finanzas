@@ -72,7 +72,7 @@ function rates(s, at = Date.now()) {
   const seeds = l.filter(r => r.seed); if (seeds.length > 1) { const top = Math.max(...seeds.map(r => r.v)), z = seeds.at(-1), own = cur < top && l.every(r => r.seed) && seeds.some(r => r.v === cur); l = l.filter(r => !r.seed || r === seeds[0]); seeds[0].v = top; if (own) l.push({ id: null, at: z.at, d: z.d, v: cur }); }
   if (!l.length || l.at(-1).v !== cur) l.push({ id: null, at, d: C.ymd(new Date(at)), v: cur });
   if (l.length > 1 && !l[0].seed && l[1].at - l[0].at < GRACE && (l[1].v >= l[0].v || at - l[1].at >= HOLD)) l[0].v = l[1].v;
-  for (let i = l.length - 1; i > 0; i--) if (marks.some(m => m.mark === l[i].id && !l.some(r => r.at > l[i].at && ((r.v > l[i].v && r.at < m.at + HOLD) || (r.v >= l[i - 1].v && r.at < m.at + 365 * 864e5))))) l[i - 1].v = l[i].v; // si pronto subiste la cifra, o en el año volviste a la anterior, no era un error
+  for (let i = l.length - 1; i > 0; i--) if (marks.some(m => m.mark === l[i].id && !(l[i].v < l[i - 1].v && l.some(r => r.at > l[i].at && ((r.v > l[i].v && r.at < m.at + HOLD) || (r.v > (l[i - 1].v + l[i].v) / 2 && r.at < m.at + 365 * 864e5)))))) l[i - 1].v = l[i].v; // corregir hacia abajo no vale si pronto subiste la cifra, o si en el año volviste cerca de la anterior
   return l;
 }
 // Cuánto creció con la inflación entre dos días, usando la cifra vigente en cada tramo

@@ -150,6 +150,10 @@ test('D1: un sueldo que creció, o pagado en partes desiguales, cuenta completo'
 test('D2: aceptar una corrección a 0% y después volver a 5% no deja dinero liberado', () => {
   const s = five(), was = enjoy(s); older(s, 3); s.settings.infl.pct = 0; G.track(s); G.markCorrection(s, G.waiting(s).find(w => w.key === 'infl').id, 'error'); older(s, 8); s.settings.infl.pct = 5; G.track(s); assert.ok(enjoy(s) < was + 1000, enjoy(s));
 });
+test('D2: tampoco volviendo a una cifra casi igual; las correcciones reales y hacia arriba sí valen', () => {
+  const run = (a, b, c) => { const s = five(); s.wealth.limits = []; s.settings.infl.pct = a; G.track(s, true); older(s, 3); s.settings.infl.pct = b; G.track(s); G.markCorrection(s, R.steps(s, 'infl').at(-1).id, 'error'); older(s, 8); s.settings.infl.pct = c; G.track(s); return R.inflated(s, ago(365)); };
+  assert.ok(run(5, 0, 4.9) > 1.045); assert.ok(run(50, 5, 5.2) < 1.06, 'era 50 por error'); assert.ok(run(3, 5, 5.2) > 1.049, 'subirla protege más');
+});
 test('D3: la cifra vigente sí cuenta hacia adelante cuando los equipos no coincidían', () => {
   const s = five(); s.wealth.limits = []; for (const [pct, id] of [[5, 'a'], [3, 'b']]) { s.settings.infl.pct = pct; const x = cp(s); x.wealth.limits = []; G.track(x, true); s.wealth.limits.push(...x.wealth.limits.filter(r => r.fact === 'infl').map(r => ({ ...r, id, at: r.at + (id === 'b' ? 5 : 0) }))); }
   const at = Date.now() + 1095 * DAY, g = R.inflated(s, ago(0), C.addDays(C.todayStr(), 1095), at); assert.ok(Math.abs(g - 1.03 ** 3) < .002, g); assert.ok(R.inflated(s, ago(365)) > 1.049, 'el pasado, con la mayor');
