@@ -52,7 +52,9 @@ function unionBy(a = [], b = [], pick) {
 // (si sus cuentas existen), para no perder nada registrado en el inter.
 // Límites y diario son historial: restaurar un respaldo no los borra ni acorta la espera de 7 días.
 // Solo un borrado total (marca 'wiped') elimina lo anterior.
-const history = (win, w) => { const W = win.setupDone ? win.wealth?.cfg?.wiped?.v || 0 : win.resetAt || 0, keep = l => (l || []).filter(x => (x.at || 0) > W); return { limits: keep(w?.limits), journal: keep(w?.journal) }; };
+// Si la app se configuró de nuevo (aun desde una versión anterior, que no deja la marca), lo de antes de ese día tampoco vuelve.
+const born = s => { const t = Date.parse((s.created || '') + 'T00:00:00'); return t > 0 ? t - 864e5 : 0; };
+const history = (win, w) => { const W = win.setupDone ? Math.max(win.wealth?.cfg?.wiped?.v || 0, born(win)) : win.resetAt || 0, keep = l => (l || []).filter(x => (x.at || 0) > W); return { limits: keep(w?.limits), journal: keep(w?.journal) }; };
 export const keepHistory = (next, prev) => (prev?.wealth && next.setupDone ? { ...next, wealth: mergeWealth(next.wealth, { refs: [], reserves: [], products: [], cfg: {}, ...history(next, prev.wealth) }) } : next);
 function adopt(win, lose) {
   const R = win.resetAt || 0;

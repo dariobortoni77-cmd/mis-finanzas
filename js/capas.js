@@ -11,13 +11,14 @@ const { r2, todayStr, uid, now } = C;
 const sum = (a, f = x => x) => r2(a.reduce((x, y) => x + f(y), 0));
 const pos = n => Math.max(0, n);
 
+export const PENDING = 'Gastos fijos que faltan este mes';
 export const PURPOSES = {
   cotidiano: 'Dinero cotidiano',
   compromiso: 'Compromisos financieros',
   emergencia: 'Fondo de emergencia',
   metas: 'Metas',
   disfrutar: 'Reservado para disfrutar',
-  oportunidad: 'Liquidez para oportunidades',
+  oportunidad: 'Efectivo listo para invertir',
   crecimiento: 'Capital destinado al crecimiento',
   plazo: 'A plazo y otros activos',
   libre: 'Sin propósito asignado'
@@ -38,6 +39,8 @@ export function savePlan(s, x, id = null) {
   if (errs.length) return { errs };
   const at = now(), w = R.wealth(s), old = (w.plans || []).find(p => p.id === id);
   const p = { id: old?.id || uid(), at: old?.at || at, kind: x.kind, name: (x.name || '').trim() || null, amt: x.goal ? null : r2(x.amt), acc: x.goal ? null : x.acc, goal: x.goal || null, date: x.date || null, upd: at };
+  // Con cuánto empezó el mes: así lo que ya apartaste este mes no se vuelve a pedir
+  const ym = C.monthOf(todayStr()); p.was = !old ? { ym, amt: 0 } : old.was?.ym === ym ? old.was : { ym, amt: C.monthOf(C.ymd(new Date(old.at))) === ym ? 0 : old.amt || 0 };
   w.plans = old ? w.plans.map(q => (q.id === id ? p : q)) : [...(w.plans || []), p];
   return { errs, plan: p };
 }
@@ -71,7 +74,7 @@ export function layers(s, asOf = todayStr()) {
   };
   const daily = p => p.block === 'cotidiano' && p.liquid, at = id => p => p.id === id;
   if (av.cardDebt > 0) take(daily, av.cardDebt, 'compromiso', 'Por pagar de tarjetas');
-  if (av.pendExp > 0) take(daily, av.pendExp, 'compromiso', 'Gastos fijos que faltan este mes');
+  if (av.pendExp > 0) take(daily, av.pendExp, 'compromiso', PENDING);
   const due = plans(s, 'compromiso').sort((a, b) => a.date.localeCompare(b.date) || a.at - b.at);
   for (const c of due) take(at(c.acc), c.amt, 'compromiso', c.name);
   const asFund = new Set();
@@ -84,7 +87,7 @@ export function layers(s, asOf = todayStr()) {
   const goalCover = goals.map(g => ({ id: g.id, name: g.name, cost: g.cost, saved: g.saved, covered: take(p => p.block === 'ahorro', g.saved, 'metas', g.name) }));
   const d = R.distributable(s, asOf), kept = r2(d.reserved.left - (d.reserveShort || 0));
   if (kept > 0) take(p => p.block === 'patrimonio' && p.liquid, kept, 'disfrutar', 'Reservado para disfrutar');
-  for (const o of plans(s, 'oportunidad').sort((a, b) => a.at - b.at)) take(p => p.id === o.acc && p.liquid, o.amt, 'oportunidad', 'Liquidez para oportunidades');
+  for (const o of plans(s, 'oportunidad').sort((a, b) => a.at - b.at)) take(p => p.id === o.acc && p.liquid, o.amt, 'oportunidad', 'Efectivo listo para invertir');
   for (const p of pools) if (p.left > 0) put(p, !p.liquid ? 'plazo' : p.block === 'cotidiano' ? 'cotidiano' : 'libre', p.left);
 
   const money = r2(tot.cotidiano + tot.ahorro + tot.patrimonio);
@@ -98,7 +101,8 @@ export function layers(s, asOf = todayStr()) {
 }
 // Dinero de una cuenta que no tiene otro destino
 export const FREE = ['cotidiano', 'libre', 'oportunidad'];
-export const freeIn = (lay, acc) => pos(sum(lay.rows.filter(r => r.acc === acc && r.liquid && FREE.includes(r.purpose)), r => r.amt));
+export const freeIn = (lay, acc, use = FREE) => pos(sum(lay.rows.filter(r => r.acc === acc && r.liquid && use.includes(r.purpose)), r => r.amt));
+export const SPEND = ['cotidiano', 'libre']; // para gastar: lo apartado para invertir no cuenta
 // Efectivo inmediato sin destino, aparte del dinero del día a día y del fondo de emergencia
 export const spare = lay => pos(sum(lay.rows.filter(r => r.liquid && ['libre', 'oportunidad'].includes(r.purpose)), r => r.amt));
 

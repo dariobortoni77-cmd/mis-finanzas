@@ -3,6 +3,7 @@
 // y siempre llevan la fecha en que se verificaron. Ninguna tasa viene escrita en el código.
 import * as C from './core.js';
 import { cfg, inflation, wealth, distributable, working } from './rendimientos.js';
+import { layers } from './capas.js';
 const { r2, todayStr, addDays, diffDays, monthOf, uid, now } = C;
 const pos = n => Math.max(0, n);
 const accById = (s, id) => s.accounts.find(a => a.id === id);
@@ -283,12 +284,14 @@ export function opportunities(s, asOf = todayStr()) {
   };
   // Mejor destino por ganancia en pesos entre los que no exigen algo pendiente; si no hay, se muestra el que lo exige
   const isPromo = o => o.kind === 'promo' || !!o.promoEnd || !!o.limit;
-  const bestFor = (amount, block, except, srcRate, src = null, sameKind = false, onlyPromo = false) => {
+  // Tu fondo de emergencia y tus compromisos no se proponen a plazo ni en algo que varía
+  const firm = {}; for (const r of layers(s, asOf).rows) if (['emergencia', 'compromiso'].includes(r.purpose)) firm[r.acc] = r2((firm[r.acc] || 0) + r.amt);
+  const bestFor = (amount, block, except, srcRate, src = null, sameKind = false, onlyPromo = false, lock = 0) => {
     const cands = [];
     for (const d of dests(block, except)) {
       const o = d.o; if (onlyPromo && !isPromo(o)) continue; if (sameKind && !(o.termDays <= (src?.termDays || 0) && !o.variable)) continue;
       const pend = o.req && o.reqOk !== true, r = rateOf(pend ? { ...o, req: null } : o), g = gap(r, srcRate); if (!g) continue;
-      let mv = Math.min(amount, d.room); if (o.min && mv + (o.balance || 0) < o.min) continue;
+      let mv = Math.min(o.termDays > 0 || o.variable ? pos(r2(amount - lock)) : amount, d.room); if (o.min && mv + (o.balance || 0) < o.min) continue;
       // Una promoción que termina antes de un año solo beneficia mientras dura
       const life = o.promoEnd ? Math.min(365, pos(diffDays(asOf, o.promoEnd))) / 365 : 1;
       const y = r2(mv * (g.d / 100) * life); if (!(y > 0)) continue;
@@ -309,10 +312,10 @@ export function opportunities(s, asOf = todayStr()) {
   for (const r of w.rows) {
     if (r.acc.type === 'inversion') {
       const cash = pos(bal[r.acc.id] || 0); if (cash < 1) continue;
-      const b = bestFor(cash, 'patrimonio', null, zero);
+      const b = bestFor(cash, 'patrimonio', null, zero, null, false, false, firm[r.acc.id] || 0);
       const why = `${pesos(cash)} en efectivo dentro de ${r.acc.name}, sin rendimiento registrado.`;
       if (b) { push('sin_rendir', `Efectivo sin rendir en ${r.acc.name}`, why, b, null); out.at(-1).limits.push('Si tu casa de bolsa ya paga algo por ese efectivo, el beneficio es menor'); }
-      else add({ type: 'sin_rendir', title: `Efectivo sin rendir en ${r.acc.name}`, why, amount: cash, limits: ['Agrega un instrumento con su tasa para calcular el beneficio'] });
+      else add({ type: 'sin_rendir', title: `Efectivo sin rendir en ${r.acc.name}`, why, amount: cash, limits: [firm[r.acc.id] ? 'Parte es de tu fondo o tus compromisos: solo le sirve un lugar sin plazo' : 'Agrega un instrumento con su tasa para calcular el beneficio'] });
     }
   }
   for (const a of savers(s)) {
@@ -321,7 +324,7 @@ export function opportunities(s, asOf = todayStr()) {
     const over = o.limit ? pos(r2(B - o.limit)) : 0;
     // 2. Dinero arriba del tope de la tasa
     if (over >= 1) {
-      const rate = o.rateOver == null ? null : rateOf(o, true), b = rate ? bestFor(over, a.block, o.id, rate, o) : null;
+      const rate = o.rateOver == null ? null : rateOf(o, true), b = rate ? bestFor(over, a.block, o.id, rate, o, false, false, Math.min(over, firm[a.id] || 0)) : null;
       const why = `${pesos(over)} están arriba del tope de ${pesos(o.limit)}${o.rateOver == null ? '' : ` y ganan ${o.rateOver}%`}.`;
       if (b) push('excedente', `Excedente en ${a.name}`, why, b, o);
       else add({ type: 'excedente', title: `Excedente en ${a.name}`, why, amount: over, limits: [o.rateOver == null ? 'No se sabe qué tasa gana el excedente: regístrala en la cuenta' : 'No tienes registrada una opción que pague más'] });

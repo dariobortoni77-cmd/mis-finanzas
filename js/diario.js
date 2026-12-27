@@ -48,7 +48,7 @@ export function record(s, dev, x) {
   if (!STATUS[x.status]) errs.push('Elige qué decidiste.');
   if (!t('title')) errs.push('Escribe qué oportunidad era.');
   if (x.status !== 'ignorada' && !t('reason')) errs.push('Escribe por qué lo decidiste.');
-  if (x.status === 'aceptada' && !t('thesis')) errs.push('Escribe tu tesis: es lo que después permitirá saber si acertaste por las razones correctas.');
+  if (x.status === 'aceptada' && !t('thesis')) errs.push('Escribe tu razón: es lo que después permitirá saber si acertaste por las razones correctas.');
   if (num(x.amt) < 0 || num(x.price) < 0) errs.push('El monto y el precio no pueden ser negativos.');
   if (errs.length) return { errs };
   return { errs, entry: append(s, dev, { type: 'decision', status: x.status, kind: x.kind || null, title: t('title'), ticker: (t('ticker') || '').toUpperCase() || null, amt: num(x.amt), thesis: t('thesis'), exitIf: t('exitIf'), risks: t('risks'), alternatives: t('alternatives'), reason: t('reason'), info: t('info'), price: num(x.price), cur: x.cur || 'MXN', fx: num(x.fx), years: num(x.years), scen: { pes: num(x.pes), base: num(x.base), opt: num(x.opt) }, bench: { sp: num(x.bench?.sp), cetes: num(x.bench?.cetes), nada: num(x.bench?.nada), cat: num(x.bench?.cat), catName: (x.bench?.catName || '').trim() || null }, ctx: x.ctx || null }) };

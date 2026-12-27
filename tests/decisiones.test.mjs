@@ -103,7 +103,7 @@ await test('Límites incompatibles: se bloquean y se explican', () => {
 });
 await test('Disposición contra capacidad: manda la menor y hay que confirmarlo', () => {
   const s = person(), v = { ...LIM, lossTotal: 200000, preserveNominal: null, neededSoon: 100000 }, c = G.conflicts(s, v);
-  assert.ok(c.warns.some(w => w.includes('Mandará la cifra menor'))); assert.ok(G.approve(s, v).needAck); assert.equal(G.activeLimits(s), null); ok(s, v);
+  assert.ok(c.warns.some(w => w.includes('Se aplicará la cifra menor'))); assert.ok(G.approve(s, v).needAck); assert.equal(G.activeLimits(s), null); ok(s, v);
   const m = D.maxAllowed(s, buy({ kind: 'etf_amplio', ticker: 'OTRO', usd: false, sector: '' })); const cp = G.capacity(s, v).amount, L = G.stress(s).lost; assert.equal(cp, 90600); // 200,600 − 100,000 − 10,000
   assert.ok(m.amount <= (cp - L) / .5 + 1);
   assert.ok(G.conflicts(s, LIM, { reaction: 'vendo', testLoss: 20000 }).warns.some(w => w.includes('venderías')));
@@ -277,7 +277,7 @@ await test('9 · En la crisis solo se pierde el efectivo sin seguro que de verda
   const u = calm(person()); u.accounts.find(a => a.id === 'aho').guarantee = 'ninguna'; ok(u); assert.equal(D.simulate(u, { type: 'mantener' }).crisis.before.cash, 154600);
 });
 await test('10 y 17 · ETF sin desglose o inversión sin precio: no se afirma que cumples', () => {
-  const s = ok(person()), c = k => G.check(s).find(x => x.key === k).ok; assert.equal(c('maxCompany'), null); assert.ok(D.simulate(s, buy()).notes.some(n => n.includes('Exposición incompleta'))); s.etfWeights.ETFA = { EMP: { pct: 3 } }; assert.equal(c('maxCompany'), null, 'conocer una empresa no dice nada de las demás'); G.setMeta(s, 'ETFA', { kind: 'etf_amplio', usd: false, top: 7 }); assert.equal(c('maxCompany'), true);
+  const s = ok(person()), c = k => G.check(s).find(x => x.key === k).ok; assert.equal(c('maxCompany'), null); assert.ok(D.simulate(s, buy()).notes.some(n => n.includes('No sabemos cuánto tienes'))); s.etfWeights.ETFA = { EMP: { pct: 3 } }; assert.equal(c('maxCompany'), null, 'conocer una empresa no dice nada de las demás'); G.setMeta(s, 'ETFA', { kind: 'etf_amplio', usd: false, top: 7 }); assert.equal(c('maxCompany'), true);
   delete s.prices.ETFA; assert.equal(c('riskCapital'), null); assert.equal(c('lossTotal'), null);
 });
 await test('11 · Mismo sector con otra ortografía no escapa del límite', () => {

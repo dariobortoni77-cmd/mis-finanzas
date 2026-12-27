@@ -84,7 +84,7 @@ export function apply(s0, d) {
   } else if (d.type === 'retirar') {
     const to = d.to && acc(s, d.to) ? d.to : s.accounts.find(a => a.block === 'cotidiano' && ['debito', 'efectivo'].includes(a.type) && !a.archived)?.id, w = R.checkWithdraw(s, { acc: src.id, to, amt });
     if (w.errs.length) { errs.push(...w.errs); return out; }
-    if (w.undetermined) notes.push('No se puede saber cuánto es rendimiento: falta un capital de referencia o un dato.'); else if (w.touches > 0) notes.push(`${$(w.touches)} no son rendimiento disponible: saldrían de tu capital protegido.`);
+    if (w.undetermined) notes.push('No se puede saber cuánto es rendimiento: falta un capital de referencia o un dato.'); else if (w.touches > 0) notes.push(`${$(w.touches)} no son rendimiento disponible: saldrían del dinero que proteges.`);
     C.addTx(s, w.tx); out.max = w.max; out.touches = w.touches;
   } else if (d.type === 'gasto') C.addTx(s, { kind: 'gasto', cat: 'Otros gastos', desc: d.name || 'Compra importante', acc: src.id, amt, date: T });
   else if (d.type === 'negocio') {
@@ -111,7 +111,9 @@ export function crisis(m, L, s, months = 6) {
   if (!(L?.essential > 0)) return null;
   // Mensualidades sin intereses que vencen en esos meses (la próxima ya está en tus compromisos)
   const T = todayStr(), end = addDays(T, Math.round(months * 30.4)), msi = r2(s.accounts.filter(a => a.type === 'credito' && !a.archived).reduce((x, a) => { const c = C.cardStatus(s, a.id, T); return x + c.upcoming.filter(u => u.cut > c.nextCut && u.cut <= end).reduce((y, u) => y + u.amt, 0); }, 0));
-  const debts = r2(msi + m.lay.by.compromiso + m.short.filter(x => x.purpose === 'compromiso').reduce((a, x) => a + x.missing, 0)), need = r2(L.essential * months + debts);
+  // La renta y demás fijos indispensables que faltan este mes ya están en "gastos indispensables"
+  const twice = r2(C.available(s).pend.filter(p => p.r.kind === 'gasto' && s.catClass[p.r.cat] === 'n').reduce((a, p) => a + p.amt, 0));
+  const debts = r2(msi - twice + m.lay.by.compromiso + m.short.filter(x => x.purpose === 'compromiso').reduce((a, x) => a + x.missing, 0)), need = r2(L.essential * months + debts);
   const cash = pos(r2(m.liquid - m.severe.cashLost));
   return { months, need, debts, msi, cash, gap: pos(r2(need - cash)), lasts: Math.max(0, (cash - debts) / L.essential), left: m.severe.left };
 }
@@ -129,7 +131,7 @@ export function maxAllowed(s, d, act = G.activeLimits(s)) {
 function topCap(s, d, act) {
   const no = (why, code) => ({ amount: null, caps: [], limit: null, why, code });
   if (d.type === 'mantener') return no('No hacer nada no usa dinero.', 'nada');
-  const src = acc(s, d.from), lay = K.layers(s), cash = src ? Math.min(K.freeIn(lay, src.id), pos(C.balances(s)[src.id] || 0)) : 0;
+  const src = acc(s, d.from), lay = K.layers(s), cash = src ? Math.min(K.freeIn(lay, src.id, ['gasto', 'retirar'].includes(d.type) ? K.SPEND : K.FREE), pos(C.balances(s)[src.id] || 0)) : 0;
   const caps = [], cap = (label, v) => caps.push({ label, v: pos(r2(v)) });
   const unsure = [], done = (code = 'ok') => { const m = caps.reduce((a, b) => (b.v < a.v ? b : a)); return { unsure, amount: Math.floor(m.v + 1e-6), caps: caps.sort((a, b) => a.v - b.v), limit: m.label, why: null, code }; };
   if (d.type === 'vender') { const p = held(s, d.ticker); if (!p) return no('Elige una posición que tengas.', 'dato'); if (p.value == null) return no(`Falta el precio de ${d.ticker}.`, 'dato'); return { amount: p.value, caps: [{ label: 'Lo que vale tu posición', v: p.value }], limit: 'Lo que vale tu posición', why: null, code: 'ok' }; }
@@ -140,11 +142,11 @@ function topCap(s, d, act) {
   const dist = lay.dist, reservedHere = r2(lay.rows.filter(r => r.purpose === 'disfrutar' && r.acc === src.id).reduce((a, r) => a + r.amt, 0));
   if (d.type === 'retirar' || (d.type === 'gasto' && src.block === 'patrimonio')) {
     if (dist.available == null) return no(dist.missing[0], 'dato');
-    caps[0].v = r2(cash + reservedHere); cap('Rendimientos disponibles sin tocar tu capital protegido', r2(dist.available + dist.reserved.left - (dist.reserveShort || 0)));
+    caps[0].v = r2(cash + reservedHere); cap('Rendimientos disponibles sin tocar el dinero que proteges', r2(dist.available + dist.reserved.left - (dist.reserveShort || 0)));
   }
   const L = act?.values;
   if (!isRisk(d)) {
-    if (act?.usable && src.block !== 'cotidiano' && ['retirar', 'gasto'].includes(d.type)) cap('Tu liquidez mínima', r2(K.spare(lay) + (d.type === 'retirar' ? reservedHere : 0) - (L.liquidMin || 0)));
+    if (act?.usable && src.block !== 'cotidiano' && ['retirar', 'gasto'].includes(d.type)) cap('Efectivo que siempre quieres a la mano', r2(K.spare(lay) + (d.type === 'retirar' ? reservedHere : 0) - (L.liquidMin || 0)));
     if (d.type === 'cambiar' && act?.usable && L.maxInst != null) { const x = G.exposures(s), t = acc(s, d.to) || O.options(s).find(o => o.id === d.to), k = (t?.inst || t?.name || '').trim(), from = (src.inst || src.name).trim(); if (t && C.normTxt(k) !== C.normTxt(from) && t.block !== 'cotidiano' && t.block !== 'ahorro') cap(`${G.FIELDS.maxInst.label} (${k})`, x.P * L.maxInst / 100 - G.at(x.inst, k)); }
     return done();
   }
@@ -170,11 +172,11 @@ function topCap(s, d, act) {
   // Al comprar pagas comisión f: entra a(1−q) en la inversión y lo que se puede perder es a·k
   const fee = biz ? 0 : pos(d.feePct || 0) / 100, q = fee / (1 + fee), sev = biz ? 1 : G.severity(m), k = q + (1 - q) * sev, st = G.stress(s, 'severa', x), same = biz ? 0 : st.rows.find(r => r.ticker === tk)?.loss || 0;
   // El dinero del día a día no cuenta como liquidez: usarlo no la baja
-  cap('Tu liquidez mínima', r2(K.spare(lay) - (L.liquidMin || 0) + lay.rows.filter(r => r.acc === src.id && r.purpose === 'cotidiano').reduce((a, r) => a + r.amt, 0)));
+  cap('Efectivo que siempre quieres a la mano', r2(K.spare(lay) - (L.liquidMin || 0) + lay.rows.filter(r => r.acc === src.id && r.purpose === 'cotidiano').reduce((a, r) => a + r.amt, 0)));
   if (lay.by.oportunidad > 0 && src.block === 'patrimonio') cap('Lo que destinaste a oportunidades', lay.by.oportunidad);
   cap(G.FIELDS.lossIdea.label, (L.lossIdea - same) / k);
   cap(cp.why && cp.amount === 0 ? 'Tu capacidad: necesitas el dinero en menos de un año' : 'Tu capacidad financiera', (cp.amount - st.lost) / k);
-  if (fl > 0) cap('Patrimonio que quieres conservar', (P - st.lost - fl) / k);
+  if (fl > 0) cap('Lo mínimo que quieres conservar', (P - st.lost - fl) / k);
   // Lo que sale de tu patrimonio (negocio o comisión) hace más grande la proporción de todo lo demás
   const out = src.block !== 'patrimonio' ? 0 : biz ? 1 : q;
   if (out > 0) for (const [key, by, extra] of [['maxCompany', x.company, 0], ['maxSector', x.sector, x.secUnknown], ['maxInstrument', x.instrument, 0], ['maxInst', x.inst, 0], ['maxFx', { dólar: x.usd }, x.usdUnknown]]) {
@@ -259,7 +261,7 @@ export function sense(s, d, max, v) {
   if (max.amount == null) { why.push(max.why); return res(null, 'sin_datos'); }
   if (max.amount <= 0) { why.push(`${max.limit}.`); return res(0, 'no_cabe'); }
   if (max.unsure?.length) { why.push(...max.unsure.map(u => `${u.why} ${u.label}: sin comprobar.`), 'Complétalo antes de decidir: el dato viene en la ficha del ETF.'); return res(null, 'sin_comprobar'); }
-  if (!(d.thesis || '').trim()) why.push('Escribe tu tesis: por qué debería ganar más que dejar el dinero donde está.');
+  if (!(d.thesis || '').trim()) why.push('Escribe tu razón: por qué debería ganar más que dejar el dinero donde está.');
   if (!(d.exitIf || '').trim()) why.push('Escribe qué te haría aceptar que te equivocaste.');
   if (d.base == null || d.pes == null) why.push('Escribe tus escenarios pesimista y base. La app no los inventa.');
   if (why.length) return res(null, 'falta_tesis');
@@ -281,5 +283,5 @@ export function simulate(s, d) {
   const after = measure(a.s, act), v = versus(s, d), L = act?.values;
   const key = c => c.key, was = Object.fromEntries(before.checks.map(c => [key(c), c])), broken = after.checks.filter(c => c.ok === false && (was[key(c)]?.ok !== false || (['lossIdea', 'lossTotal', 'riskCapital', 'maxCompany', 'maxSector', 'maxInstrument', 'maxInst', 'maxFx', 'maxBusiness'].includes(c.key) ? c.value > was[key(c)].value + 0.01 : c.value < was[key(c)].value - 0.01)));
   const fixed = before.checks.filter(c => c.ok === false && after.checks.find(z => key(z) === key(c))?.ok === true);
-  return { errs: [], before, after, act, max, versus: v, sense: sense(s, d, max, v), broken, fixed, notes: [...a.notes, ...(isRisk(d) || d.type === 'cambiar' ? after.severe.notes : []).map(n => n.msg), ...(isRisk(d) && d.type !== 'negocio' && L?.maxCompany != null ? after.missing.filter(m => m.k === 'composicion').map(m => m.msg) : [])], fee: a.fee, tax: a.tax, gain: a.gain ?? null, touches: a.touches ?? null, crisis: { before: crisis(before, L, s), after: crisis(after, L, a.s) }, over: max.amount != null && d.amt > max.amount };
+  return { errs: [], before, after, act, max, versus: v, sense: sense(s, d, max, v), broken, fixed, notes: [...(['retirar', 'gasto'].includes(d.type) && G.fundNote(s) ? [G.fundNote(s)] : []), ...a.notes, ...(isRisk(d) || d.type === 'cambiar' ? after.severe.notes : []).map(n => n.msg), ...(isRisk(d) && d.type !== 'negocio' && L?.maxCompany != null ? after.missing.filter(m => m.k === 'composicion').map(m => m.msg) : [])], fee: a.fee, tax: a.tax, gain: a.gain ?? null, touches: a.touches ?? null, crisis: { before: crisis(before, L, s), after: crisis(after, L, a.s) }, over: max.amount != null && d.amt > max.amount };
 }

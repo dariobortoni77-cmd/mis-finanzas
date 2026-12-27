@@ -73,8 +73,8 @@ await test('El historial de datos es append-only, se une entre dispositivos y so
   // Un dispositivo con 1.9 cambia la inflación sin conocer este historial
   const old = copy(m); old.settings.infl = { pct: 0, date: now }; old.stamps = { ...old.stamps, settings: Date.now() + 5 }; old.savedAt = 9; const j = merge(m, old); assert.equal(G.track(j).filter(x => x.fact === 'infl').length, 1);
 });
-await test('Sin límites aprobados no se registra nada; registrar no cambia saldos', () => {
-  const s = base(); assert.deepEqual(G.track(s), []); assert.equal(s.wealth.limits.length, 0); const m = money(s); ok(s); G.setMeta(s, 'EMP', { kind: 'otro', usd: true }); G.track(s); assert.equal(money(s), m); assert.equal(G.history(s).length, 1); assert.equal(G.activeLimits(s).usable, true);
+await test('Sin límites aprobados solo se registran la inflación y qué proteges; registrar no cambia saldos', () => {
+  const s = base(); assert.deepEqual(G.track(s).map(r => r.fact).sort(), ['infl', 'protect']); assert.deepEqual(G.track(s), []); const m = money(s); ok(s); G.setMeta(s, 'EMP', { kind: 'otro', usd: true }); G.track(s); assert.equal(money(s), m); assert.equal(G.history(s).length, 1); assert.equal(G.activeLimits(s).usable, true);
 });
 
 await test('Al azar: lo medido nunca es menor que con cualquier dato vigente en los últimos 7 días (1,500 secuencias)', () => {

@@ -4,7 +4,10 @@ import {
   monthStats, available, monthProjection, liveTx, blockOf, patrimony, exposure, holdings,
   balances, pendingRecurring, monthEnd
 } from './core.js';
-import { cardStatus } from './core.js';
+import { cardStatus, extraIncome } from './core.js';
+import { distributable } from './rendimientos.js';
+import { layers } from './capas.js';
+import { fundNote } from './riesgo.js';
 
 export const fmt = n => (n < 0 ? '−' : '') + '$' + Math.abs(n).toLocaleString('es-MX', { maximumFractionDigits: Math.abs(n) >= 1000 ? 0 : 2, minimumFractionDigits: 0 });
 const pct = x => Math.round(x * 100) + '%';
@@ -136,12 +139,14 @@ export function recommendations(s, date = todayStr()) {
 // ---------- ¿Me lo puedo comprar? ----------
 export function canIBuy(s, price, date = todayStr()) {
   const av = available(s, date);
-  const tot = { ahorro: 0 };
-  const bal = balances(s, date);
-  for (const a of s.accounts) if (a.block === 'ahorro' && !a.archived) tot.ahorro += bal[a.id] || 0;
+  // De tu ahorro solo cuenta lo que no es de tu fondo, tus metas ni tus compromisos
+  const inSav = layers(s, date).rows.filter(r => r.block === 'ahorro'), tot = { ahorro: 0, taken: 0 };
+  for (const r of inSav) if (r.purpose === 'libre') tot.ahorro += r.amt; else if (['emergencia', 'metas', 'compromiso', 'oportunidad'].includes(r.purpose)) tot.taken += r.amt;
+  tot.ahorro = Math.max(0, r2(tot.ahorro)); tot.taken = r2(tot.taken);
   const ym = monthOf(date);
   const st = monthStats(s, ym);
-  const monthlyIncome = Math.max(st.income + av.pendInc, s.recurring.filter(r => r.kind === 'ingreso' && r.active).reduce((x, r) => x + (r.freq === 'weekly' ? r.amt * 52 / 12 : r.freq === 'biweekly' ? r.amt * 2 : r.amt), 0));
+  const extra = extraIncome(s, date), once = st.income > 0 ? r2(liveTx(s).filter(t => extra.has(t.id) && monthOf(t.date) === ym && blockOf(s, t.acc) !== 'patrimonio').reduce((x, t) => x + t.amt, 0)) : 0;
+  const monthlyIncome = Math.max(st.income - once + av.pendInc, s.recurring.filter(r => r.kind === 'ingreso' && r.active).reduce((x, r) => x + (r.freq === 'weekly' ? r.amt * 52 / 12 : r.freq === 'biweekly' ? r.amt * 2 : r.amt), 0));
   const res = { price, av, ahorro: r2(tot.ahorro), lines: [] };
   const left = r2(av.projected - price);
   if (price <= av.now && left >= av.projected * 0.35) {
@@ -154,14 +159,17 @@ export function canIBuy(s, price, date = todayStr()) {
   } else if (price <= av.projected + tot.ahorro) {
     res.state = 'esperar'; res.title = 'Conviene esperar';
     res.lines.push(`No te alcanza con tu dinero cotidiano de este mes (${fmt(av.projected)}). Tendrías que usar ${fmt(price - Math.max(0, av.projected))} de tu ahorro personal.`);
-    const monthlySave = Math.max(500, monthlyIncome * 0.15);
-    const months = Math.ceil((price - Math.max(0, av.projected)) / monthlySave);
-    res.lines.push(`Separando ${fmt(monthlySave)} al mes, lo tendrías en unos ${months} mes${months > 1 ? 'es' : ''} sin tocar tu ahorro.`);
+    // El ritmo es el ahorro mensual que tú definiste; sin él no se inventa uno
+    const monthlySave = s.settings.savingsTarget || 0, months = monthlySave > 0 ? Math.ceil((price - Math.max(0, av.projected)) / monthlySave) : 0;
+    if (monthlySave > 0) res.lines.push(`Separando ${fmt(monthlySave)} al mes, lo tendrías en unos ${months} mes${months > 1 ? 'es' : ''} sin tocar tu ahorro.`);
   } else {
     res.state = 'compromete'; res.title = 'Hoy comprometería tus finanzas';
-    res.lines.push(`Cuesta más que tu dinero cotidiano (${fmt(av.projected)}) más tu ahorro personal (${fmt(tot.ahorro)}).`);
+    res.lines.push(`Cuesta más que tu dinero cotidiano (${fmt(av.projected)}) más tu ahorro personal sin otro destino (${fmt(tot.ahorro)}).`);
     res.lines.push('Tu capital patrimonial no cuenta para compras personales. Puedes crear una meta en Plan para ahorrarlo.');
   }
+  if (tot.taken > 0 && price > av.projected) res.lines.push(`Otros ${fmt(tot.taken)} de tu ahorro ya son de tu fondo, tus metas o tus compromisos: no se cuentan.`);
+  if (av.aside.dailyTotal > 0) res.lines.push(`Ya se descontaron ${fmt(av.aside.dailyTotal)} que apartaste.`);
+  const fund = fundNote(s); if (fund) res.lines.push(fund);
   if (monthlyIncome > 0) res.lines.push(`Equivale al ${pct(price / monthlyIncome)} de tu ingreso mensual.`);
   return res;
 }
@@ -195,8 +203,8 @@ export function answer(s, q) {
     return { title: cats.length ? `Lo que más pesa: ${cats[0][0]}` : 'Aún no hay gastos este mes', lines: cats.map(([c, v]) => `${c}: ${fmt(v)} (${Math.round(v / st.expense * 100)}%)`).concat(ins.map(i => i.title)) };
   }
   if (/patrimonio|inversion|cuanto tengo|como van/.test(t)) {
-    const p = patrimony(s, date);
-    return { title: `Tu capital patrimonial vale ${fmt(p.value)}${p.estimated ? ' (con precios estimados)' : ''}`, lines: [`Aportaste en total ${fmt(p.netContrib)}.`, `Rendimiento acumulado: ${fmt(p.returns)}.`, p.withdrawable > 0 ? `Podrías retirar hasta ${fmt(p.withdrawable)} sin tocar lo que aportaste (antes de impuestos).` : 'Por ahora no hay rendimientos que puedas retirar sin tocar tu capital.'] };
+    const p = patrimony(s, date), d = distributable(s, date);
+    return { title: `Tu capital patrimonial vale ${fmt(p.value)}${p.estimated ? ' (con precios estimados)' : ''}`, lines: [`Aportaste en total ${fmt(p.netContrib)}.`, `Rendimiento acumulado: ${fmt(p.returns)}.`, d.available == null ? `Para saber cuánto puedes disfrutar falta un dato: ${d.missing[0]}` : d.available > 0 ? `Podrías usar hasta ${fmt(d.available)} para ti sin tocar el dinero que proteges.` : 'Por ahora no hay rendimientos que puedas usar sin tocar el dinero que proteges.', ...(fundNote(s) ? [fundNote(s)] : [])] };
   }
   return null;
 }

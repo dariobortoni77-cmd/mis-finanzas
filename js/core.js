@@ -426,28 +426,63 @@ export function matchRecurring(s, from, to) {
 export const pendingRecurring = (s, from, to) => matchRecurring(s, from, to).pending;
 
 // ---------- Mes ----------
+// Ingresos que no se repiten (bono, regalo, venta de algo, utilidades sueltas, préstamo que te devuelven).
+// Manda lo que tú marques en el movimiento (t.once). Sin marca: sueldo y apoyos se repiten; los demás solo si
+// están ligados a un ingreso fijo o aparecieron en al menos 3 meses y en más de 3 de cada 4 meses registrados.
+export const STEADY_CATS = ['Sueldo', 'Apoyo familiar', 'Negocio – sueldo'];
+export function extraIncome(s, asOf = todayStr()) {
+  const l = liveTx(s).filter(t => t.kind === 'ingreso' && t.date <= asOf), cur = monthOf(asOf), from = monthOf(addDays(asOf, -365)), done = t => monthOf(t.date) < cur && monthOf(t.date) >= from;
+  const all = new Set(liveTx(s).filter(t => ['ingreso', 'gasto'].includes(t.kind) && t.date <= asOf && done(t)).map(t => monthOf(t.date))).size, seen = {};
+  for (const t of l) if (done(t) && t.once !== true) (seen[t.cat] ||= new Set()).add(monthOf(t.date));
+  const steady = c => STEADY_CATS.includes(c) || ((seen[c]?.size || 0) >= 3 && seen[c].size > all * 0.75);
+  return new Set(l.filter(t => (t.once != null ? t.once : !t.recur && !steady(t.cat))).map(t => t.id));
+}
 export function monthStats(s, ym, uptoDay = null) {
   const from = monthStart(ym);
   const to = uptoDay ? ym + '-' + pad(Math.min(uptoDay, daysInMonth(ym))) : monthEnd(ym);
-  const st = { income: 0, expense: 0, refunds: 0, saved: 0, invested: 0, fromSavings: 0, fromPatrimony: 0, byCat: {}, incByCat: {}, txs: [] };
+  const st = { income: 0, expense: 0, refunds: 0, saved: 0, invested: 0, capOut: 0, direct: 0, fromSavings: 0, fromPatrimony: 0, byCat: {}, incByCat: {}, txs: [] };
   for (const t of liveTx(s)) {
     if (t.date < from || t.date > to) continue;
     const bA = blockOf(s, t.acc), bT = t.to ? blockOf(s, t.to) : null;
     if (t.kind === 'ingreso' && bA !== 'patrimonio') { st.income += t.amt; st.incByCat[t.cat] = (st.incByCat[t.cat] || 0) + t.amt; }
-    if (t.kind === 'ingreso' && bA === 'patrimonio' && /^Negocio|Sueldo|Apoyo/.test(t.cat || '')) { st.income += t.amt; st.incByCat[t.cat] = (st.incByCat[t.cat] || 0) + t.amt; }
+    if (t.kind === 'ingreso' && bA === 'patrimonio' && /^Negocio|Sueldo|Apoyo/.test(t.cat || '')) { st.income += t.amt; st.direct += t.amt; st.incByCat[t.cat] = (st.incByCat[t.cat] || 0) + t.amt; }
     if (t.kind === 'gasto') { st.expense += t.amt; st.byCat[t.cat] = (st.byCat[t.cat] || 0) + t.amt; st.txs.push(t); if (bA === 'patrimonio') st.fromPatrimony += t.amt; if (bA === 'ahorro') st.fromSavings += t.amt; }
     if (t.kind === 'reembolso') { st.expense -= t.amt; st.refunds += t.amt; st.byCat[t.cat] = (st.byCat[t.cat] || 0) - t.amt; }
     if (t.kind === 'transfer') {
       if (bA === 'cotidiano' && bT === 'ahorro') st.saved += t.amt;
       if (bA === 'ahorro' && bT === 'cotidiano') { st.saved -= t.amt; st.fromSavings += t.amt; }
       if (bA !== 'patrimonio' && bT === 'patrimonio') st.invested += t.amt;
-      if (bA === 'patrimonio' && bT !== 'patrimonio') st.fromPatrimony += t.amt;
+      if (bA === 'patrimonio' && bT !== 'patrimonio') { st.fromPatrimony += t.amt; if (t.sub !== 'retiro_rend') st.capOut += t.amt; }
     }
   }
-  for (const k of ['income', 'expense', 'refunds', 'saved', 'invested', 'fromSavings', 'fromPatrimony']) st[k] = r2(st[k]);
+  for (const k of ['income', 'expense', 'refunds', 'saved', 'invested', 'capOut', 'direct', 'fromSavings', 'fromPatrimony']) st[k] = r2(st[k]);
+  // Lo que de verdad se sumó a tu patrimonio: sacar capital y regresarlo no es inversión nueva
+  st.investedNet = Math.max(0, r2(st.invested + st.direct - st.capOut));
   st.net = r2(st.income - st.expense);
   st.rate = st.income > 0 ? st.net / st.income : null;
   return st;
+}
+
+// ---------- Dinero que ya apartaste para algo ----------
+// Lo que asignaste (compromisos, emergencia, oportunidades) sobre cuentas líquidas, sin pasar del saldo real.
+// Lo usan "Disponible para gastar" y "Disponible para disfrutar": un peso con destino no se ofrece otra vez.
+// Cuánto sumaste este mes a una asignación (capas.js guarda en was cómo empezó el mes)
+export const freshOf = (p, ym) => (p.kind === 'compromiso' || p.goal ? 0 : Math.max(0, r2((p.amt || 0) - (p.was?.ym === ym ? p.was.amt : p.at && monthOf(ymd(new Date(p.at))) === ym ? 0 : p.amt || 0))));
+export function setAside(s, date = todayStr(), first = null) {
+  const b = balances(s, date), out = { acc: {}, daily: { compromiso: 0, emergencia: 0, oportunidad: 0 }, pat: { compromiso: 0, emergencia: 0, oportunidad: 0 }, short: [] }, left = {}; let fresh = 0;
+  const ok = a => a && !a.archived && a.liq !== 'congelada' && ['debito', 'efectivo', 'ahorro', 'inversion'].includes(a.type);
+  for (const a of s.accounts) if (ok(a)) left[a.id] = Math.max(0, b[a.id] || 0);
+  // Tarjetas y gastos fijos del mes salen primero del dinero cotidiano
+  let owed = first || 0; if (owed > 0) for (const a of s.accounts) if (a.block === 'cotidiano' && left[a.id] > 0) { const x = Math.min(left[a.id], owed); left[a.id] = r2(left[a.id] - x); owed = r2(owed - x); }
+  const l = (s.wealth?.plans || []).filter(p => !p.del && !p.done && !p.goal), rank = { compromiso: 0, emergencia: 1, oportunidad: 2 };
+  for (const p of l.sort((x, y) => rank[x.kind] - rank[y.kind] || (x.kind === 'compromiso' ? String(x.date).localeCompare(String(y.date)) : 0) || x.at - y.at)) {
+    const a = accById(s, p.acc), x = r2(Math.min(left[p.acc] || 0, p.amt || 0)), g = a?.block === 'cotidiano' ? out.daily : a?.block === 'patrimonio' ? out.pat : null;
+    if (x > 0) { left[p.acc] = r2(left[p.acc] - x); out.acc[p.acc] = r2((out.acc[p.acc] || 0) + x); if (g) g[p.kind] = r2(g[p.kind] + x); }
+    if (p.amt > x) out.short.push({ kind: p.kind, acc: p.acc, block: a?.block, date: p.date, name: p.name, at: p.at, missing: r2(p.amt - x) });
+    if (a?.block === 'cotidiano') fresh = r2(fresh + Math.min(x, freshOf(p, monthOf(date))));
+  }
+  const t = g => r2(g.compromiso + g.emergencia + g.oportunidad);
+  return { ...out, fresh, dailyTotal: t(out.daily), patTotal: t(out.pat) };
 }
 
 // ---------- Disponible para gastar ----------
@@ -456,6 +491,7 @@ export function monthStats(s, ym, uptoDay = null) {
 // − deuda de tarjetas (las compras ya se registraron como gasto; se restan UNA vez)
 // − gastos recurrentes pendientes del mes
 // − ahorro planeado del mes que falta separar
+// − lo que asignaste a compromisos, emergencia u oportunidades dentro de esas cuentas
 // = disponible ahora
 // + ingresos recurrentes confirmados pendientes del mes = disponible proyectado
 export function available(s, date = todayStr()) {
@@ -479,10 +515,12 @@ export function available(s, date = todayStr()) {
   const pendExp = r2(pend.filter(p => p.r.kind === 'gasto').reduce((x, p) => x + p.amt, 0));
   const pendInc = r2(pend.filter(p => p.r.kind === 'ingreso').reduce((x, p) => x + p.amt, 0));
   const st = monthStats(s, ym);
-  const target = s.settings.savingsTarget;
-  const savePend = target ? Math.max(0, r2(target - st.saved - st.invested)) : 0;
-  const now = r2(liquid - cardDebt - pendExp - savePend);
-  const projected = r2(now + pendInc);
+  const target = s.settings.savingsTarget, aside = setAside(s, date, r2(cardDebt + pendExp));
+  const savePend = target ? Math.max(0, r2(target - st.saved - st.investedNet - aside.fresh)) : 0;
+  const now = r2(liquid - cardDebt - pendExp - savePend - aside.dailyTotal);
+  // Un compromiso de este mes que aún no está cubierto se pagará con lo que falta recibir
+  const dueNow = r2(aside.short.filter(x => x.kind === 'compromiso' && x.block === 'cotidiano' && x.date <= end).reduce((x, y) => x + y.missing, 0));
+  const projected = r2(now + pendInc - dueNow);
   const daysLeft = diffDays(date, end) + 1;
   const dow = parseD(date).getDay();
   const daysToSunday = dow === 0 ? 1 : 8 - dow;
@@ -491,7 +529,10 @@ export function available(s, date = todayStr()) {
   if (cardDebt) lines.push(['Por pagar de tarjetas', -r2(cardDebt)]);
   if (pendExp) lines.push(['Gastos fijos que faltan este mes', -pendExp]);
   if (savePend) lines.push(['Ahorro del mes por separar', -savePend]);
-  return { liquid: r2(liquid), cardDebt: r2(cardDebt), msiLater: r2(msiLater), pendExp, pendInc, savePend, now, projected, week, daysLeft, lines, pend };
+  if (aside.daily.compromiso) lines.push(['Apartado para compromisos', -aside.daily.compromiso]);
+  if (aside.daily.emergencia) lines.push(['Apartado para emergencias', -aside.daily.emergencia]);
+  if (aside.daily.oportunidad) lines.push(['Apartado para oportunidades', -aside.daily.oportunidad]);
+  return { aside, dueNow, liquid: r2(liquid), cardDebt: r2(cardDebt), msiLater: r2(msiLater), pendExp, pendInc, savePend, now, projected, week, daysLeft, lines, pend };
 }
 
 // ---------- Tarjetas de crédito ----------

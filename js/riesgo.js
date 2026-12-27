@@ -7,6 +7,8 @@ import * as C from './core.js';
 import * as R from './rendimientos.js';
 import * as O from './optimizador.js';
 import { layers, spare } from './capas.js';
+const { HOLD, same, factLog, steps, held, inflated } = R;
+export { held, inflated };
 const { r2, todayStr, addDays, diffDays, uid, now, monthOf, prevMonth } = C;
 const sum = (a, f = x => x) => r2(a.reduce((x, y) => x + f(y), 0));
 const pos = n => Math.max(0, n);
@@ -19,7 +21,7 @@ export const FIELDS = {
   riskCapital: { label: 'Capital que puede estar en inversiones que suben y bajan', u: '$', up: true, req: true },
   essential: { label: 'Gastos indispensables al mes', u: '$', up: false, req: true },
   emergencyMonths: { label: 'Meses de fondo de emergencia', u: 'meses', up: false, req: true },
-  liquidMin: { label: 'Liquidez mínima, aparte del fondo de emergencia', u: '$', up: false, req: true },
+  liquidMin: { label: 'Efectivo que siempre quieres a la mano, aparte del fondo de emergencia', u: '$', up: false, req: true },
   neededSoon: { label: 'Dinero de tu patrimonio que usarás en 3 años o menos', u: '$', up: false, req: true },
   horizon: { label: 'Años que puedes dejar invertido el resto', u: 'años', up: true, req: true },
   preserveNominal: { label: 'Patrimonio que quieres conservar en pesos', u: '$', up: false },
@@ -69,46 +71,34 @@ const plus = (o, name, v) => { const k = slot(o, name); o[k] = r2((o[k] || 0) + 
 //  · Lo demás espera, sea corrección o cambio de opinión: la app no puede distinguir una de otra.
 //  · Inflación: una cifra nueva aplica desde hoy y no borra lo que tu piso ya creció. Marcarla como corrección
 //    sí recalcula hacia atrás, 7 días después.
-const GRACE = 864e5, HOLD = WAIT_DAYS * 864e5, same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 function facts(s) {
-  const f = { infl: R.inflation(s), udi: R.cfg(s, 'udi') };
+  const f = { infl: R.inflation(s), protect: R.protectChoice(s), udi: R.cfg(s, 'udi') };
   for (const k of Object.keys(s.wealth?.cfg || {})) if (k.startsWith('meta:')) { const m = R.cfg(s, k); f[k] = m && (m.kind || m.sector || m.usd != null) ? { kind: m.kind || null, sector: m.sector || null, usd: m.usd ?? null, top: m.top ?? null } : null; }
   for (const [e, w] of Object.entries(s.etfWeights || {})) { const l = Object.entries(w || {}).filter(x => x[1]?.pct).sort((a, b) => a[0].localeCompare(b[0])).map(([t, x]) => [t, x.pct]); f['etf:' + e] = l.length ? l : null; }
   for (const a of s.accounts || []) if (a.block === 'patrimonio' || ['ahorro', 'debito'].includes(a.type)) f['acc:' + a.id] = { g: a.guarantee || null, inst: a.inst || a.name };
   return f;
 }
-const byKey = new WeakMap();
-function factLog(s) {
-  const l = s.wealth?.limits; if (!l) return {};
-  if (!byKey.has(l)) { const o = {}; for (const r of l.filter(r => r.fact).sort((a, b) => a.at - b.at || String(a.id).localeCompare(String(b.id)))) (o[r.fact] ||= []).push(r); byKey.set(l, o); }
-  return byKey.get(l);
+// Aviso único para compras, retiros y simulador: mientras tu fondo no esté completo, todos lo dicen igual
+export function fundNote(s) {
+  const L = activeLimits(s)?.values; if (!L) return null;
+  const e = emergency(s, L); return e.target > 0 && !e.ok ? `Tu fondo de emergencia aún no está completo: faltan ${$(e.missing)}.` : null;
 }
-const steps = (s, key) => (factLog(s)[key] || []).filter(r => !r.mark);
-// Guarda en el historial los datos que cambiaron. No hace nada si nunca has aprobado límites o si nada cambió
-export function track(s) {
-  if (!history(s).length) return [];
-  const f = facts(s), log = factLog(s), add = [];
-  for (const k of new Set([...Object.keys(f), ...Object.keys(log)])) { const last = steps(s, k).at(-1); if (!same(last?.v, f[k])) { const at = now(); add.push({ id: uid(), at, upd: at, date: todayStr(), fact: k, v: f[k] ?? null }); } }
-  if (add.length) { const w = R.wealth(s); w.limits = [...w.limits, ...add]; }
+// Guarda en el historial los datos que cambiaron. La inflación y qué proteges se registran
+// siempre, porque mueven lo que puedes disfrutar; lo demás, desde que apruebas límites.
+// seed: true al abrir la app, para marcar datos que ya existían (no son una captura reciente).
+const ALWAYS = ['infl', 'protect'];
+export function track(s, seed = false) {
+  if (!s.setupDone) return [];
+  const all = facts(s), f = history(s).length ? all : Object.fromEntries(ALWAYS.map(k => [k, all[k]])), log = factLog(s), add = [];
+  for (const k of new Set([...Object.keys(f), ...Object.keys(log).filter(k => k in f || history(s).length)])) { const last = steps(s, k).at(-1); if (!same(last?.v, f[k])) { const at = now(); add.push({ id: uid(), at, upd: at, date: todayStr(), fact: k, v: f[k] ?? null, ...(seed && !last ? { seed: true } : {}) }); } }
+  if (add.length) { const w = R.wealth(s); w.limits = [...(w.limits || []), ...add]; }
   return add;
-}
-// Valores anteriores que todavía cuentan
-export function held(s, key, cur, at = Date.now()) {
-  const l = steps(s, key).map(r => ({ v: r.v, at: r.at })); if (!l.length) return [];
-  if (!same(l.at(-1).v, cur)) l.push({ v: cur ?? null, at });
-  const seq = l.filter((r, i) => !i || !same(r.v, l[i - 1].v)), first = seq.findIndex(r => r.v != null), out = [];
-  for (let i = 0; i < seq.length - 1; i++) {
-    const q = seq[i], left = seq[i + 1].at; if (q.v == null || left + HOLD <= at || same(q.v, cur)) continue;
-    const short = left - q.at < GRACE;
-    if (short && (i === first || same(seq[i - 1]?.v, cur))) continue;
-    if (!out.some(o => same(o.v, q.v))) out.push({ v: q.v, until: left + HOLD }); else out.find(o => same(o.v, q.v)).until = left + HOLD;
-  }
-  return out;
 }
 export const withAlts = (s, tk, m) => { const h = held(s, 'meta:' + tk, { kind: m.kind || null, sector: m.sector || null, usd: m.usd ?? null, top: m.top ?? null }).map(q => q.v).filter(q => q.kind || m.kind); return h.length ? { ...m, alts: h.map(q => ({ ...q, kind: q.kind || m.kind })) } : m; };
 const every = m => [m, ...(m.alts || [])];
 // ¿El dato anterior era más estricto que el actual? (solo para avisar; el cálculo siempre usa los dos)
 function eases(key, old, cur) {
+  if (key === 'protect') return old === 'real' && cur === 'nominal';
   if (key.startsWith('meta:')) {
     if (!cur?.kind) return false; if (severity(old) > severity(cur) || (!isFund(old.kind) && isFund(cur.kind)) || (old.usd && !cur.usd) || (isFund(cur.kind) && (old.top || 0) > (cur.top || 0))) return true;
     return !!old.sector && old.kind !== 'etf_amplio' && (cur.kind === 'etf_amplio' || norm(old.sector) !== norm(cur.sector || ''));
@@ -118,14 +108,13 @@ function eases(key, old, cur) {
   return false; // la UDI cambia a diario: se cuida en el cálculo, no se avisa
 }
 // Cambios en espera, para mostrarlos y poder marcar una corrección
-const NAME = (s, k) => { const [t, id] = [k.split(':')[0], k.slice(k.indexOf(':') + 1)]; return t === 'infl' ? 'Inflación anual' : t === 'udi' ? 'Valor de la UDI' : t === 'meta' ? `Clasificación de ${id}` : t === 'etf' ? `Contenido de ${id}` : `Seguro o institución de ${s.accounts.find(a => a.id === id)?.name || 'una cuenta'}`; };
+const NAME = (s, k) => { const [t, id] = [k.split(':')[0], k.slice(k.indexOf(':') + 1)]; return t === 'infl' ? 'Inflación anual' : t === 'protect' ? 'Qué quieres proteger' : t === 'udi' ? 'Valor de la UDI' : t === 'meta' ? `Clasificación de ${id}` : t === 'etf' ? `Contenido de ${id}` : `Seguro o institución de ${s.accounts.find(a => a.id === id)?.name || 'una cuenta'}`; };
 export function waiting(s, at = Date.now()) {
-  if (!history(s).length) return [];
   const f = facts(s), out = [];
   for (const k of Object.keys(factLog(s))) {
     if (k === 'infl') {
       const l = steps(s, k), i = l.length - 1, r = l[i], p = l[i - 1], m = r && factLog(s)[k].find(x => x.mark === r.id);
-      if (m ? m.at + HOLD > at : p?.v != null && r.v != null && r.v < p.v && at - r.at < 90 * 864e5 && activeLimits(s)?.values.preserveReal > 0) out.push({ key: k, id: r.id, label: NAME(s, k), until: m ? m.at + HOLD : null, mark: m || null, from: p?.v ?? null, to: r.v });
+      if (m ? m.at + HOLD > at : p?.v != null && r.v != null && r.v < p.v && at - r.at < 90 * 864e5 && (activeLimits(s)?.values.preserveReal > 0 || C.patrimony(s).value > 0)) out.push({ key: k, id: r.id, label: NAME(s, k), until: m ? m.at + HOLD : null, mark: m || null, from: p?.v ?? null, to: r.v });
       continue;
     }
     const h = held(s, k, f[k], at).filter(q => eases(k, q.v, f[k])); if (!h.length || !steps(s, k).length) continue;
@@ -140,16 +129,6 @@ export function markCorrection(s, id, text) {
   const at = now(), m = { id: uid(), at, upd: at, date: todayStr(), fact: r.fact, mark: id, text: text.trim() };
   s.wealth.limits = [...s.wealth.limits, m]; return { mark: m };
 }
-// Cuánto creció con la inflación desde un día, usando la cifra que estaba vigente en cada tramo
-export function inflated(s, since, asOf = todayStr(), at = Date.now()) {
-  const cur = R.inflation(s); if (cur == null) return null;
-  const marks = (factLog(s).infl || []).filter(x => x.mark && x.at + HOLD <= at), l = steps(s, 'infl').filter(r => r.v != null).map(r => ({ id: r.id, d: C.ymd(new Date(r.at)), v: r.v }));
-  if (!l.length || l.at(-1).v !== cur) l.push({ id: null, d: C.ymd(new Date(at)), v: cur });
-  for (let i = l.length - 1; i > 0; i--) if (marks.some(m => m.mark === l[i].id)) l[i - 1].v = l[i].v;
-  let g = 1; for (let i = 0; i < l.length; i++) { const a = i ? (l[i].d > since ? l[i].d : since) : since, b = i + 1 < l.length && l[i + 1].d < asOf ? l[i + 1].d : asOf; if (b > a) g *= Math.pow(1 + l[i].v / 100, diffDays(a, b) / 365); }
-  return g;
-}
-
 // ---------- Exposición y caída simultánea ----------
 export function exposures(s, asOf = todayStr()) {
   const P = C.blockTotals(s, asOf).patrimonio, v = C.accountValues(s, asOf), missing = [], company = {}, sector = {}, instrument = {}, inst = {};
@@ -173,7 +152,7 @@ export function exposures(s, asOf = todayStr()) {
   }
   // Sin clasificar cuenta como un ETF desconocido. Dentro de los ETFs: lo registrado se suma; lo que falta se acota con el peso de su empresa más grande, si se conoce
   const funds = list.filter(p => !p.cash && (isFund(p.kind) || !p.kind)).map(p => { const w = weights(s, p.ticker), tops = every(p).map(q => q.top).filter(t => t > 0); return { t: p.ticker, value: p.value, w, top: p.top > 0 ? Math.max(...tops) : null }; });
-  for (const f of funds) { if (f.top == null) missing.push({ t: f.t, k: 'composicion', msg: `Exposición incompleta: no se sabe cuánto pesa la empresa más grande dentro de ${f.t}, así que tu límite por empresa no se puede comprobar.` }); for (const [tk, w] of Object.entries(f.w)) company[tk] = r2((company[tk] || 0) + f.value * w / 100); }
+  for (const f of funds) { if (f.top == null) missing.push({ t: f.t, k: 'composicion', msg: `No sabemos cuánto tienes de cada empresa: no se sabe cuánto pesa la empresa más grande dentro de ${f.t}, así que tu límite por empresa no se puede comprobar.` }); for (const [tk, w] of Object.entries(f.w)) company[tk] = r2((company[tk] || 0) + f.value * w / 100); }
   for (const a of s.accounts) if (a.block === 'patrimonio' && !a.archived) { const n = a.inst || a.name, l = [n, ...held(s, 'acc:' + a.id, { g: a.guarantee || null, inst: n }).map(q => q.v.inst)]; for (const x of new Map(l.map(q => [norm(q), q])).values()) plus(inst, x, pos(v[a.id].value)); }
   return { P, list, funds, company, sector, instrument, inst, usd: r2(usd), usdUnknown: r2(usdUnknown), secUnknown: r2(secUnknown), risky: r2(risky), missing };
 }
@@ -262,7 +241,7 @@ export function capacity(s, L, lay = layers(s)) {
   const lines = [['Tu patrimonio', P]], less = (t, n) => { if (n > 0) lines.push([t, -r2(n)]); };
   less('Fondo de emergencia que está ahí', pat('emergencia')); less('Fondo de emergencia que falta juntar', em.missing);
   less('Compromisos que se pagan de ahí', pat('compromiso')); less('Compromisos sin cubrir', sum(lay.short.filter(x => x.purpose === 'compromiso'), x => x.missing));
-  less('Reservado para disfrutar', pat('disfrutar')); less('Lo que usarás en 3 años o menos', L.neededSoon); less('Liquidez mínima', L.liquidMin || 0);
+  less('Reservado para disfrutar', pat('disfrutar')); less('Lo que usarás en 3 años o menos', L.neededSoon); less('Efectivo que siempre quieres a la mano', L.liquidMin || 0);
   const raw = pos(sum(lines, x => x[1]));
   if (L.horizon < 1) return { amount: 0, lines, why: 'Si necesitas el dinero en menos de un año, no hay tiempo para recuperarse de una baja.' };
   return { amount: raw, lines, why: L.horizon < 3 ? 'Con menos de 3 años, una baja puede no recuperarse a tiempo.' : null };
@@ -294,7 +273,7 @@ export function conflicts(s, v, ans = {}) {
   if (n('maxCompany') != null && n('maxInstrument') != null && v.maxCompany > v.maxInstrument) warns.push(`Una acción también es un instrumento: en la práctica mandará ${v.maxInstrument}%.`);
   if (v.riskCapital < v.lossIdea) warns.push(`Solo ${$(v.riskCapital)} pueden estar en riesgo: tu límite de ${$(v.lossIdea)} por inversión nunca se alcanzaría.`);
   const cap = capacity(s, v, lay), em = emergency(s, v, lay);
-  if (cap.amount != null && v.lossTotal > cap.amount) warns.push(`Estás dispuesto a perder ${$(v.lossTotal)}, pero tu situación permite ${$(cap.amount)} sin tocar lo que necesitas. Mandará la cifra menor.`);
+  if (cap.amount != null && v.lossTotal > cap.amount) warns.push(`Estás dispuesto a perder ${$(v.lossTotal)}, pero tu situación permite ${$(cap.amount)} sin tocar lo que necesitas. Se aplicará la cifra menor.`);
   if (em.missing > 0) warns.push(`A tu fondo de emergencia le faltan ${$(em.missing)}. Mientras tanto no habrá montos para inversiones de riesgo.`);
   if (v.liquidMin > spare(lay)) warns.push(`Quieres ${$(v.liquidMin)} de liquidez mínima y hoy tienes ${$(spare(lay))} sin otro destino.`);
   if (v.horizon < 3) warns.push('Con menos de 3 años, una baja puede no recuperarse a tiempo.');

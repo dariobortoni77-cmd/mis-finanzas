@@ -49,11 +49,32 @@ Se puede capturar el peso de la empresa más grande del ETF (viene en su ficha).
 
 ## Reparto
 
-Sin porcentajes. Orden: lo indispensable, lo que ya se debe y después los objetivos en el orden elegido. Cada uno recibe lo que le falta para cumplirse. Se calcula para el mes más bajo registrado y para un mes típico (mediana). Con menos de 3 meses completos, sin fondo de emergencia aprobado o sin orden elegido, es provisional y dice qué falta. Los 3 y 6 meses mínimos son criterio de esta app. Si el fondo de emergencia no está definido, lo que sobra se dirige ahí. Nada cambia saldos; "Ahorrar $X este mes" solo cambia, al tocarlo, el ahorro mensual que ya existía.
+Sin porcentajes. Orden: lo indispensable, lo que ya se debe y después los objetivos en el orden elegido. Cada uno recibe lo que le falta para cumplirse. Se calcula para el mes más bajo registrado y para un mes típico (mediana). Con menos de 3 meses completos, sin fondo de emergencia aprobado o sin orden elegido, es provisional y dice qué falta. Los 3 y 6 meses mínimos son criterio de esta app. Si el fondo de emergencia no está definido, lo que sobra se dirige ahí. Nada cambia saldos; "Ahorrar $X cada mes" solo cambia, al tocarlo, el ahorro mensual que ya existía.
 
 ## Práctica de riesgo
 
 Episodios del S&P 500 desde agosto de 2000, octubre de 2007, enero de 2020 y diciembre de 2021, hasta recuperar su nivel. Fuente: serie mensual de Robert Shiller publicada en github.com/datasets/s-and-p-500. El quinto caso es ficticio y no se recupera. El resultado propone la mayor pérdida aguantada por debajo de la primera venta; queda como borrador.
+
+## Segunda revisión independiente (antes de publicar)
+
+Otro agente revisó la rama completa. Cada defecto corregido tiene su prueba en `tests/revision.test.mjs`.
+
+| Defecto | Regla nueva |
+|---|---|
+| El fondo guardado en el patrimonio se ofrecía para disfrutar | Lo apartado para emergencias, compromisos u oportunidades se descuenta en todas las secciones |
+| Lo apartado en débito seguía "disponible para gastar" | Se resta en una línea propia |
+| Una venta o herencia contaba como sueldo | Cada ingreso dice si se repite. Sin marca: sueldo y apoyos sí; los demás solo si llegan en al menos 3 meses y en más de 3 de cada 4 |
+| Bajar la inflación liberaba dinero | Cada cifra cuenta desde el día en que se registra; dejar de proteger el poder de compra o cambiar la referencia espera 7 días |
+| Ingreso y rendimientos llenaban la misma necesidad | Primero los rendimientos; el ingreso pide solo el resto |
+| El plazo en meses nunca terminaba | Corre desde el día en que se eligió |
+| Lo ya ahorrado este mes se volvía a pedir | Se descuenta: "Te falta este mes" |
+| Renta y compras a meses contaban dos veces | La renta va en lo indispensable; las compras a meses, por mensualidad y solo mientras duren |
+| Con ingresos muy espaciados el mes normal era $0 | Se usa el promedio y se explica |
+| El mismo ahorro cubría fondo y meta | Solo cubre uno |
+| Se proponía poner el fondo a plazo | Solo lugares sin plazo |
+| Secciones con mensajes distintos | Un solo aviso del fondo incompleto y un solo cálculo para disfrutar |
+
+Respaldo y regreso a la versión anterior: `docs/respaldo-y-recuperacion.md`.
 
 ## Lo que ya existía y se reutilizó
 
@@ -78,7 +99,8 @@ Primera entrega sugerida: tasas oficiales y precios de cierre, con una explicaci
 - Una cuenta sin seguro registrado no se cuenta como pérdida; se avisa.
 - Lo ya invertido en negocios solo lo limita el tope de negocios.
 - La app no puede saber si un dato capturado es cierto. La espera impide cambiarlo por impulso, no mentir desde el principio.
-- El cálculo de retiros ("disponible para disfrutar") usa la inflación vigente, como en la 1.9: la espera de 7 días protege los límites de riesgo, no ese cálculo.
+- La app no puede saber si la inflación que escribes es la oficial. Si desde el principio capturas una cifra baja, protegerá de menos.
+- Un ingreso sin marca se clasifica por su categoría y su frecuencia; puede equivocarse. Se corrige al editarlo.
 - El reparto depende de que los gastos estén bien clasificados como indispensables o no.
 - La práctica usa promedios mensuales de un solo mercado, en dólares y sin dividendos.
 - Borrar el último registro del diario directamente del archivo no se detecta.
