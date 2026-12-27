@@ -1,7 +1,7 @@
 // Decide qué merece una notificación. Hecho: { clave, tema, grav: 1 informativo | 2 importante | 3 grave, nivel: crece si empeora, hasta: ms }
 // Hay dos presupuestos separados: los reportes (rutina) nunca gastan el de las alertas, así que no pueden impedir una.
 import { local } from './turnos.js'; import { completa } from './preferencias.js';
-export const REGLAS = { empeora: 1.5, rearme: 48 * 36e5, rutinaDia: 2, trasImportante: 3 * 36e5 };
+export const REGLAS = { empeora: 1.5, rearme: 48 * 36e5, rutinaDia: 2, totalDia: 3, trasImportante: 3 * 36e5 };
 export const memoria = () => ({ claves: {}, temas: {}, envios: [] }); // envios: [{ t, clase: 'importante' | 'rutina' | 'personal' }]
 const DIA = 864e5;
 
@@ -16,7 +16,7 @@ export function decide(mem0, hechos, ahora, prefs) {
   for (const [k, m] of Object.entries(mem.claves)) if (ahora - m.visto > R.rearme) delete mem.claves[k]; // desaparece dos días: puede volver a avisar. Si parpadea, no
   const L = local(ahora), hoy = c => mem.envios.filter(e => e.clase === c && local(e.t).fecha === L.fecha).length, noche = L.min < P.horario.desde || L.min >= P.horario.hasta;
   const freno = h => { const g = h.grav === 3; if (noche && !(g && P.gravesSiempre)) return 'horario de descanso';
-    if (h.tema === 'informe') return hoy('rutina') >= R.rutinaDia ? 'límite de reportes' : mem.envios.some(e => e.clase !== 'rutina' && ahora - e.t < R.trasImportante) ? 'espera tras una importante' : null; // un teléfono apagado puede guardar solo el último aviso
+    if (h.tema === 'informe') return hoy('rutina') >= R.rutinaDia ? 'límite de reportes' : mem.envios.filter(e => local(e.t).fecha === L.fecha).length >= R.totalDia ? 'día con muchos avisos' : /* el reporte queda en Norte */ mem.envios.some(e => e.clase !== 'rutina' && ahora - e.t < R.trasImportante) ? 'espera tras una importante' : null; // un teléfono apagado puede guardar solo el último aviso
     if (!g && !P.dias.includes(L.dia)) return 'día sin avisos'; if (hoy('importante') >= P.max.dia + (g ? 1 : 0)) return 'límite diario'; return !g && mem.envios.filter(e => e.clase === 'importante').length >= P.max.semana ? 'límite semanal' : null; };
   const pasan = listos.filter(h => { const f = freno(h); if (f) por[h.clave] = f; return !f; }), imp = pasan.filter(h => h.tema !== 'informe').sort((a, b) => b.grav - a.grav || (a.clave < b.clave ? -1 : 1)), van = imp.length ? imp : pasan;
   if (imp.length) for (const h of pasan) if (h.tema === 'informe') por[h.clave] = 'espera tras una importante'; if (!van.length) return { aviso: null, mem, por };

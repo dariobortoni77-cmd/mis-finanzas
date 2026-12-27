@@ -1,5 +1,6 @@
 import { guardedFetch } from './net.js';
 import { intact } from './diario.js';
+import { fundeNorte } from './norte/estado.js';
 // Sincronización cifrada entre dispositivos usando un repositorio PRIVADO de GitHub.
 // Los datos se cifran en el dispositivo (AES-GCM 256, llave derivada de tu
 // contraseña con PBKDF2) antes de salir. GitHub solo guarda texto cifrado.
@@ -130,6 +131,7 @@ export function merge(local, remote) {
   const seen = new Set();
   out.log = [...(local.log || []), ...(remote.log || [])].filter(l => { const k = l.at + l.op + l.id; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.at - b.at).slice(-1000);
   out.wealth = mergeWealth(local.wealth, remote.wealth);
+  if (local.norte || remote.norte) out.norte = fundeNorte(local.norte, remote.norte);
   out.created = [local.created, remote.created].filter(Boolean).sort()[0];
   out.savedAt = Math.max(local.savedAt || 0, remote.savedAt || 0);
   return out;

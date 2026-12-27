@@ -38,7 +38,8 @@ export function revisaSuscripcion(x) {
 export const llaveValida = sus => S.importKey('raw', de64u(sus.keys.p256dh), { name: 'ECDH', namedCurve: 'P-256' }, false, []).then(() => true, () => false); // ¿es un punto real de la curva?
 
 // Formato declarativo: iOS 18.4 o posterior lo muestra aunque falle el código del dispositivo; en versiones anteriores lo lee avisos-sw.js
-export const mensaje = ({ id, titulo, cuerpo, ruta }) => JSON.stringify({ web_push: 8030, notification: { title: titulo, body: cuerpo, lang: 'es-MX', navigate: ruta, tag: id, silent: false } });
+// propio: el dispositivo puede cambiarlo antes de mostrarlo (un pago ya registrado sin conexión). Si su código falla, sale tal cual
+export const mensaje = ({ id, titulo, cuerpo, ruta, propio }) => JSON.stringify({ web_push: 8030, ...(propio ? { mutable: true } : {}), notification: { title: titulo, body: cuerpo, lang: 'es-MX', navigate: ruta, tag: id, silent: false } });
 
 // → 'ok' | 'baja' (borrar suscripción) | 'luego' (reintentar) | 'clave' | 'rechazado'
 export async function envia(sus, aviso, { llaves, contacto, ahora, fetch, vida = 6 * 3600 }) {

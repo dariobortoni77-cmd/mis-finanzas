@@ -8,7 +8,8 @@ export function puedeAvisar(w = globalThis) {
 export async function activa({ llave, manda, w = globalThis }) { // llave: pública del servidor; manda(json) la entrega al servicio
   const p = puedeAvisar(w); if (!p.ok) return p; if (await w.Notification.requestPermission() !== 'granted') return { ok: false, why: 'No diste permiso para avisos.' };
   const reg = await w.navigator.serviceWorker.ready, k = de64u(llave); let s = await reg.pushManager.getSubscription(); const misma = s?.options?.applicationServerKey && [...new Uint8Array(s.options.applicationServerKey)].join() === [...k].join();
-  if (s && !misma) { await s.unsubscribe(); s = null; } s ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k }); const j = s.toJSON(); await manda({ endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth } }); return { ok: true };
+  if (s && !misma) { await s.unsubscribe(); s = null; } s ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k }); const j = s.toJSON ? s.toJSON() : s; await manda({ endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth } }); return { ok: true };
 }
 // Al abrir la app: iOS puede retirar la suscripción sin avisar. Si había permiso y ya no hay suscripción, se renueva sola.
+export async function olvida(w = globalThis) { const s = await (await w.navigator.serviceWorker.ready).pushManager.getSubscription(); return s ? s.unsubscribe() : true; }
 export async function renueva(x) { const w = x.w || globalThis; return w.Notification?.permission === 'granted' ? activa(x) : { ok: false }; }

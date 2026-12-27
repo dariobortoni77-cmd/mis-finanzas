@@ -9,6 +9,8 @@ import { wealthUI } from './patrimonio-ui.js';
 import { decisionsUI } from './decisiones-ui.js';
 import { guideUI } from './guia-ui.js';
 import { productsUI } from './productos-ui.js';
+import { norteUI } from './norte/norte-ui.js';
+import { guardedFetch } from './net.js';
 import * as G from './riesgo.js';
 import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer } from './insights.js';
 
@@ -19,7 +21,7 @@ export const VERSION = '2.2';
 // Datos SIN cifrar de versiones anteriores: solo se leen una vez para migrarlos
 const KEY = 'mf-state-v1', SNAP = 'mf-snaps-v1', SKEY = 'mf-sync-v1';
 // Bóveda: metadatos (llaves envueltas, sin datos) y bloques cifrados con AES-GCM
-const VKEY = 'mf-vault-v1', VDATA = 'mf-vdata-v1', VSYNC = 'mf-vsync-v1', VSNAP = 'mf-vsnap-v1';
+const VKEY = 'mf-vault-v1', VDATA = 'mf-vdata-v1', VSYNC = 'mf-vsync-v1', VSNAP = 'mf-vsnap-v1', VNORTE = 'mf-vnorte-v1';
 let S = null, prevJSON = null, VAULT = null, DEK = null, CFG = null, SNAPS = [];
 let wq = Promise.resolve();
 // Guarda cifrado. Las escrituras van en fila para que nunca se pisen en desorden.
@@ -68,6 +70,7 @@ function save(fromSync = false) {
   persist(VDATA, 'state', S);
   clearTimeout(saveT); saveT = setTimeout(snapshot, 1500);
   if (!fromSync) scheduleSync();
+  NX.edita(!fromSync);
 }
 
 // ================= Sincronización =================
@@ -87,17 +90,19 @@ async function syncNow() {
     const store = new Sync.GitHubStore(c);
     let inbox = { files: [], comments: [] };
     if (ATAJO_ON) try { inbox = await pullInbox(store, c); } catch (e) { /* la bandeja no debe frenar la sincronización */ }
-    const r = await Sync.syncOnce(store, S, c.key, c.salt);
+    const antes = JSON.stringify(S), r = await Sync.syncOnce(store, S, c.key, c.salt);
     if (!DEK) return; // se bloqueó mientras sincronizaba: no se toca nada
     // Solo se borra de la bandeja lo que ya quedó guardado y sincronizado
     for (const f of inbox.files) await store.remove(f.path, f.sha).catch(() => {});
     for (const id of inbox.comments) await store.deleteComment(id).catch(() => {});
-    const changed = JSON.stringify(r.state) !== JSON.stringify(S);
+    // Lo que registraste mientras se sincronizaba no venía en esa copia: se une y se vuelve a sincronizar
+    const ahora = JSON.stringify(S), mas = ahora !== antes; if (mas) r.state = Sync.merge(S, r.state);
+    const changed = JSON.stringify(r.state) !== ahora;
     if (changed && (r.state.resetAt || 0) > (S.resetAt || 0) && S.setupDone) snapshot('Antes de recibir un borrado o restauración de otro dispositivo');
     if (changed) { S = migrate(r.state); save(true); if ($('#sheetWrap').hidden) render(); else renderAfterSheet = true; }
-    setSyncCfg({ ...CFG, last: Date.now(), err: null });
+    setSyncCfg({ ...CFG, last: Date.now(), err: null, code: null }); NX.edita(false); if (mas) scheduleSync();
   } catch (e) {
-    if (DEK && CFG) setSyncCfg({ ...CFG, err: e.message });
+    if (DEK && CFG) setSyncCfg({ ...CFG, err: e.message, code: e.code || null });
     if (e.code === 'auth' || e.code === 'pass') toast(e.code === 'pass' ? 'La contraseña de sincronización ya no coincide.' : e.message);
   } finally { syncing = false; }
 }
@@ -123,8 +128,10 @@ async function pullInbox(store, c) {
   }
   return { files, comments: comments.map(x => x.id) };
 }
-addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { clearTimeout(syncT); syncNow(); } else scheduleSync(300); });
-addEventListener('online', () => scheduleSync(500));
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { clearTimeout(syncT); syncNow(); NX.sale(); } else { scheduleSync(300); NX.pulso(); } });
+addEventListener('online', () => { scheduleSync(500); NX.pulso({ forzar: true }); });
+// Reintento automático con la app abierta. Permiso o contraseña equivocados no se reintentan: necesitan que los corrijas
+setInterval(() => { if (!DEK || document.visibilityState === 'hidden') return; if (CFG?.err && !['auth', 'pass'].includes(CFG.code)) syncNow(); NX.pulso(); }, 60000);
 const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; };
 
 function syncSheet() {
@@ -259,7 +266,8 @@ function snapshot(reason = '') {
 // que esta versión mande en todos los dispositivos sincronizados.
 function replaceState(next, reason) {
   snapshot(reason);
-  S = Sync.keepHistory(migrate(next), S);
+  next = migrate(next); NX.reemplaza(S.norte, next);
+  S = Sync.keepHistory(next, S);
   S.resetAt = C.now();
   if (!S.setupDone) R.setCfg(S, 'wiped', S.resetAt); // borrado total: tampoco vuelve el historial
   save();
@@ -326,8 +334,9 @@ const ui = { movSub: 'lista', ym: monthOf(todayStr()), filter: {}, chat: [] };
 
 function route() {
   const h = location.hash.slice(1);
-  tab = TABS.includes(h) ? h : 'inicio';
+  tab = TABS.includes(h) ? h : h === 'dinero' ? 'plan' : 'inicio';
   render();
+  if (DEK && h === 'dinero' && S.setupDone) PX.mineSheet(); else if (DEK) NX.ruta(h);
 }
 addEventListener('hashchange', route);
 
@@ -391,6 +400,7 @@ function vHome() {
   ${(() => { const rv = Inbox.pendingReview(S); return rv.length ? `<div class="sec"><h2>Por revisar</h2><div class="list">${rv.map(r => `<div class="item rv"><button class="tx" data-rv="${esc(r.id)}"><b>${esc(r.text)}</b><span>${esc(dShort(r.date))} · ${esc(r.why)}</span></button><button class="icon-btn" data-rvx="${esc(r.id)}" aria-label="Descartar">×</button></div>`).join('')}</div><p class="small" style="margin-top:6px">Llegaron de tu atajo y les falta un dato. Tócalas para completarlas.</p></div>` : ''; })()}
   ${missing.length ? `<p class="note warn">Falta el saldo de ${missing.map(a => esc(a.name)).join(', ')}. Agrégalo en Movimientos → Cuentas para que este número sea exacto.</p>` : ''}
 
+  ${NX.inicio()}
   <div class="sec"><h2>Qué hacer hoy</h2>
     ${recs.length ? `<div>${recs.map((r, i) => `<button class="rec" data-rec="${i}"><b><i class="dot ${r.kind}"></i>${esc(r.title)}</b><p>${esc(r.why)}</p><p class="act">${esc(r.action)}</p></button>`).join('')}</div>`
       : `<div class="ok"><b>Todo en orden</b>No hay nada que requiera tu atención por ahora.</div>`}
@@ -424,6 +434,7 @@ function vHome() {
   </div></div>`;
 }
 function bHome(v) {
+  NX.bind(v);
   const recs = recommendations(S);
   $$('[data-rv]', v).forEach(b => b.onclick = () => { const r = S.review.find(x => x.id === b.dataset.rv); if (r.pre) return txSheet(null, '', { ...r.pre }, { onSaved: () => Inbox.dismissReview(S, r.id) }); txSheet(null, r.text, { date: r.date }, { base: r.date, onSaved: () => Inbox.dismissReview(S, r.id) }); });
   $$('[data-rvx]', v).forEach(b => b.onclick = () => { const id = b.dataset.rvx; Inbox.dismissReview(S, id); rerender(); toast('Descartado', () => { Inbox.restoreReview(S, id); rerender(); }); });
@@ -1323,6 +1334,8 @@ function reconSheet() {
 const W3 = wealthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, txSheet, accSheet, acc, mark: (id, back) => DX.markSheet(id, back), mine: () => PX.mineSheet() });
 const DX = decisionsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, goPractice: () => GX.toleranceSheet() });
 const GX = guideUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, goLimits: () => DX.wizard(0) });
+// Avisos, reportes y diagnóstico (js/norte). Guarda sin marcar una edición de tus finanzas
+const NX = norteUI({ S: () => S, guarda: () => { if (!S || !DEK) return; persist(VDATA, 'state', S); scheduleSync(); }, caja: { lee: () => readBox(DEK, VNORTE, 'norte'), pon: x => persist(VNORTE, 'norte', x) }, fetch: guardedFetch, sync: () => ({ activo: !!CFG, last: CFG?.last || 0, err: CFG?.err || null }), sincroniza: () => syncNow(), datos: () => (CFG ? `${CFG.owner}/${CFG.repo}` : ''), $, $$, esc, openSheet, closeSheet, toast, pinta: () => { if (DEK && S?.setupDone && ['inicio', 'plan'].includes(tab) && !document.activeElement?.matches?.('#view input, #view select')) render(); } });
 const PX = productsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, accSheet, compareSheet: () => W3.compareSheet(), ratesSheet: () => W3.paramSheet(), cats: expCats });
 
 // ================= PLAN =================
@@ -1370,6 +1383,8 @@ function vPlan() {
     <p class="edu">Parte de tu capital actual (${esc(fmt(tot.patrimonio))}) y supone el mismo rendimiento todos los años, antes de impuestos. Es un escenario, no una promesa: el rendimiento real cambia año con año. "En pesos de hoy" descuenta la inflación.</p>
   </div>
 
+  ${NX.section()}
+
   <div class="sec"><h2>Tus datos</h2>
     <button class="item" id="secB"><span class="tx"><b>Seguridad y bloqueo</b><span>${V.hasWrap(VAULT, 'prf') ? 'Face ID' : V.hasWrap(VAULT, 'pin') ? 'PIN' : 'Contraseña'} · se bloquea ${lockLabel(VAULT?.lockAfter)}</span></span><span class="chev"></span></button>
     ${(() => { const c = syncCfg(); return `<button class="item" id="syncB"><span class="tx"><b>Sincronización entre dispositivos</b><span>${c ? (c.err ? '<span class="neg">' + esc(c.err) + '</span>' : c.last ? 'Activa · ' + esc(ago(c.last)) : 'Activa') : 'Desactivada · usa la app también en tu compu'}</span></span><span class="chev"></span></button>`; })()}
@@ -1400,7 +1415,7 @@ function goalStatus(g) {
   return { expected, text: `Faltan ${fmt(left)} · separa ${fmt(Math.ceil(monthly))} al mes hasta ${dShort(g.date)}${behind ? ' · vas atrasado' : ''}` };
 }
 function bPlan(v) {
-  W3.bind(v); DX.bind(v); GX.bind(v); PX.bind(v);
+  W3.bind(v); DX.bind(v); GX.bind(v); PX.bind(v); NX.bind(v);
   const go2 = () => {
     const n = num($('#buyP', v).value); if (!(n > 0)) return $('#buyP', v).focus();
     const r = canIBuy(S, n);
@@ -1431,7 +1446,7 @@ function bPlan(v) {
       <p style="margin-top:12px">Escribe <b>BORRAR</b> para confirmar.</p><label class="field" style="margin-top:8px"><input id="wc" autocomplete="off"></label><div class="btns"><button class="btn danger" id="wk">Borrar definitivamente</button></div>`, sh => {
       $('#wk', sh).onclick = () => {
         if ($('#wc', sh).value.trim().toUpperCase() !== 'BORRAR') return;
-        if (sync && !$('#wall', sh).checked) { snapshot('Antes de borrar'); setSyncCfg(null); S = C.emptyState(); save(); }
+        if (sync && !$('#wall', sh).checked) { snapshot('Antes de borrar'); NX.dejaAqui(); setSyncCfg(null); S = C.emptyState(); save(); }
         else replaceState(C.emptyState(), 'Antes de borrar');
         if ($('#wdef', sh).checked) { SNAPS = []; persist(VSNAP, 'snaps', null); }
         closeSheet(); location.hash = ''; render();
@@ -1723,11 +1738,13 @@ async function openVault(dek) {
   if (S.setupDone) G.track(S, true); // la inflación que ya tenías queda como punto de partida del historial
   lastAct = Date.now(); hiddenAt = 0;
   route(); scheduleSync(200);
+  NX.abre().then(() => { if (DEK) { render(); NX.ruta(location.hash.slice(1)); } }).catch(() => {});
 }
 function lock(autoFace = false) {
   if (!DEK) return;
   clearTimeout(syncT); clearTimeout(saveT);
   // Las escrituras pendientes terminan solas: ya llevan su llave
+  NX.cierra();
   DEK = null; S = null; CFG = null; SNAPS = []; prevJSON = null;
   showLock(autoFace); // Face ID solo se ofrece solo al volver a la app, no por inactividad
 }
@@ -1759,7 +1776,7 @@ function showLock(auto = true) {
   const lf = $('#lf', v);
   if (lf) { lf.onclick = () => go(faceUnlock, lf); if (auto) setTimeout(() => lf.click(), 250); }
   $('#lreset', v).onclick = () => openSheet('Empezar de cero', `<p>Se borrarán los datos cifrados de <b>este dispositivo</b>. No se borra nada en GitHub ni en tus respaldos. Escribe <b>BORRAR</b> para confirmar.</p><label class="field" style="margin-top:12px"><input id="rc" autocomplete="off"></label><div class="btns"><button class="btn danger" id="rk">Borrar este dispositivo</button></div>`, sh => {
-    $('#rk', sh).onclick = () => { if ($('#rc', sh).value.trim().toUpperCase() !== 'BORRAR') return; [VKEY, VDATA, VSYNC, VSNAP].forEach(k => localStorage.removeItem(k)); VAULT = null; closeSheet(); showProtect(); };
+    $('#rk', sh).onclick = () => { if ($('#rc', sh).value.trim().toUpperCase() !== 'BORRAR') return; [VKEY, VDATA, VSYNC, VSNAP].forEach(k => localStorage.removeItem(k)); NX.abandona(); VAULT = null; closeSheet(); showProtect(); };
   });
 }
 
@@ -1836,7 +1853,7 @@ function secSheet(first = false) {
       for (const [k, val] of plain) val == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(val));
       if (plain.some(([k, val]) => val != null && localStorage.getItem(k) !== JSON.stringify(val))) { plain.forEach(([k]) => localStorage.removeItem(k)); return er.textContent = 'No se pudo verificar la copia sin cifrar. No cambié nada.'; }
       [VKEY, VDATA, VSYNC, VSNAP].forEach(k => localStorage.removeItem(k));
-      DEK = null; S = null; VAULT = null; closeSheet();
+      NX.cierra(); localStorage.removeItem(VNORTE); DEK = null; S = null; VAULT = null; closeSheet();
       gateShell('<h1 class="title" style="font-size:30px;margin-top:40px">Cifrado quitado</h1><p class="lead">Tus datos quedaron sin cifrar en este dispositivo. Si abres esta versión otra vez, te pedirá crear una contraseña.</p>');
     };
   });
@@ -1855,7 +1872,7 @@ function backupSheet() {
       if (a.length < 10) return $('#be', sh).textContent = 'Usa al menos 10 caracteres.';
       if (a !== $('#bp2', sh).value) return $('#be', sh).textContent = 'Las contraseñas no coinciden.';
       $('#bok', sh).disabled = true;
-      const same = JSON.stringify(S), txt = await V.makeBackup(S, a);
+      const B = NX.sinClaves(S), same = JSON.stringify(B), txt = await V.makeBackup(B, a); // el permiso y las suscripciones de avisos no van en el respaldo
       // Comprobación antes de entregarlo: el archivo se puede abrir con esa contraseña
       const back = await V.readBackup(txt, a).catch(() => null);
       if (!back || JSON.stringify(back) !== same) { $('#bok', sh).disabled = false; return $('#be', sh).textContent = 'No se pudo verificar el respaldo. Intenta de nuevo.'; }

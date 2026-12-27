@@ -33,5 +33,5 @@ export function junta({ pub = { informes: [], avisos: [] }, pagos = [], atender 
   const nuevo = t => t > Date.parse(hoy) - 60 * DIA; return [...pub.avisos.filter(a => nuevo(a.t)).map(a => ({ id: 'm:' + a.id, tema: a.tema, prio: a.grav, nivel: a.nivel, t: a.t, titulo: TEXTO[a.clave]?.(a.dato) || 'Una fuente de datos necesita revisión.' })),
     ...pub.informes.filter(i => i.tipo === 'semanal' && nuevo(i.hecho)).map(i => ({ id: 'r:' + i.id, tema: 'reporte', prio: 1, t: i.hecho, titulo: 'Reporte semanal', cuerpo: 'Listo para leer.', ruta: '#reporte/' + i.id })),
     ...pagos.filter(p => n(p.fecha) <= 3).map(p => ({ id: `p:${p.id}:${p.fecha}`, tema: 'pagos', prio: n(p.fecha) <= 0 ? 3 : 2, titulo: p.nombre, cuerpo: di(n(p.fecha))[0].toUpperCase() + di(n(p.fecha)).slice(1), vivo: 'pagos', ruta: p.ruta })),
-    ...atender.map(r => ({ id: 'a:' + r.id, tema: r.tema || 'pagos', prio: r.sev, titulo: r.titulo, cuerpo: r.cuerpo, vivo: 'atender', ruta: r.ruta }))];
+    ...atender.map(r => ({ id: 'a:' + r.id, tema: r.tema || 'pagos', prio: r.sev, nivel: r.nivel, titulo: r.titulo, cuerpo: r.cuerpo, vivo: 'atender', ruta: r.ruta }))];
 }
