@@ -5,7 +5,8 @@ const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100, sum = l => l.reduc
 
 // ---------- Serie ----------
 // Precio comparable: solo corrige splits. Los dividendos van aparte para no contarlos dos veces.
-export const adjust = (px, splits = []) => Object.keys(px).sort().map(d => ({ date: d, value: splits.filter(s => s.date > d).reduce((v, s) => v * s.from / s.to, px[d]) }));
+// Un split anunciado para después del último precio todavía no cuenta.
+export const adjust = (px, splits = [], l = Object.keys(px).sort()) => l.map(d => ({ date: d, value: splits.filter(s => s.date > d && s.date <= l.at(-1)).reduce((v, s) => v * s.from / s.to, px[d]) }));
 
 const RATIOS = [2, 3, 4, 5, 6, 7, 8, 10, 15, 20, 25, 30, 50];
 // Salto con forma de split y sin split registrado: no se calcula rendimiento con eso
