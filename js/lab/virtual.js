@@ -16,15 +16,15 @@ export function trade(ix, { key, date, to, amt = 10000, asOf, costs = COSTOS, ex
   const ev = ix.st.events[key] || {}, gone = ev.gone && ev.gone.date <= end ? ev.gone : null;
   if (i >= s.d.length || s.d[i] > end || days(date, s.d[i]) > 10) return days(date, end) > 10 || i >= s.d.length && gone ? none('sin_entrada', 'No hubo precio para entrar en los 10 días siguientes.') : none('espera', 'Entra al cierre de la siguiente sesión.');
   const start = s.d[i], f0 = market === 'US' ? fixAt(ix, start) : 1; if (!f0) return none('sin_entrada', 'Faltó el tipo de cambio del día de entrada.');
-  let j = low(s.d, shift(end, 1)) - 1, last = s.d[j], price = s.v[j], close = end, status = to <= asOf ? 'cerrada' : 'abierta', range = null;
+  let j = low(s.d, shift(end, 1)) - 1, last = s.d[j], priced = s.d[j], price = s.v[j], close = end, status = to <= asOf ? 'cerrada' : 'abierta', range = null;
   const splits = (ev.splits || []).filter(x => x.date > start && x.date <= end), cost = costs.fee * (1 + costs.iva) + costs.spread / 2;
-  if (gone) { close = gone.date; status = 'salio'; if (gone.value != null) price = gone.value; else { range = { best: price }; price = 0; status = 'sin_resolver'; } } // sin saber cuánto se recuperó, cuenta como pérdida total
+  if (gone) { close = gone.date; status = 'salio'; if (gone.value != null) { price = gone.value; priced = close; } else { range = { best: price }; price = 0; status = 'sin_resolver'; } } // sin saber cuánto se recuperó, cuenta como pérdida total
   else if (days(last, end) > 10) { range = { best: price }; price = 0; close = last; status = 'sin_resolver'; }
   const f1 = market === 'US' ? fixAt(ix, close) : 1; if (!f1) return none('sin_dato', 'Falta el tipo de cambio de cierre.');
   const qty = amt / (s.v[i] * f0 * (1 + cost)), fee = qty * s.v[i] * cost, at = d => splits.filter(x => x.date <= d).reduce((q, x) => q * x.to / x.from, qty);
   const divs = (ev.dividends || []).filter(x => x.ex > start && x.ex <= close).map(x => ({ type: 'dividendo', date: x.ex, gross: at(shift(x.ex, -1)) * x.amount, tax: at(shift(x.ex, -1)) * x.amount * costs.div, fx: market === 'US' ? fixAt(ix, x.ex) || f0 : 1 }));
   const { ins } = instrument({ symbol, market, kind: 'accion' }), calc = px => {
-    const p = position(ins, [{ type: 'compra', date: start, qty, price: s.v[i], fee, fx: f0 }, ...divs], { splits, price: Math.max(px, 1e-9), asOf: close, fix: { [close]: f1 } }); if (!p.ok) return p;
+    const p = position(ins, [{ type: 'compra', date: start, qty, price: s.v[i], fee, fx: f0 }, ...divs], { splits, price: Math.max(px, 1e-9), priceDate: priced, asOf: close, fix: { [close]: f1 } }); if (!p.ok) return p;
     const out = exit && status !== 'sin_resolver' ? p.value * (status === 'salio' ? 0 : cost) : 0, tax = exit ? Math.max(0, p.value - out - amt) * costs.gain : 0;
     return { ...p, exitCost: out, gainTax: tax, final: p.net - out - tax };
   };
