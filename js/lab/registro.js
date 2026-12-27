@@ -30,6 +30,8 @@ export function saveScan(lab, sc) {
   }
   return { errs: [], entry: head.entry, ideas: out };
 }
+// Avisos de la vigilancia: solo los días en que hubo algo
+export const logWatch = (lab, date, w) => append(lab, date, { type: 'aviso', since: w.since, checked: w.checked, incomplete: w.incomplete, events: w.events.map(({ id, key, kind, t, at, deep }) => ({ id, key, kind, t, at, deep })) });
 // Una idea tuya o de tus finanzas. kind 'tasa' mide pesos por intereses, no precio.
 export function addIdea(lab, date, x) {
   const e = []; if (!x.name) e.push('Escribe qué oportunidad es.'); if (x.kind === 'tasa' ? !(x.amt > 0) || x.toRate == null || x.fromRate == null || !(x.days > 0) : !x.key) e.push(x.kind === 'tasa' ? 'Faltan el monto, las dos tasas o el plazo.' : 'Falta la clave de la inversión.');
@@ -53,6 +55,8 @@ export function verify(lab) {
 }
 
 // ---------- Cambiar una regla ----------
+// Usarlo de verdad exige datos reales, que la prueba principal lo demuestre y tu autorización
+export function activate(lab, date, { authorized = false, verdict = null, data = 'ficticio' } = {}) { const errs = []; if (data !== 'real') errs.push('Solo se ha probado con datos inventados.'); if (verdict !== 'aporta') errs.push('La prueba no ha demostrado que aporte.'); if (authorized !== true) errs.push('Falta tu autorización.'); return errs.length ? { errs } : append(lab, date, { type: 'activacion' }); }
 // Una propuesta corre en paralelo, sin mostrarse. Adoptarla exige el tiempo del protocolo y tu autorización escrita. Nada se cambia solo.
 export function propose(lab, date, { change, hypothesis, seenData = true }) {
   const errs = []; if (!change || !Object.keys(change).length || Object.keys(change).some(k => !(k in protocol(lab).rules))) errs.push('Di qué regla cambiaría y a cuánto.'); if (!(hypothesis || '').trim()) errs.push('Escribe por qué mejoraría, antes de probarlo.');

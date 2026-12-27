@@ -60,8 +60,9 @@ function gates(x, sector, r, cetes) {
 // Muestra al azar pero reproducible: nadie puede escoger después cuáles entraron
 export const draw = (list, n, seed) => list.map(x => [sha256(seed + '|' + x.key), x]).sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(0, n).map(x => x[1]);
 
+// quick: revisión semanal entre dos mensuales. Busca ideas nuevas igual, pero sin estrategias calladas ni muestras de comparación.
 // past: ideas ya registradas [{ key, strategy, group, date, decision, price }]
-export function scan(v, { over = {}, strategies = STRATEGIES, past = [], evidence = {}, sample = 3 } = {}) {
+export function scan(v, { over = {}, strategies = STRATEGIES, past = [], evidence = {}, sample = 3, quick = false } = {}) {
   const r = valuesOf(over), ver = versionOf(r, strategies), u = universe(v, r), cetes = v.macro('cetes28', 21)?.value ?? null, out = { date: v.date, ver, cetes, total: u.all.length, eligible: u.ok.length, reasons: {}, strategies: {}, stale: null, ranks: {} };
   for (const x of u.all) for (const e of x.out.slice(0, 1)) out.reasons[e.rule] = (out.reasons[e.rule] || 0) + 1;
   // Si a buena parte del mercado le falta precio, el problema es la fuente: no se propone nada
@@ -69,6 +70,7 @@ export function scan(v, { over = {}, strategies = STRATEGIES, past = [], evidenc
   if (cetes == null) out.stale ||= 'Falta la tasa de CETES. Sin ella no hay contra qué comparar.';
   const cache = new Map(), full = x => { if (!cache.has(x.key)) cache.set(x.key, sheet(v, x, { rules: r, sector: u.sect[x.sector], evidence: evidence[x.key] })); return cache.get(x.key); };
   for (const [id, st] of Object.entries(strategies)) {
+    if (quick && !st.shown) continue;
     const mine = past.filter(p => p.strategy === id), res = { hoy: [], vigilar: [], descartada: [], control: [], repeated: [] }, taken = new Set();
     const open = (key, groups, dates = 365) => mine.filter(p => p.key === key && groups.includes(p.group) && days(p.date, v.date) < dates).at(-1);
     const list = u.ok.map(x => ({ x, s: score(x.fam, st.w) })).sort((a, b) => (b.s ?? -1) - (a.s ?? -1) || (a.x.key < b.x.key ? -1 : 1));
@@ -89,7 +91,7 @@ export function scan(v, { over = {}, strategies = STRATEGIES, past = [], evidenc
     }
     // Descartes: las que casi pasan y una muestra al azar de todos los motivos. Elegir solo "las que casi" daría una foto favorable.
     const seed = v.date + ver + id, bad = u.all.filter(x => x.out.length && x.m.price != null && !open(x.key, ['descartada'])), low = near.filter(n => !open(n.x.key, ['descartada']));
-    if (!out.stale) {
+    if (!out.stale && !quick) {
       for (const x of draw(bad, sample, seed + 'd')) res.descartada.push(item('descartada', x, null, x.out, { sampled: 'azar', sheet: st.shown ? full(x) : null }));
       for (const n of low.slice(0, 1)) res.descartada.push(item('descartada', n.x, n.s, [{ rule: 'lugar', t: `Está en el lugar ${Math.round(n.s)} de 100 contra su sector.`, change: `Que suba a ${r.watchScore} para vigilarla. Lo que más la frena: ${weakest(n.x.fam, st.w)}.` }], { sampled: 'cercana', sheet: st.shown ? full(n.x) : null }));
       const free = u.ok.filter(x => !res.hoy.some(h => h.key === x.key) && !open(x.key, ['control'])); for (const x of draw(free, sample, seed + 'c')) res.control.push(item('control', x, score(x.fam, st.w), []));

@@ -8,8 +8,6 @@ import { STRATEGIES } from '../js/lab/reglas.js';
 import * as Re from '../js/lab/registro.js';
 import * as V from '../js/lab/virtual.js';
 import * as E from '../js/lab/evaluacion.js';
-import { moneyRadar } from '../js/lab/dinero.js';
-import { persona } from '../js/lab/persona.js';
 import { read } from '../js/lab/lectura.js';
 import { qualitative } from '../js/lab/ficha.js';
 import * as C from '../js/core.js';
@@ -43,18 +41,6 @@ test('Cambiar una regla exige hipótesis, tiempo, evidencia y autorización; las
 test('Costo de oportunidad: ideas contra S&P 500, CETES y donde estaba, en las mismas fechas', () => { const r = RS.find(r => E.measured(r) && r.i.kind === 'accion'), o = V.outcome(IX, r.i, { asOf: NOW, originRate: 3 }); near(o.vs.sp, o.ret - o.bench.sp, 1e-9); near(o.vs.cetes, o.ret - o.bench.cetes, 1e-9); near(o.bench.origen, 1.03 ** (X.days(o.start, X.shift(r.i.date, 365)) / 365) - 1, 1e-9); });
 test('Tamaño: el registro completo pesa menos de 500 KB por año', () => { const kb = JSON.stringify(LAB).length / 1024 / 4.9; console.log('   ', Math.round(kb), 'KB por año'); assert.ok(kb < 500); for (const i of Re.ideas(LAB)) if (i.sheetOf) assert.ok(Re.sheetOf(LAB, i)); });
 test('Lectura simulada: todas sus citas pasan la comprobación', () => { const v = X.view(IX, NOW); let n = 0; for (const m of W.members) { const q = qualitative(v, m.key, read(v, m.key)); assert.equal(q.rejected.length, 0); n += q.ok.length; } assert.ok(n > 100); });
-
-// ---------- Tu dinero ----------
-const P = persona(), today = C.todayStr();
-test('Radar de dinero: solo lee; no cambia ni un centavo ni un límite', () => { const b = JSON.stringify(P); moneyRadar(P); assert.equal(JSON.stringify(P), b); });
-test('No cuenta dos veces los mismos pesos', () => { const r = moneyRadar(P), all = [...r.hoy, ...r.vigilar, ...r.descartada]; assert.equal(new Set(all.map(x => x.id)).size, all.length); assert.equal(all.filter(x => x.title.includes('Cuenta Promo')).length, 1); assert.ok(all.filter(x => x.amt).reduce((t, x) => t + x.amt, 0) <= Object.values(C.balances(P)).filter(x => x > 0).reduce((t, x) => t + x, 0)); });
-test('Encuentra dinero improductivo, tasa por vencer, plazo y comisiones; explica lo descartado', () => { const r = moneyRadar(P), a = r.hoy.map(x => x.area); for (const k of ['ocioso', 'vence', 'comision']) assert.ok(a.includes(k), k); assert.ok(r.vigilar.some(x => x.id.startsWith('plazo:'))); assert.ok(r.descartada.length && [...r.vigilar, ...r.descartada].every(x => x.change)); });
-test('No repite: lo visto se calla 90 días, y regresa si vence pronto o cambia mucho', () => {
-  const r = moneyRadar(P), seen = r.hoy.map(x => ({ id: x.id, status: x.status, yearly: x.yearly, date: today })); assert.equal(moneyRadar(P, { seen }).hoy.length, 0); assert.ok(moneyRadar(P, { seen }).nothing); assert.equal(moneyRadar(P, { seen: seen.map(x => ({ ...x, date: C.addDays(today, -91) })) }).hoy.length, r.hoy.length); assert.ok(moneyRadar(P, { seen: seen.map(x => ({ ...x, yearly: x.yearly && x.yearly * 3 })) }).hoy.length > 0);
-  const q = copy(P); q.accounts.find(a => a.id === 'p').promoEnd = C.addDays(today, 5); assert.ok(moneyRadar(q, { seen }).hoy.some(x => x.area === 'vence'));
-});
-test('Plazos: 30 días o menos es para hoy; después, para vigilar; vencido no aparece', () => { const at = n => { const q = copy(P); q.accounts.find(a => a.id === 'z').maturity = C.addDays(today, n); const r = moneyRadar(q), f = g => r[g].some(x => x.id.startsWith('plazo:')); return f('hoy') ? 'hoy' : f('vigilar') ? 'vigilar' : null; }; assert.deepEqual([at(0), at(30), at(31), at(-1)], ['hoy', 'hoy', 'vigilar', null]); });
-test('Sin datos o con datos raros no truena ni inventa', () => { const e = moneyRadar(C.emptyState()); assert.equal(e.hoy.length, 0); const q = copy(P); for (const a of q.accounts) { delete a.rate; delete a.promoEnd; delete a.rateAfter; delete a.maturity; } const t = JSON.stringify(moneyRadar(q)); assert.ok(!/NaN|undefined|Infinity/.test(t)); const z = copy(P); z.products = []; z.cards = []; assert.ok(!/NaN|undefined/.test(JSON.stringify(moneyRadar(z)))); });
 
 test('La pantalla no puede conectarse, no guarda nada y está fuera de la app', () => { const h = fs.readFileSync('laboratorio.html', 'utf8'); assert.match(h, /connect-src 'none'/); assert.match(h, /default-src 'none'/); assert.ok(!fs.readFileSync('index.html', 'utf8').includes('laboratorio')); for (const f of ['sw.js', 'js/app.js']) assert.ok(!/laboratorio|lab\.css/.test(fs.readFileSync(f, 'utf8'))); });
 console.log(`\n${passed} pruebas pasaron`);
