@@ -1,4 +1,5 @@
 // Avisos web cifrados (RFC 8291) y firmados (RFC 8292) con la criptografía del propio motor. Sin dependencias.
+export const CLARO = 700; // tamaño único de todos los avisos
 const u8 = x => new Uint8Array(x), txt = s => new TextEncoder().encode(s), S = crypto.subtle;
 export const b64u = b => btoa(String.fromCharCode(...u8(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 export const de64u = s => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -41,7 +42,7 @@ export const mensaje = ({ id, titulo, cuerpo, ruta }) => JSON.stringify({ web_pu
 
 // → 'ok' | 'baja' (borrar suscripción) | 'luego' (reintentar) | 'clave' | 'rechazado'
 export async function envia(sus, aviso, { llaves, contacto, ahora, fetch, vida = 6 * 3600 }) {
-  const cuerpo = aviso.sellado ? de64u(aviso.sellado) : await cifra(sus, mensaje(aviso), null, 1000); let r; const tema = b64u(await S.digest('SHA-256', txt(aviso.id))).slice(0, 24); // Apple ve tamaño y etiqueta: iguales para todos, sin describir el aviso
+  const cuerpo = aviso.sellado ? de64u(aviso.sellado) : await cifra(sus, mensaje(aviso), null, CLARO); let r; const tema = b64u(await S.digest('SHA-256', txt(aviso.id))).slice(0, 24); // Apple ve tamaño y etiqueta: iguales para todos, sin describir el aviso
  
   try { r = await fetch(sus.endpoint, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15000), body: cuerpo, headers: { Authorization: await firma(sus.endpoint, llaves, contacto, ahora), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/notification+json', TTL: String(vida), Urgency: aviso.urgente ? 'high' : 'normal', Topic: tema } }); } catch { return { res: 'luego' }; }
   await r.body?.cancel(); const s = r.status;

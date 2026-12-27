@@ -1,7 +1,7 @@
 // Lo único que un dispositivo entrega: su suscripción a avisos y sobres cerrados. Un sobre es un aviso ya cifrado para ese iPhone;
 // el servicio lo entrega en su momento y no puede abrirlo. Solo ve cuándo entregarlo. Todos miden lo mismo para no dar pistas.
-import { de64u, revisaSuscripcion } from './push.js';
-export const CLARO = 1000, TAM = 86 + CLARO + 1 + 16, MAX_SOBRES = 60, HORIZONTE = 100 * 864e5, MAX_BYTES = 2e5;
+import { de64u, revisaSuscripcion, CLARO } from './push.js';
+export { CLARO }; export const TAM = 86 + CLARO + 1 + 16, MAX_SOBRES = 250, HORIZONTE = 420 * 864e5, MAX_BYTES = 45e4;
 export const UMBRALES = { mercado: [1, 2, 3, 5, 7, 10], dolar: [1, 2, 3, 5, 7, 10], tasas: [0.25, 0.5, 1] }; // valores redondos: no permiten deducir la cartera
 export const ID_DISP = /^[a-z0-9]{3,12}$/; const ID = /^[a-z0-9-]{3,40}$/, solo = (x, ks) => x && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).every(k => ks.includes(k));
 export function revisaBuzon(x, ahora) { // → error o null. Cualquier campo de más se rechaza: así un descuido no sube datos personales

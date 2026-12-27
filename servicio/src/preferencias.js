@@ -6,7 +6,7 @@ export const TEMAS = { pagos: 'Pagos y vencimientos', mercado: 'Mercado', dolar:
 const S = [1, 2, 3, 4, 5];
 export const BASE = { v: 1, pausa: false, horario: { desde: 450, hasta: 1290 }, dias: [0, 1, 2, 3, 4, 5, 6], gravesSiempre: false, max: { dia: 2, semana: 6 },
   temas: { pagos: { modo: 'avisar', cada: 0 }, mercado: { modo: 'avisar', cada: 1 }, dolar: { modo: 'avisar', cada: 7 }, tasas: { modo: 'centro', cada: 7 }, sistema: { modo: 'avisar', cada: 7 } },
-  reportes: { matutino: { activo: true, aviso: false, min: 420, dias: S }, nocturno: { activo: false, aviso: false, min: 1230, dias: S }, semanal: { activo: true, aviso: true, min: 540, dias: [6] } } };
+  reportes: { matutino: { activo: true, aviso: false, min: 420, dias: S }, nocturno: { activo: true, aviso: false, min: 1230, dias: S }, semanal: { activo: true, aviso: true, min: 540, dias: [6] } } };
 const obj = x => x && typeof x === 'object' && !Array.isArray(x), solo = (x, ks) => obj(x) && Object.keys(x).every(k => ks.includes(k)), min = x => Number.isInteger(x) && x >= 0 && x < 1440, ent = (x, a, b) => Number.isInteger(x) && x >= a && x <= b, dias = l => Array.isArray(l) && l.length > 0 && l.length <= 7 && new Set(l).size === l.length && l.every(d => ent(d, 0, 6));
 const une = (a, b) => { if (!obj(a)) return b === undefined ? structuredClone(a) : b; const r = {}; for (const k of Object.keys(a)) r[k] = une(a[k], obj(b) ? b[k] : undefined); return r; };
 export const completa = x => une(BASE, x || {});
