@@ -30,7 +30,7 @@ Beneficio mensual y anual, qué hacer, qué falta confirmar, qué pasa si no cam
 El total dice "podrías ganar" mientras quede algo por confirmar.
 
 ## Promociones que terminan
-Solo espera el dinero que hoy gana la tasa promocional. Lo que está arriba de su tope y lo de otras cuentas se propone hoy. El beneficio de esperar es el del año que empieza al día siguiente, y va fuera del total.
+Solo espera el dinero que hoy gana la tasa promocional. Lo que está arriba de su tope y lo de otras cuentas se propone hoy, con un plan que se calcula aparte y no cuenta con ese dinero. El beneficio de esperar es el del año que empieza al día siguiente, y va fuera del total. Hoy tiene prioridad en cada lugar: si el destino ya se ocupó, pide un mínimo que no alcanzas o casi no deja nada, solo se avisa la fecha.
 
 ## Datos por confirmar
 Si la mejor opción tiene un dato vencido y hay otra buena y vigente, propone la vigente y dice cuánto más dejaría confirmar la primera. Las que no considera por un requisito sin confirmar se nombran.
@@ -40,7 +40,7 @@ Si la mejor opción tiene un dato vencido y hay otra buena y vigente, propone la
 - Fondo de oportunidades: el efectivo apartado en la casa de bolsa no se mueve.
 - Capital protegido: solo propone lugares con seguro de depósito, dentro de su tope, o con respaldo del gobierno.
 - Límites aprobados: el máximo por institución y el efectivo mínimo valen para tus cuentas y para la casa de bolsa. Avisa si rebasaste uno. No los cambia.
-- Cada consejo se sostiene solo: el espacio que liberaría otro cambio no se cuenta, porque quizá no lo hagas. Por eso el beneficio puede quedarse corto; aparece completo cuando registras el movimiento.
+- Cada consejo se sostiene solo: el espacio que liberaría otro cambio no se cuenta, porque quizá no lo hagas. Por eso el beneficio puede quedarse corto; aparece completo cuando registras el movimiento. El mínimo de un lugar tampoco se cumple con dinero que aún no llega.
 - No mueve dinero. "No mostrar por ahora" solo guarda que viste el aviso; vuelve si cambia o a los 90 días.
 
 ## Límites
@@ -52,7 +52,7 @@ Si la mejor opción tiene un dato vencido y hay otra buena y vigente, propone la
 - Si registras una cuenta cuyo excedente gana más que la tasa principal (muy raro), el total puede variar un poco.
 
 ## Pruebas
-`tests/dinero.test.mjs`: 31, incluidas 150 situaciones al azar y los casos de la revisión independiente. Datos ficticios en `tests/apoyo/persona.mjs`.
+`tests/dinero.test.mjs`: 37, incluidas 150 situaciones al azar y los casos de la revisión independiente. Datos ficticios en `tests/apoyo/persona.mjs`.
 
 ## Revisión independiente
-Otra sesión recalculó todo sin usar el código de la app. La primera versión no pasó: podía contar con espacio que no se había liberado, ignoraba dos límites en la casa de bolsa, una promoción detenía dinero de otras cuentas y ocultaba un segundo aviso de seguro. Se corrigió y cada caso quedó como prueba.
+Otra sesión recalculó todo sin usar el código de la app. La primera versión no pasó: podía contar con espacio que no se había liberado, ignoraba dos límites en la casa de bolsa, una promoción detenía dinero de otras cuentas y ocultaba un segundo aviso de seguro. Se corrigió. En la segunda vuelta encontró que un mínimo podía cumplirse con dinero que aún no llegaba, que una opción vigente mala escondía una buena por confirmar, y que una transferencia se cobraba dos veces. También se corrigió. Cada caso quedó como prueba.

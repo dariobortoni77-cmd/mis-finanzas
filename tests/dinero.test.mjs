@@ -80,7 +80,8 @@ const wait40 = { verified: ago(40) }, limits = (s, x) => { const v = { lossIdea:
 test('Un hueco que quizá no se libere no cuenta: ni para el seguro ni para el tope', () => {
   let s = base([[sav('S', { rate: 8, guarantee: 'prosofipo' }), 190000], [brk(), 100000]]); cat(s, 'Banco S', 1, 'sofipo'); prod(s, { name: 'X', rate: 9, limit: 200000, ...wait40 }); let x = by(D.myMoney(s), 'efectivo:'); assert.ok(x.amt <= 10000.01, x.amt);
   const full = (a = {}, p = {}, cfg = {}) => { const q = base([[sav('A', { block: 'ahorro', rate: 10, limit: 60000, rateOver: 0, ...a }), 60000], [{ id: 'D', type: 'debito', block: 'cotidiano', tax: null }, 30000]], cfg); prod(q, { name: 'X', rate: 11, limit: 60000, rateOver: 0, ...p }); return q; };
-  for (const q of [full({}, wait40), full({ promoEnd: C.addDays(T, 60), rateAfter: 2 }, { rate: 7 }), full({}, {}, { moveCost: 700 })]) assert.equal(D.myMoney(q).total.yearly, 0);
+  for (const q of [full({}, wait40), full({}, {}, { moveCost: 700 })]) assert.equal(D.myMoney(q).total.yearly, 0);
+  const e = D.myMoney(full({ promoEnd: C.addDays(T, 60), rateAfter: 2 }, { rate: 7 })); assert.ok([...e.hoy, ...e.vigilar].every(x => x.steps.every(q => !/ a Cuenta A$/.test(q))), 'nada entra al lugar que quizá se vacíe');
   s = full(); D.snooze(s, by(D.myMoney(s), 'cuentas:ahorro')); assert.equal(D.myMoney(s).total.yearly, 0, 'oculto');
 });
 test('El efectivo de la casa de bolsa respeta tu máximo por institución y tu efectivo mínimo', () => {
@@ -98,13 +99,32 @@ test('Si parte del plan espera, lo de hoy debe caber por sí solo en el seguro',
   const s = base([[sav('A', { rate: 1 }), 190000], [sav('B', { inst: 'Banco A', guarantee: 'prosofipo', rate: 9, promoEnd: C.addDays(T, 20), rateAfter: 1 }), 75000]]); prod(s, { name: 'P0', inst: 'Banco A', guarantee: 'prosofipo', rate: 8.5 }); prod(s, { name: 'P1', guarantee: 'gobierno', rate: 8 }); cat(s, 'Banco A', 1, 'sofipo');
   const r = D.myMoney(s), cov = O.coverage('prosofipo', O.marketOf(s)); let put = 75000; for (const x of r.hoy) if (!x.id.includes(':promo:')) for (const q of x.steps) { const [, v, to] = q.match(/^\$([\d,]+) de .+ a (.+)$/); if (to === 'P0') put += +v.replace(/,/g, ''); } assert.ok(put <= cov + 1, `${put} > ${cov}`);
 });
+// ---- Segunda vuelta de la revisión independiente ----
+test('El mínimo de un lugar no se cumple con dinero que aún no llega', () => {
+  const s = base([[sav('B', { rate: 10, promoEnd: C.addDays(T, 60), rateAfter: 3 }), 50000], [brk(), 10000]]); prod(s, { name: 'X', rate: 7, min: 40000 }); assert.ok(D.myMoney(s).hoy.every(x => x.steps.every(q => !/ a X$/.test(q))));
+  const q = base([[sav('A', { rate: 4 }), 50000], [brk(), 10000]]); prod(q, { name: 'X', rate: 7, min: 40000 }); D.snooze(q, by(D.myMoney(q), 'cuentas:')); assert.ok(D.myMoney(q).hoy.every(x => x.steps.every(z => !/Casa de Bolsa a X$/.test(z))));
+});
+test('Una opción vigente que no paga ni su costo no esconde una mucho mejor por confirmar', () => {
+  const s = base([[sav('A', { rate: 4 }), 200000]], { moveCost: 500 }); prod(s, { name: 'Fresca', rate: 4.2 }); prod(s, { name: 'Vieja', rate: 9, ...wait40 }); const r = D.myMoney(s), x = by(r, 'cuentas:'); assert.equal(x.status, 'vigilar'); assert.match(x.steps[0], /Vieja/); assert.equal(r.calm, 'pendiente');
+});
+test('Una transferencia se cobra una vez, aunque parte esté arriba del tope', () => {
+  for (const f of [300, 700]) { const s = base([[sav('B', { rate: 3, limit: 20000, rateOver: .1, promoEnd: C.addDays(T, 40), rateAfter: 1 }), 28000]], { moveCost: f }); prod(s, { name: 'X', rate: 5 }); const x = by(D.myMoney(s), 'cuentas:'); assert.equal(x.benefit.cost, f); assert.deepEqual(x.steps, ['$28,000 de Cuenta B a X']); assert.match(x.why, /\$8,000 están arriba/); }
+});
+test('Un aviso de promoción nunca propone algo que pierde dinero', () => {
+  const s = base([[sav('E', { rate: 8, promoEnd: C.addDays(T, 18), rateAfter: 4 }), 8000]], { moveCost: 400 }); prod(s, { name: 'P', rate: 8.1 }); const r = D.myMoney(s); for (const x of [...r.hoy, ...r.vigilar]) if (x.steps.length) assert.ok(x.benefit.yearly > 0);
+});
+test('Una promoción no detiene lo demás, y "si no cambias nada" habla solo de esa cuenta', () => {
+  let s = base([[sav('A', { rate: .5 }), 50000], [sav('B', { rate: 10, promoEnd: C.addDays(T, 100), rateAfter: 3 }), 50000]]); prod(s, { name: 'X', rate: 7, min: 80000 }); prod(s, { name: 'Z', rate: 6 }); let x = by(D.myMoney(s), 'cuentas:'); assert.equal(x.status, 'hoy'); assert.deepEqual(x.steps, ['$50,000 de Cuenta A a Z']);
+  s = base([[sav('A', { rate: .5 }), 100000], [sav('B', { rate: 10, promoEnd: C.addDays(T, 60), rateAfter: 3 }), 50000]]); prod(s, { name: 'X', rate: 7 }); x = by(D.myMoney(s), 'cuentas:patrimonio:promo'); assert.match(x.keepIt, /Tus \$50,000/); assert.ok(!/\$8,/.test(x.keepIt), x.keepIt);
+});
+test('El panel no dice "Todo bien" si falta confirmar algo o no hay cuentas', () => { const s = base([[sav('A'), 200000]]); prod(s, { name: 'X', rate: 9, ...wait40 }); assert.equal(D.myMoney(s).calm, 'pendiente'); assert.equal(D.myMoney(C.emptyState()).calm, 'vacio'); });
 test('Cada institución arriba del seguro se avisa, aunque otra ya tenga aviso', () => { const s = base([[sav('A', { rate: 4 }), 3300000], [{ id: 'D', type: 'debito', block: 'cotidiano', tax: null }, 0]]); C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'D', amt: 4000000, date: ago(30) }); prod(s, { name: 'X', rate: 4 }); const t = all(D.myMoney(s)).map(x => x.title + x.why).join(' '); assert.match(t, /Banco A/); assert.match(t, /protegido en Banco D/); });
 test('Confirmado exige UDI vigente, tasa posterior, requisito de origen y categoría del banco', () => {
   const g = (a = {}, p = {}, f = () => {}) => { const s = base([[sav('A', a), 100000]], { moveCost: 0 }); cat(s, 'Banco X'); f(s); prod(s, { name: 'X', rate: 9, reqOk: true, ...p }); return by(D.myMoney(s), 'cuentas:').grade; };
   assert.equal(g(), 'confirmada'); assert.notEqual(g({}, {}, s => R.setCfg(s, 'udi', 8, ago(900))), 'confirmada'); assert.notEqual(g({}, { promoEnd: C.addDays(T, 300) }), 'confirmada'); assert.notEqual(g({ req: 'Nómina', rateNoReq: 2 }), 'confirmada'); assert.notEqual(g({}, {}, s => { s.wealth.insts = []; for (const k in s.wealth) if (Array.isArray(s.wealth[k])) s.wealth[k] = s.wealth[k].filter(i => i?.name !== 'Banco X'); }), 'confirmada');
 });
 test('Lo que falta confirmar no tapa algo bueno y vigente, ni se calla', () => {
-  let s = base([[sav('A'), 200000]]); prod(s, { name: 'Fresca', rate: 9 }); prod(s, { name: 'Vieja', rate: 9.1, ...wait40 }); let x = by(D.myMoney(s), 'cuentas:'); assert.equal(x.status, 'hoy'); assert.match(x.steps[0], /Fresca/); assert.match(x.change, /confirmas Vieja/);
+  let s = base([[sav('A'), 200000]]); prod(s, { name: 'Fresca', rate: 9 }); prod(s, { name: 'Vieja', rate: 9.1, ...wait40 }); let x = by(D.myMoney(s), 'cuentas:'); assert.equal(x.status, 'hoy'); assert.match(x.steps[0], /Fresca/); assert.match(x.why, /confirmas Vieja/);
   s = base([[sav('A'), 200000]]); prod(s, { name: 'Req', rate: 12, req: 'Nómina' }); assert.match(by(D.myMoney(s), 'cuentas:').why, /No se consideró Req/);
 });
 test('"No necesitas hacer nada" solo cuando es cierto', () => { const k = s => D.myMoney(s).calm; assert.equal(k(C.emptyState()), 'vacio'); let s = base([[sav('A'), 200000]]); assert.equal(k(s), 'igual'); prod(s, { name: 'X', rate: 9, ...wait40 }); assert.equal(k(s), 'pendiente'); s = base([[sav('A'), 200000]]); prod(s, { name: 'X', rate: 9 }); D.snooze(s, by(D.myMoney(s), 'cuentas:')); assert.equal(k(s), 'oculto'); });

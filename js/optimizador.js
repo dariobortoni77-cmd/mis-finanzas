@@ -177,7 +177,7 @@ export function compare(s, { amount, days = 365, list = options(s), currentId = 
     if (o.rate == null) limits.push('Falta la tasa.');
     const stale = isStale(o, today);
     if (stale) limits.push(o.verified ? `Tasa verificada hace ${diffDays(o.verified, today)} días: confírmala.` : 'La tasa no tiene fecha de verificación.');
-    const held = o.held || 0, low = o.min && amount + held < o.min;
+    const held = o.held || 0, low = o.min && amount + held - (o.soon || 0) < o.min; // soon: lo que otro consejo pondría ahí; todavía no cuenta para el mínimo
     if (low) limits.push(`Pide mínimo ${pesos(o.min)}.`);
     if (o.promoEnd && o.promoEnd < today) limits.push('La promoción ya terminó.');
     if (o.termDays > days) limits.push(`Su plazo (${o.termDays} días) es mayor al que comparas.`);
@@ -260,7 +260,7 @@ export function split(s, { amount, days = 365, list = options(s), liquidMin = 0,
     const lock = g.o.termDays > 0 || (liquidVar && g.o.variable);
     let x = Math.min(left, g.cap, maxFor ? pos(maxFor(g.o, put)) : Infinity); if (lock) x = Math.min(x, lockable);
     x = r2(x); if (x <= 0 || g.per <= 0) continue;
-    if (g.o.min && (g.o.held || 0) + (put.get(g.o) || 0) + x < g.o.min) continue;
+    if (g.o.min && (g.o.held || 0) - (g.o.soon || 0) + (put.get(g.o) || 0) + x < g.o.min) continue;
     put.set(g.o, r2((put.get(g.o) || 0) + x)); left = r2(left - x); if (lock) lockable = r2(lockable - x);
   }
   const rows = [...put].map(([o, x]) => { const e = earn(o, x, days, m); return { o, amount: x, gain: pick(e), afterTax }; });
