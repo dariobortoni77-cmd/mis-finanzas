@@ -96,8 +96,8 @@ function save(st, c, r, now) {
   for (const [k, l] of before) if (l && days(l, c.date) > HOLES && pxOf(st, c.prov, k)[c.date]) st.got[`hueco:${c.prov}:${k}`] ||= l; // no se olvida hasta que llegue la serie
   for (const x of r.macro || []) if (inside(x.date)) { const o = st.macro[x.id] ||= {}, was = o[x.date]; if (was != null && was !== x.value) note(st, { on, key: x.id, what: 'serie', date: x.date, was, now: x.value }); o[x.date] = x.value; }
   if (c.op === 'day') for (const w of c.want) { const k = `${c.prov}:${w.key}:${c.date}`; if (pxOf(st, c.prov, w.key)[c.date]) { delete st.wait?.[k]; delete st.wait?.[`${c.prov}:${w.key}`]; } else miss(st, k, now, KEY_RETRY); }
-  // Una historia vacía no cuenta como recibida
-  if (c.op === 'series' || c.full) { const w = c.key || c.want[0].key, k = `${c.prov}:${w}`; if (r.px?.length) { st.got['series:' + k] = top; const f = c.full || c.from; if (!(st.got['desde:' + k] < f)) st.got['desde:' + k] = f; delete st.got['hueco:' + k]; delete st.wait[`${c.prov}:serie:${w}`]; } if (c.op === 'series' && !(last(pxOf(st, c.prov, w)) > shift(top, -HOLES))) miss(st, `${c.prov}:serie:${w}`, now, [24, 72, 240, 720]); }
+  // Una historia vacía no cuenta como recibida; tampoco si a la consulta del día solo le llegaron los últimos días: se pide aparte
+  if (c.op === 'series' || c.full) { const w = c.key || c.want[0].key, k = `${c.prov}:${w}`, short = c.full && days(r.px?.map(x => x.date).sort()[0] || top, top) <= HOLES; if (r.px?.length && !short) { st.got['series:' + k] = top; const f = c.full || c.from; if (!(st.got['desde:' + k] < f)) st.got['desde:' + k] = f; delete st.got['hueco:' + k]; delete st.wait[`${c.prov}:serie:${w}`]; } if (c.op === 'series' && !(last(pxOf(st, c.prov, w)) > shift(top, -HOLES))) miss(st, `${c.prov}:serie:${w}`, now, [24, 72, 240, 720]); }
   if (c.op === 'macro') for (const id of c.ids) { const k = `macro:${id}:${c.to}`; if (MACRO[id].every > 1 || st.macro[id]?.[c.to] != null || (st.wait?.[k]?.n || 0) >= MACRO_RETRY.length) st.got['macro:' + id] = c.to; else miss(st, k, now, MACRO_RETRY); if (r.macro?.some(x => x.id === id) && !(st.got['desde:macro:' + id] < c.from)) st.got['desde:macro:' + id] = c.from; }
   if (c.op === 'facts') { (st.facts ||= {})[c.key] = mergeFacts(st.facts[c.key], r.facts); st.got['facts:' + c.key] = c.date; }
   if (c.op === 'events') {
@@ -137,7 +137,7 @@ async function work(st, needs, now, { transport, providers = PROVIDERS, routes =
         delete st.cont[id];
         if (c.op === 'day' && !all.px?.length && r.empty && p.groups) { // día completo sin precios: ¿feriado o todavía no se publica?
           const k = `${p.id}:*${c.market}:${c.date}`; if (isClosed(st, p.id, c.market, c.date, now)) { (st.closed[c.market] ||= []).push(c.date); delete st.wait[k]; } else miss(st, k, now, DAY_RETRY, 24); moved = true;
-        } else { if (c.op === 'day' && p.groups) delete st.wait[`${p.id}:*${c.market}:${c.date}`]; save(st, c, all, now); if (rest) delete st.wait[rest]; }
+        } else { if (c.op === 'day' && p.groups) delete st.wait[`${p.id}:*${c.market}:${c.date}`]; save(st, c, all, now); if (rest) delete st.wait[rest]; if (c.full && !st.got[`series:${p.id}:${who}`]) moved = true; }
         done.push({ prov: c.prov, op: c.op, cost });
       } catch (e) {
         delete st.cont[id]; const bad = e?.message === 'formato', alone = PER_CALL.includes(e?.status) || bad && (!!who || c.op === 'events'); if (who) (ill[p.id] ||= new Set()).add(who);
