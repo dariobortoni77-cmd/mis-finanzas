@@ -30,9 +30,11 @@ export async function firma(endpoint, llaves, contacto, ahora) {
 const SERVICIOS = [/^[a-z0-9-]+\.push\.apple\.com$/, /^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/];
 export function revisaSuscripcion(x) {
   const extra = Object.keys(x || {}).filter(k => !['endpoint', 'keys', 'expirationTime'].includes(k)); if (extra.length) return 'Campo no permitido';
-  try { const u = new URL(x.endpoint); if (u.protocol !== 'https:' || u.port || u.username || !SERVICIOS.some(r => r.test(u.hostname)) || x.endpoint.length > 1000) return 'Servicio de avisos no permitido'; if (de64u(x.keys.p256dh).length !== 65 || de64u(x.keys.auth).length !== 16) return 'Llaves no válidas'; } catch { return 'Suscripción no válida'; }
+  try { const u = new URL(x.endpoint); if (u.protocol !== 'https:' || u.port || u.username || !SERVICIOS.some(r => r.test(u.hostname)) || x.endpoint.length > 1000) return 'Servicio de avisos no permitido'; if (de64u(x.keys.p256dh).length !== 65 || de64u(x.keys.p256dh)[0] !== 4 || de64u(x.keys.auth).length !== 16) return 'Llaves no válidas'; } catch { return 'Suscripción no válida'; }
   return null;
 }
+
+export const llaveValida = sus => S.importKey('raw', de64u(sus.keys.p256dh), { name: 'ECDH', namedCurve: 'P-256' }, false, []).then(() => true, () => false); // ¿es un punto real de la curva?
 
 // Formato declarativo: iOS 18.4 o posterior lo muestra aunque falle el código del dispositivo; en versiones anteriores lo lee avisos-sw.js
 export const mensaje = ({ id, titulo, cuerpo, ruta }) => JSON.stringify({ web_push: 8030, notification: { title: titulo, body: cuerpo, lang: 'es-MX', navigate: ruta, tag: id, silent: false } });

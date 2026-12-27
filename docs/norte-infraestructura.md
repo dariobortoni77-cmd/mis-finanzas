@@ -3,6 +3,8 @@
 Propuesta de integración. Todo corre en local con datos ficticios. Nada está publicado y no se usó ninguna clave real.
 El código está en `servicio/`; parte de `n3-proveedores-datos` sin modificar ningún archivo existente.
 
+> **Reemplazado en parte por `norte-mejoras.md`.** Ya no hay dirección pública ni reporte nocturno por defecto; los límites de avisos, los recordatorios y las cifras de consumo de abajo son de la primera versión.
+
 ## Cómo funciona
 
 1. Un servicio propio (Cloudflare Workers Free) descarga una vez al día datos **públicos**: todos los cierres de Estados Unidos, splits y dividendos, series de Banxico y una lista fija de emisoras mexicanas.

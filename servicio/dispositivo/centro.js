@@ -10,7 +10,7 @@ export const leido = x => (x.leido || 0) >= u(x.t, x.empeoro);
 export function recibe(c, items, ahora, prefs, fuentes = []) {
   const P = completa(prefs), m = new Map(c.l.map(x => [x.id, { ...x }])); for (const i of items) {
     if (P.temas[i.tema]?.modo === 'apagado') continue; const x = m.get(i.id), n = i.nivel || 0; if (!x) m.set(i.id, { id: i.id, tema: i.tema, prio: i.prio, titulo: i.titulo, cuerpo: i.cuerpo || '', nivel: n, t: Math.min(i.t || ahora, ahora), ...(i.ruta ? { ruta: i.ruta } : {}), ...(i.vivo ? { vivo: i.vivo } : {}) });
-    else { const peor = i.prio > x.prio || (x.nivel > 0 && n >= x.nivel * 1.5) || (x.resuelto && i.vivo && ahora - x.resuelto > 2 * DIA); Object.assign(x, { titulo: i.titulo, cuerpo: i.cuerpo || '' }); if (peor) Object.assign(x, { prio: i.prio, nivel: n, empeoro: ahora }); } }
+    else { const peor = i.prio > x.prio || (x.nivel > 0 && n >= x.nivel * 1.5) || (x.resuelto && i.vivo && ahora - x.resuelto > 2 * DIA); Object.assign(x, { titulo: i.titulo, cuerpo: i.cuerpo || '' }); if (x.solo && i.vivo) { x.resuelto = 0; x.recuperado = ahora; delete x.solo; } /* se deshizo el pago */ if (peor) Object.assign(x, { prio: i.prio, nivel: n, empeoro: ahora }); } }
   const hay = new Set(items.map(i => i.id)); for (const x of m.values()) if (x.vivo && fuentes.includes(x.vivo) && !hay.has(x.id) && estado(x, ahora) !== 'resuelto') { x.resuelto = ahora; x.solo = true; } // pagado o corregido: se resuelve solo
   return limpia({ v: 1, l: [...m.values()] }, ahora);
 }
@@ -30,8 +30,8 @@ export function limpia(c, ahora) { const v = x => ['pendiente', 'pospuesto'].inc
 // De dónde salen los avisos. pub: archivo de informes del servicio; pagos, atender: lo que ya calcula Norte con la bóveda abierta
 export function junta({ pub = { informes: [], avisos: [] }, pagos = [], atender = [], hoy }) {
   const n = f => Math.round((Date.parse(f) - Date.parse(hoy)) / 864e5), di = k => (k < 0 ? `venció hace ${-k} día${k === -1 ? '' : 's'}` : k === 0 ? 'vence hoy' : k === 1 ? 'vence mañana' : `vence en ${k} días`);
-  return [...pub.avisos.map(a => ({ id: 'm:' + a.id, tema: a.tema, prio: a.grav, nivel: a.nivel, t: a.t, titulo: TEXTO[a.clave]?.(a.dato) || 'Una fuente de datos necesita revisión.' })),
-    ...pub.informes.filter(i => i.tipo === 'semanal').map(i => ({ id: 'r:' + i.id, tema: 'reporte', prio: 1, t: i.hecho, titulo: 'Reporte semanal', cuerpo: 'Listo para leer.', ruta: '#reporte/' + i.id })),
+  const nuevo = t => t > Date.parse(hoy) - 60 * DIA; return [...pub.avisos.filter(a => nuevo(a.t)).map(a => ({ id: 'm:' + a.id, tema: a.tema, prio: a.grav, nivel: a.nivel, t: a.t, titulo: TEXTO[a.clave]?.(a.dato) || 'Una fuente de datos necesita revisión.' })),
+    ...pub.informes.filter(i => i.tipo === 'semanal' && nuevo(i.hecho)).map(i => ({ id: 'r:' + i.id, tema: 'reporte', prio: 1, t: i.hecho, titulo: 'Reporte semanal', cuerpo: 'Listo para leer.', ruta: '#reporte/' + i.id })),
     ...pagos.filter(p => n(p.fecha) <= 3).map(p => ({ id: `p:${p.id}:${p.fecha}`, tema: 'pagos', prio: n(p.fecha) <= 0 ? 3 : 2, titulo: p.nombre, cuerpo: di(n(p.fecha))[0].toUpperCase() + di(n(p.fecha)).slice(1), vivo: 'pagos', ruta: p.ruta })),
     ...atender.map(r => ({ id: 'a:' + r.id, tema: r.tema || 'pagos', prio: r.sev, titulo: r.titulo, cuerpo: r.cuerpo, vivo: 'atender', ruta: r.ruta }))];
 }

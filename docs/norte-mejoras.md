@@ -72,7 +72,7 @@ Al abrir Norte o cambiar un pago, el dispositivo escribe los avisos de los sigui
 | Riesgo | Protección |
 |---|---|
 | Extraños gastando la cuota | No hay dirección que llamar |
-| Robo del permiso del buzón | Solo da acceso al buzón. Máximo 4 dispositivos, 60 sobres y 3 avisos personales diarios por dispositivo. Podría alterar precios o avisos: revocar y crear otro |
+| Robo del permiso del buzón | Solo da acceso al buzón. Máximo 4 dispositivos, 60 sobres y, por dispositivo y día, 3 avisos con fecha y 2 con condición. Podría alterar precios o avisos: revocar y crear otro |
 | Archivo dañado o con datos de más | Se rechaza completo y Norte muestra el motivo |
 | Suscripción falsa que haga llamar a otro sitio | Solo se permiten los servicios de avisos de Apple, Google y Mozilla |
 | La app pide sin parar por un error | Máximo 150 solicitudes por hora por dispositivo |
@@ -81,3 +81,55 @@ Al abrir Norte o cambiar un pago, el dispositivo escribe los avisos de los sigui
 | El servicio se detiene | Norte lo indica al abrirse si lleva 48 horas sin señales |
 
 Pendiente por naturaleza: el permiso de GitHub puede vencer y habrá que renovarlo.
+
+## 7. Consumo completo [M, simulado con 11,500 empresas, iPhone y Mac]
+
+| Recurso | Día normal, máximo | Día de carga | Gratis al día [L] |
+|---|---|---|---|
+| Lecturas | 72,164 | 225,942 | 5,000,000 |
+| Escrituras | 281 | 1,792 | 100,000 |
+| Ejecuciones | 43 | 127 | 100,000 |
+| Duración (GB-s) | 5.5 | 16.3 | 13,000 |
+
+- Cloudflare guarda 47.7 MB. GitHub: máximo 111 solicitudes por hora de 5,000.
+- Primera descarga: 8.8 MB por dispositivo; después, unos 50 KB al día. Cada uno guarda 9.6 MB.
+- El buzón empieza en 15.7 MB y crece unos 35 MB al año.
+- Dos apps atascadas pidiendo cada 2 segundos: 300 solicitudes reales por hora entre ambas.
+- Un año simulado (130 empresas, 37 días con fallas): 73 de 73 pagos avisados, ningún aviso repetido.
+
+Son conteos en local. Cloudflare real puede medir distinto. No se midió el pico de memoria.
+
+## 8. Revisión independiente
+
+Otro agente, que no escribió el código, encontró 6 fallas altas, 8 medias y varias menores. Se corrigieron las 14 altas y medias, y las menores que afectaban avisos, consumo o seguridad. Hay 15 pruebas nuevas: todas fallan con el código anterior y pasan con el actual.
+
+Las más importantes: un buzón dañado bloqueaba a los demás dispositivos; un error 404 de GitHub borraba recordatorios; varias alertas podían ocupar el lugar de un pago; una alerta menor podía tapar una grave; un aviso rechazado no se reintentaba.
+
+Sigue abierto:
+- **Emisoras mexicanas.** El servicio debe usar una lista general. Si se ponen solo las tuyas, sabría cuáles sigues.
+- **Datos sin firma.** Quien robe un permiso del buzón puede alterar precios.
+- **Historial de GitHub.** Conserva los sobres viejos, cifrados, y sus fechas.
+- **Archivo borrado a mano en el buzón:** no se repone solo.
+- Un pago o alerta grave puede llegar dos veces si el servicio se corta justo al enviarlo. Se prefirió repetir a perder.
+
+## 9. Validar en menos tiempo
+
+| Qué | Antes | Ahora |
+|---|---|---|
+| Pruebas del servicio | Una tras otra | En paralelo, menos de un minuto [M] |
+| Un mes o un año de uso | Esperar | Segundos o un minuto, con reloj acelerado [M] |
+| Fallas raras | Esperar a que ocurran | Provocadas en cada prueba [M] |
+| Observación real | Siete noches fijas | Tres días con criterios de salida [E, propuesta] |
+
+**Puede adelantarse durante N2, sin Cloudflare y con tu autorización:** una respuesta real de cada proveedor y una página mínima para probar avisos en tu iPhone.
+**Solo lo muestra el tiempo real:** publicación después de medianoche, consumo contado por Cloudflare y entrega de Apple.
+**Criterios para los tres días:** ningún cierre perdido, ningún aviso repetido o perdido, menos de 5 % de la cuota y una recuperación tras un corte provocado. Si uno falla, se corrige y se reinician los tres días.
+N2 no se acorta: sigue como está.
+
+## 10. Pendiente
+
+1. Probar en un iPhone real: permiso, entrega, iPhone apagado y Atajos.
+2. Confirmar respuestas reales de Massive, EODHD (cobertura de México) y Banxico.
+3. Resultado de N2.
+4. Conectar el centro de avisos a la app, después de N3.
+5. Crear el buzón y sus permisos, y publicar el servicio. Requiere autorización.
