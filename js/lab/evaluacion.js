@@ -1,6 +1,7 @@
 // ¿El radar aporta valor? Se mide con reglas escritas antes, contra empresas elegidas al azar en las mismas fechas y contando todas las ideas.
 // Aquí no hay ninguna función que cambie reglas, límites ni estrategias: solo informa.
-import { days, shift, median } from './datos.js';
+import { days, shift, median, view } from './datos.js';
+import { INDEX } from './mundo.js';
 import { outcome, trade } from './virtual.js';
 import { ideas, protocol, statusOf, indexDecisions } from './registro.js';
 export const HORIZONS = [[91, '3 meses'], [182, '6 meses'], [365, '1 año'], [730, '2 años']];
@@ -76,19 +77,32 @@ export function needed(edge, spread, alpha) { for (let n = 3; n <= 200; n++) if 
 const place = l => { const s = l.map((x, i) => [x, i]).sort((a, b) => a[0] - b[0]), out = []; for (let i = 0; i < s.length;) { let j = i; while (j < s.length && s[j][0] === s[i][0]) j++; for (let k = i; k < j; k++) out[s[k][1]] = (i + j - 1) / 2; i = j; } return out; };
 // Cuánto más rindió la mitad de arriba que la de abajo, dando más peso a los extremos
 export function spreadOf(scores, rets) { const x = place(scores), m = mean(x), up = x.reduce((t, v) => t + Math.max(0, v - m), 0); return up ? x.reduce((t, v, i) => t + (v - m) / up * rets[i], 0) : null; }
+// Una acción tranquila cae menos cuando el mercado baja y sube menos cuando sube. Eso no es acertar: se resta. Lo detectó la revisión independiente:
+// sin esto, un mercado a la baja hacía parecer hábil al radar 6 a 8 de cada 100 veces, aunque no supiera nada.
+export const BETA = { sessions: 250, min: 60 };
+export function betaOf(v, key, idx = v.recent(INDEX, BETA.sessions + 1)) { // solo con precios anteriores a la fecha
+  const m = new Map(idx.map(x => [x.date, x.value])), s = v.recent(key, BETA.sessions + 1).filter(x => m.has(x.date)), a = [], b = []; for (let i = 1; i < s.length; i++) { a.push(s[i].value / s[i - 1].value - 1); b.push(m.get(s[i].date) / m.get(s[i - 1].date) - 1); }
+  if (a.length < BETA.min) return null; const x = mean(a), y = mean(b); let c = 0, w = 0; for (let i = 0; i < a.length; i++) { c += (a[i] - x) * (b[i] - y); w += (b[i] - y) ** 2; } return w > 0 ? c / w : null;
+}
+// Lo que rindió el mercado de más que lo seguro, en dólares: el tipo de cambio afecta igual a todas y no se mezcla aquí
+export function marketMove(ix, date, to) {
+  const s = ix.series(INDEX); if (!s) return null; const i = s.d.findIndex(d => d > date); let j = i; if (i < 0) return null; while (j + 1 < s.d.length && s.d[j + 1] <= to) j++; if (days(s.d[j], to) > 10) return null;
+  const div = (ix.st.events[INDEX]?.dividends || []).filter(x => x.ex > s.d[i] && x.ex <= s.d[j]).reduce((t, x) => t + x.amount, 0), T = ix.macro('tbill'), k = T.d.filter(d => d <= date).length, rate = k ? T.v[k - 1] / 100 : null; return { ret: (s.v[j] + div) / s.v[i] - 1 - (rate || 0) * days(s.d[i], s.d[j]) / 365, rate };
+}
 export function judgeOrder(lab, ix, asOf, { strategy } = {}) {
-  const P = protocol(lab), p = P.protocol, h = p.order.horizon, st = strategy || p.strategy, list = [], { k, at, next } = stage(lab, asOf, h), until = at || asOf; let free = null, lost = 0;
+  const P = protocol(lab), p = P.protocol, h = p.order.horizon, st = strategy || p.strategy, list = [], { k, at, next } = stage(lab, asOf, h), until = at || asOf; let free = null, lost = 0, noBeta = 0, noRate = false;
   // Solo fechas que no se enciman: así cada una es una prueba aparte
   for (const e of lab.log) {
     if (e.type !== 'revision' || !e.ranks?.[st] || free && e.date < free || shift(e.date, h) > until) continue;
-    const got = Object.entries(e.ranks[st]).map(([key, s]) => ({ s, o: trade(ix, { key, date: e.date, to: shift(e.date, h), amt: p.amount, asOf: until, costs: P.costs }) })), l = got.filter(x => x.o.ret != null); lost += got.length - l.length; if (l.length < 15) continue; free = shift(e.date, h);
-    const r = spreadOf(l.map(x => x.s), l.map(x => x.o.ret)); if (r == null) continue; const top = [...l].sort((a, b) => b.s - a.s).slice(0, Math.ceil(l.length / 5)); list.push({ date: e.date, n: l.length, spread: r, top: mean(top.map(x => x.o.ret)) - mean(l.map(x => x.o.ret)) });
+    const got = Object.entries(e.ranks[st]).map(([key, s]) => ({ key, s, o: trade(ix, { key, date: e.date, to: shift(e.date, h), amt: p.amount, asOf: until, costs: { ...P.costs, gain: 0 } }) })), l = got.filter(x => x.o.ret != null); lost += got.length - l.length; if (l.length < 15) continue; const mk = marketMove(ix, e.date, shift(e.date, h)); if (!mk) continue; free = shift(e.date, h);
+    noRate ||= mk.rate == null; const v = view(ix, e.date), idx = v.recent(INDEX, BETA.sessions + 1); for (const x of l) { const b = betaOf(v, x.key, idx); if (b == null) noBeta++; x.r = x.o.ret - (b ?? 1) * mk.ret; }
+    const r = spreadOf(l.map(x => x.s), l.map(x => x.r)); if (r == null) continue; const top = [...l].sort((a, b) => b.s - a.s).slice(0, Math.ceil(l.length / 5)); list.push({ date: e.date, n: l.length, spread: r, raw: spreadOf(l.map(x => x.s), l.map(x => x.o.ret)), top: mean(top.map(x => x.r)) - mean(l.map(x => x.r)) });
   }
-  const alpha = p.alpha / 2 / p.reviews.length, t = tTest(list.map(x => x.spread)), out = { strategy: st, list, lost, alpha, t, top: mean(list.map(x => x.top)), at, next };
+  const alpha = p.alpha / 2 / p.reviews.length, t = tTest(list.map(x => x.spread)), out = { strategy: st, list, lost, noBeta, noRate, alpha, t, top: mean(list.map(x => x.top)), at, next };
   if (!list.length) return { ...out, verdict: 'sin_datos', why: 'Ninguna revisión ha cumplido tres meses.' };
   if (!k || t.n < 6) return { ...out, verdict: 'pronto', why: k ? 'Hay menos de seis períodos independientes.' : `Se acordó no concluir antes del ${next.date}. Faltan ${next.left} meses.` };
   const q = tCrit(alpha, t.n - 1), lo = t.mean - q * (t.se || 0), hi = t.mean + q * (t.se || 0), verdict = lo > 0 ? 'aporta' : hi < 0 ? 'resta' : hi < p.useful * h / 365 ? 'no_aporta' : 'no_se_sabe';
-  return { ...out, lo, hi, verdict, why: { aporta: 'Las mejor calificadas rindieron más que las demás, por encima de lo que explicaría la suerte.', resta: 'Las mejor calificadas rindieron menos que las demás.', no_aporta: `Aun en el mejor caso, su orden daría menos de ${p.useful * 100} puntos al año.`, no_se_sabe: 'Su orden todavía no se distingue de uno hecho al azar.' }[verdict] };
+  return { ...out, lo, hi, verdict, why: { aporta: 'Las mejor calificadas rindieron más que las demás, por encima de lo que explicarían la suerte y el movimiento del mercado.', resta: 'Las mejor calificadas rindieron menos que las demás.', no_aporta: `Aun en el mejor caso, su orden daría menos de ${p.useful * 100} puntos al año.`, no_se_sabe: 'Su orden todavía no se distingue de uno hecho al azar.' }[verdict] };
 }
 
 // ---------- Qué se puede aprender ----------

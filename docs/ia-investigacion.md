@@ -63,7 +63,7 @@ Precios oficiales consultados el 27 de diciembre de 2026: Haiku 5.5 $0.10 y $0.5
 | 3 al mes, lo que resultó en tres años simulados | 1.1 | 20 |
 | 10 al mes | 3.7 | 67 |
 
-Las cantidades de texto son estimadas; hay que medirlas con reportes reales. El uso real dependerá de cuántas empresas sigas. **$100 MXN al mes alcanzan para unas 10 investigaciones apartando siempre el máximo.**
+Las cantidades de texto son estimadas; hay que medirlas con reportes reales. El uso real dependerá de cuántas empresas sigas. **Con $100 MXN al mes caben al menos 10 investigaciones, aunque todas costaran el máximo.**
 
 ### Control del gasto
 
