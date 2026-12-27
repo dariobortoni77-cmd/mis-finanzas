@@ -105,19 +105,23 @@ function doneNow(s, m, asOf) {
 export function situation(s, asOf = todayStr()) {
   const h = record(s, asOf), lay = K.layers(s, asOf), act = G.activeLimits(s), L = act?.values || {}, p = prefs(s), du = duties(s, asOf, lay), missing = [];
   const fi = fixed(s, 'ingreso', asOf), fe = fixed(s, 'gasto', asOf);
-  const income = h.income && (h.income.high > 0 || !(fi > 0)) ? { ...h.income, from: 'historial' } : fi > 0 ? { low: fi, mid: fi, high: fi, avg: fi, irregular: false, from: 'fijos' } : null;
+  const unsure = h.income && !(h.income.high > 0) && h.extraGuessed && !(fi > 0);
+  const income = unsure ? null : h.income && (h.income.high > 0 || !(fi > 0)) ? { ...h.income, from: 'historial' } : fi > 0 ? { low: fi, mid: fi, high: fi, avg: fi, irregular: false, from: 'fijos' } : null;
   // Lo indispensable: lo mayor entre lo que declaraste y lo que se ve en tus registros
   const need = Math.max(L.essential || 0, h.need || 0, h.months ? 0 : fe || 0) || null;
   const em = G.emergency(s, L, lay), target = R.cfg(s, 'target') || null;
-  if (!income) missing.push('Tus ingresos: registra lo que recibes o da de alta un ingreso fijo.');
+  if (unsure) missing.push('Falta confirmar tus ingresos: los que registraste parecen de una sola vez. Ábrelos en Movimientos y marca los que se repiten.');
+  else if (!income) missing.push('Tus ingresos: registra lo que recibes o da de alta un ingreso fijo.');
   else if (h.months < MIN_MONTHS) missing.push(`Historial: ${h.months ? `llevas ${h.months} ${h.months === 1 ? 'mes completo' : 'meses completos'}` : 'aún no hay un mes completo'}. Con ${MIN_MONTHS} se empieza a ver qué es normal y con ${GOOD_MONTHS} aparecen los gastos ocasionales.`);
   else if (h.months < GOOD_MONTHS) missing.push(`Historial: llevas ${h.months} meses completos. Con ${GOOD_MONTHS} aparecen los gastos ocasionales.`);
   if (h.empty) missing.push(`Hay ${h.empty} ${h.empty === 1 ? 'mes sin registros' : 'meses sin registros'}: no se cuentan como meses de ingreso cero.`);
   if (need == null) missing.push('Tus gastos indispensables.');
-  if (h.extraGuessed && h.extra > 0) missing.push(`Se tomaron ${$(h.extra)} como ingresos de una sola vez y no cuentan como parte de tu mes. Si alguno se repite, ábrelo en Movimientos y márcalo.`);
+  if (!unsure && h.extraGuessed && h.extra > 0) missing.push(`Se tomaron ${$(h.extra)} como ingresos de una sola vez y no cuentan como parte de tu mes. Si alguno se repite, ábrelo en Movimientos y márcalo.`);
   // El fondo se calcula con lo que declaraste: si en la realidad gastas más, alcanza para menos meses
   const under = h.months >= MIN_MONTHS && L.essential > 0 && h.need > L.essential * 1.01 ? { declared: L.essential, seen: h.need, target: r2(h.need * (L.emergencyMonths || 0)) } : null;
   if (under) missing.push(`En tus límites pusiste ${$(under.declared)} de gastos indispensables, pero un mes típico tuyo es de ${$(under.seen)}. Con ese gasto tu fondo tendría que ser de ${$(under.target)}.`);
+  const loose = sum(lay.rows.filter(r => r.block === 'ahorro' && r.purpose === 'libre'), r => r.amt);
+  if (em.missing > 0 && loose > 0) missing.push(`Tienes ${$(loose)} en ahorro sin destino. Si son de tu fondo de emergencia, asígnalos en "Tu dinero": mientras no lo hagas, se seguirá pidiendo completo.`);
   if (em.target == null) missing.push('Tu fondo de emergencia: elige un escenario y apruébalo en tus límites.');
   if (!p.order) missing.push('Qué es primero para ti: ordena tus objetivos.');
   if (!target || !p.years) missing.push('Cuánto patrimonio quieres tener y en cuántos años: sin eso no se sabe cuánto hace falta invertir.');

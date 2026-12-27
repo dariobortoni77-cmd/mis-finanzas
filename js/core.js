@@ -426,16 +426,22 @@ export function matchRecurring(s, from, to) {
 export const pendingRecurring = (s, from, to) => matchRecurring(s, from, to).pending;
 
 // ---------- Mes ----------
-// Ingresos que no se repiten (bono, regalo, venta de algo, utilidades sueltas, préstamo que te devuelven).
-// Manda lo que tú marques en el movimiento (t.once). Sin marca: sueldo y apoyos se repiten; los demás solo si
-// están ligados a un ingreso fijo o aparecieron en al menos 3 meses y en más de 3 de cada 4 meses registrados.
+// Ingresos que no se repiten (bono, regalo, venta de algo, préstamo que te devuelven). Manda lo que tú marques (t.once).
+// Sin marca, se deduce con criterios de esta app, y las pantallas lo avisan. Se repite lo que:
+//   · es sueldo o apoyo, está ligado a un ingreso fijo o su categoría tiene uno activo
+//   · llegó en al menos 3 meses y en más de 3 de cada 4 registrados
+//   · llegó en 2 meses o más y no tienes otra fuente que se repita (ingresos variables)
+// Dentro de eso, un depósito mayor a 3 veces lo usual de su categoría se toma como de una sola vez.
 export const STEADY_CATS = ['Sueldo', 'Apoyo familiar', 'Negocio – sueldo'];
 export function extraIncome(s, asOf = todayStr()) {
   const l = liveTx(s).filter(t => t.kind === 'ingreso' && t.date <= asOf), cur = monthOf(asOf), from = monthOf(addDays(asOf, -365)), done = t => monthOf(t.date) < cur && monthOf(t.date) >= from;
-  const all = new Set(liveTx(s).filter(t => ['ingreso', 'gasto'].includes(t.kind) && t.date <= asOf && done(t)).map(t => monthOf(t.date))).size, seen = {};
-  for (const t of l) if (done(t) && t.once !== true) (seen[t.cat] ||= new Set()).add(monthOf(t.date));
-  const steady = c => STEADY_CATS.includes(c) || ((seen[c]?.size || 0) >= 3 && seen[c].size > all * 0.75);
-  return new Set(l.filter(t => (t.once != null ? t.once : !t.recur && !steady(t.cat))).map(t => t.id));
+  const all = new Set(liveTx(s).filter(t => ['ingreso', 'gasto'].includes(t.kind) && t.date <= asOf && done(t)).map(t => monthOf(t.date))).size, seen = {}, amts = {};
+  for (const t of l) if (t.once !== true) { (amts[t.cat] ||= []).push(t.amt); if (done(t)) (seen[t.cat] ||= new Set()).add(monthOf(t.date)); }
+  const fixed = new Set(s.recurring.filter(r => !r.del && r.active && r.kind === 'ingreso').map(r => r.cat)), n = c => seen[c]?.size || 0;
+  const steady = c => STEADY_CATS.includes(c) || fixed.has(c) || (n(c) >= 3 && n(c) > all * 0.75);
+  const none = !l.some(t => t.once !== true && (t.once === false || t.recur || steady(t.cat)));
+  const usual = c => { const a = (amts[c] || []).slice().sort((x, y) => x - y); return a.length >= 3 ? a[(a.length - 1) >> 1] : Infinity; };
+  return new Set(l.filter(t => (t.once != null ? t.once : !t.recur && (!(steady(t.cat) || (none && n(t.cat) >= 2)) || t.amt > usual(t.cat) * 3))).map(t => t.id));
 }
 export function monthStats(s, ym, uptoDay = null) {
   const from = monthStart(ym);
@@ -469,7 +475,7 @@ export function monthStats(s, ym, uptoDay = null) {
 // Cuánto sumaste este mes a una asignación (capas.js guarda en was cómo empezó el mes)
 export const freshOf = (p, ym) => (p.kind === 'compromiso' || p.goal ? 0 : Math.max(0, r2((p.amt || 0) - (p.was?.ym === ym ? p.was.amt : p.at && monthOf(ymd(new Date(p.at))) === ym ? 0 : p.amt || 0))));
 export function setAside(s, date = todayStr(), first = null) {
-  const b = balances(s, date), out = { acc: {}, daily: { compromiso: 0, emergencia: 0, oportunidad: 0 }, pat: { compromiso: 0, emergencia: 0, oportunidad: 0 }, short: [] }, left = {}; let fresh = 0;
+  const b = balances(s, date), out = { acc: {}, daily: { compromiso: 0, emergencia: 0, oportunidad: 0 }, pat: { compromiso: 0, emergencia: 0, oportunidad: 0 }, opp: {}, short: [] }, left = {}; let fresh = 0;
   const ok = a => a && !a.archived && a.liq !== 'congelada' && ['debito', 'efectivo', 'ahorro', 'inversion'].includes(a.type);
   for (const a of s.accounts) if (ok(a)) left[a.id] = Math.max(0, b[a.id] || 0);
   // Tarjetas y gastos fijos del mes salen primero del dinero cotidiano
@@ -477,7 +483,7 @@ export function setAside(s, date = todayStr(), first = null) {
   const l = (s.wealth?.plans || []).filter(p => !p.del && !p.done && !p.goal), rank = { compromiso: 0, emergencia: 1, oportunidad: 2 };
   for (const p of l.sort((x, y) => rank[x.kind] - rank[y.kind] || (x.kind === 'compromiso' ? String(x.date).localeCompare(String(y.date)) : 0) || x.at - y.at)) {
     const a = accById(s, p.acc), x = r2(Math.min(left[p.acc] || 0, p.amt || 0)), g = a?.block === 'cotidiano' ? out.daily : a?.block === 'patrimonio' ? out.pat : null;
-    if (x > 0) { left[p.acc] = r2(left[p.acc] - x); out.acc[p.acc] = r2((out.acc[p.acc] || 0) + x); if (g) g[p.kind] = r2(g[p.kind] + x); }
+    if (x > 0) { left[p.acc] = r2(left[p.acc] - x); out.acc[p.acc] = r2((out.acc[p.acc] || 0) + x); if (p.kind === 'oportunidad') out.opp[p.acc] = r2((out.opp[p.acc] || 0) + x); if (g) g[p.kind] = r2(g[p.kind] + x); }
     if (p.amt > x) out.short.push({ kind: p.kind, acc: p.acc, block: a?.block, date: p.date, name: p.name, at: p.at, missing: r2(p.amt - x) });
     if (a?.block === 'cotidiano') fresh = r2(fresh + Math.min(x, freshOf(p, monthOf(date))));
   }

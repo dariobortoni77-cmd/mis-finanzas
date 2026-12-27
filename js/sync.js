@@ -55,7 +55,14 @@ function unionBy(a = [], b = [], pick) {
 // Si la app se configuró de nuevo (aun desde una versión anterior, que no deja la marca), lo de antes de ese día tampoco vuelve.
 const born = s => { const t = Date.parse((s.created || '') + 'T00:00:00'); return t > 0 ? t - 864e5 : 0; };
 const history = (win, w) => { const W = win.setupDone ? Math.max(win.wealth?.cfg?.wiped?.v || 0, born(win)) : win.resetAt || 0, keep = l => (l || []).filter(x => (x.at || 0) > W); return { limits: keep(w?.limits), journal: keep(w?.journal) }; };
-export const keepHistory = (next, prev) => (prev?.wealth && next.setupDone ? { ...next, wealth: mergeWealth(next.wealth, { refs: [], reserves: [], products: [], cfg: {}, ...history(next, prev.wealth) }) } : next);
+// Las referencias que contaban antes de restaurar (la vigente y las que seguían en espera) cuentan 7 días más:
+// un respaldo tampoco libera dinero de golpe
+const refsBefore = (next, prev) => {
+  const t = Date.now(), by = l => (l || []).slice().sort((a, b) => a.at - b.at), now = by(next.wealth?.refs).at(-1)?.id, l = by(prev.wealth.refs);
+  const out = (prev.wealth.cfg?.refsBefore?.v || []).concat(l.map((r, i) => ({ at: l[i + 1]?.at ?? t, ref: r }))).filter(x => !x.ref.off && x.ref.id !== now && x.at + 7 * 864e5 > t);
+  return out.length ? { refsBefore: { v: out, date: null, upd: t } } : {};
+};
+export const keepHistory = (next, prev) => (prev?.wealth && next.setupDone ? { ...next, wealth: mergeWealth(next.wealth, { refs: [], reserves: [], products: [], cfg: refsBefore(next, prev), ...history(next, prev.wealth) }) } : next);
 function adopt(win, lose) {
   const R = win.resetAt || 0;
   const ids = new Set((win.tx || []).map(t => t.id));

@@ -67,10 +67,12 @@ export const protectMode = s => (protectChoice(s) === 'nominal' && held(s, 'prot
 // hacia atrás a los 7 días; arreglar la primera captura en 24 horas también, sin marcarla.
 function rates(s, at = Date.now()) {
   const cur = inflation(s), log = factLog(s).infl || [], marks = log.filter(x => x.mark && x.at + HOLD <= at);
-  const l = log.filter(r => !r.mark && r.v != null).map(r => ({ id: r.id, at: r.at, seed: r.seed, d: C.ymd(new Date(r.at)), v: r.v }));
+  let l = log.filter(r => !r.mark && r.v != null).map(r => ({ id: r.id, at: r.at, seed: r.seed, d: C.ymd(new Date(r.at)), v: r.v }));
+  // Cada equipo anota la cifra que ya tenía. Si no coincidían, el pasado se mide con la mayor y las demás no abren tramo
+  const seeds = l.filter(r => r.seed); if (seeds.length > 1) { const top = Math.max(...seeds.map(r => r.v)); l = l.filter(r => !r.seed || r === seeds[0]); seeds[0].v = top; }
   if (!l.length || l.at(-1).v !== cur) l.push({ id: null, at, d: C.ymd(new Date(at)), v: cur });
   if (l.length > 1 && !l[0].seed && l[1].at - l[0].at < GRACE && (l[1].v >= l[0].v || at - l[1].at >= HOLD)) l[0].v = l[1].v;
-  for (let i = l.length - 1; i > 0; i--) if (marks.some(m => m.mark === l[i].id)) l[i - 1].v = l[i].v;
+  for (let i = l.length - 1; i > 0; i--) if (marks.some(m => m.mark === l[i].id && !l.some(r => r.at > l[i].at && r.v > l[i].v && r.at < m.at + HOLD))) l[i - 1].v = l[i].v; // si volviste a una cifra mayor, no era un error
   return l;
 }
 // Cuánto creció con la inflación entre dos días, usando la cifra vigente en cada tramo
@@ -239,8 +241,10 @@ function sinceSplit(s, ref, gains) {
 // Capital protegido con una referencia: lo que tenías ese día (o el monto mayor que elijas) + aportaciones − retiros de capital
 // Referencias anteriores que todavía cuentan: cambiarla (o quitarla) no libera dinero hasta 7 días después
 export function heldRefs(s, at = Date.now()) {
-  const l = refHistory(s);
-  return l.filter((r, i) => !r.off && l[i + 1] && l[i + 1].at + HOLD > at).map(r => ({ ...r, until: l[l.indexOf(r) + 1].at + HOLD }));
+  const l = refHistory(s), now = activeRef(s)?.id;
+  // Las que sustituyó un respaldo restaurado también cuentan 7 días
+  const back = (cfg(s, 'refsBefore') || []).filter(x => x.at + HOLD > at && x.ref.id !== now && !l.some(r => r.id === x.ref.id)).map(x => ({ ...x.ref, until: x.at + HOLD }));
+  return back.concat(l.filter((r, i) => !r.off && l[i + 1] && l[i + 1].at + HOLD > at).map(r => ({ ...r, until: l[l.indexOf(r) + 1].at + HOLD })));
 }
 export function protectedBase(s, ref, asOf = todayStr(), infl = null) {
   const grow = d => inflated(s, d, asOf);
@@ -474,7 +478,8 @@ export function checkWithdraw(s, { acc, to, amt, date = todayStr() }) {
   const covered = pos(r2(left - (d.reserveShort || 0)));
   const max = d.available == null ? null : r2(d.available + covered);
   // De esta cuenta en particular: lo apartado para otra cosa no se toca
-  const busy = C.setAside(s).acc[acc] || 0, freeHere = pos(r2((C.balances(s)[acc] || 0) - busy)), over = amt > freeHere + 0.001 && busy > 0 ? r2(amt - freeHere) : 0;
+  const set = C.setAside(s), busy = r2((set.acc[acc] || 0) - Math.min(covered, set.opp[acc] || 0)), // lo reservado para disfrutar va antes que las oportunidades
+     freeHere = pos(r2((C.balances(s)[acc] || 0) - busy)), over = amt > freeHere + 0.001 && busy > 0 ? r2(amt - freeHere) : 0;
   const use = Math.min(amt, covered);
   return { errs, max, over, freeHere, touches: max == null ? amt : pos(r2(amt - max)), undetermined: max == null, fromReserve: use, tx: { kind: 'transfer', sub: 'retiro_rend', acc, to, amt, date, desc: 'Rendimientos para disfrutar', ...(use > 0 ? { fromReserve: use } : {}) } };
 }

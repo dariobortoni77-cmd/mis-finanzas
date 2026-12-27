@@ -114,6 +114,31 @@ test('M10: configurar de nuevo desde la 1.9 no revive límites viejos', () => {
   const b = cp(base()); b.created = ago(400); b.resetAt = Date.now(); assert.equal(merge(s, b).wealth.limits.length, s.wealth.limits.length, 'restaurar una copia vieja sí los conserva');
 });
 
+// ---------- Segunda vuelta del revisor ----------
+test('N1: marcar un error y volver a la cifra anterior no libera dinero', () => {
+  const run = mark => { const s = five(); older(s, 3); s.settings.infl.pct = 0; G.track(s); if (mark) G.markCorrection(s, G.waiting(s).find(w => w.key === 'infl').id, 'error'); older(s, 1); s.settings.infl.pct = 5; G.track(s); older(s, 8); return enjoy(s); };
+  assert.equal(run(true), run(false), 'la marca no cambia nada'); assert.ok(run(true) < enjoy(five()) + 100, 'solo cuenta el día que estuvo en 0%');
+});
+test('N2: un equipo atrasado con otra inflación no reescribe el pasado', () => {
+  for (const pct of [3, 0]) for (const first of [true, false]) { const a = five(), was = enjoy(a), b = cp(a); b.wealth.limits = []; b.settings.infl = { pct, date: ago(9) }; G.track(b, true); b.wealth.limits = b.wealth.limits.map(r => ({ ...r, id: r.id + 'b', at: r.at + (first ? -5 : 5) * 1000 })); a.stamps = { settings: 5 }; b.stamps = { settings: 1 }; a.savedAt = 2; b.savedAt = 1; const m = merge(a, b); assert.equal(m.settings.infl.pct, 5); assert.ok(enjoy(m) <= was + .01, `${pct} ${enjoy(m)}`); }
+});
+test('N3: restaurar un respaldo con otra referencia (o sin ella) también espera 7 días', () => {
+  const s = five(); delete s.accounts[2].capKnown; s.accounts[2].capUnknown = true; const none = cp(s), late = cp(s); R.setReference(late, { capital: 500000, date: ago(11) }); R.setReference(s, { capital: 500000, date: ago(1825) }); const was = enjoy(s);
+  assert.ok(enjoy(late) > was); const x = keepHistory(late, s); assert.ok(enjoy(x) <= was + .01); assert.equal(R.activeRef(x).id, R.activeRef(late).id, 'manda la restaurada');
+  const y = keepHistory(none, s); R.setReference(y, { capital: 500000, date: ago(11) }); assert.ok(enjoy(y) <= was + .01); assert.ok(enjoy(keepHistory(late, y)) <= was + .01, 'dos restauraciones');
+  const q = cp(s); R.setReference(q, { capital: 500000, date: ago(11) }); const w = keepHistory(none, q); R.setReference(w, { capital: 500000, date: ago(11) }); assert.ok(enjoy(w) <= was + .01, 'la que seguía en espera tampoco se pierde');
+  x.wealth.cfg.refsBefore.v[0].at -= 8 * DAY; assert.ok(enjoy(x) > was);
+});
+test('N4: ingresos variables sin otra fuente sí cuentan; un depósito enorme no', () => {
+  const v = months(base(), 6, { inc: i => (i % 2 ? 40000 : 0), cat: 'Otros ingresos' }); assert.ok(P.record(v).income.mid > 0); assert.equal(P.record(v).extra, 0);
+  assert.equal(P.record(months(base(), 2, { inc: 20000, cat: 'Negocio – utilidades' })).income.mid, 20000);
+  const f = months(base(), 6, { inc: 20000 }); for (const i of [1, 4]) tx(f, 'ingreso', 'deb', 8000, ym(i) + '-09', { cat: 'Otros ingresos' }); assert.equal(P.record(f).extra, 16000); f.recurring.push({ id: 'q', name: 'Renta que cobro', kind: 'ingreso', amt: 8000, cat: 'Otros ingresos', freq: 'monthly', day: 9, active: true }); assert.equal(P.record(f).extra, 0);
+  const c = months(base(), 6, { inc: 20000, need: 18000, fun: 0 }); for (let i = 6; i; i--) tx(c, 'ingreso', 'deb', 500, ym(i) + '-05', { cat: 'Otros ingresos' }); tx(c, 'ingreso', 'deb', 120000, ym(3) + '-10', { cat: 'Otros ingresos' }); assert.equal(P.record(c).main.name, 'Sueldo'); assert.equal(P.record(c).extra, 120000); assert.ok(Math.abs(parcial(c).gap - 17500) < 1);
+});
+test('N4: si solo hay un ingreso suelto se pide confirmarlo, no se dice que ganas $0', () => { const s = months(base(), 3, { inc: 0 }); tx(s, 'ingreso', 'deb', 50000, ym(2) + '-04', { cat: 'Otros ingresos' }); const z = P.situation(s); assert.equal(z.state, 'sin_datos'); assert.ok(/confirmar/.test(z.missing[0])); });
+test('N5: el ahorro sin destino se menciona mientras falte el fondo', () => { const s = lim(months(base(), 6)); start(s, 'aho', 36000); assert.ok(P.situation(s).missing.some(m => /36,000 en ahorro sin destino/.test(m))); K.savePlan(s, { kind: 'emergencia', amt: 36000, acc: 'aho' }); assert.ok(!P.situation(s).missing.some(m => /sin destino/.test(m))); });
+test('N6: lo ya reservado para disfrutar se puede retirar aunque el resto sea para oportunidades', () => { const s = pesos(base()); start(s, 'c1', 100000); tx(s, 'rendimiento', 'c1', 10000, ago(5)); assert.ok(!R.reserve(s, 5000).err); K.savePlan(s, { kind: 'oportunidad', amt: 110000, acc: 'c1' }); assert.equal(K.layers(s).by.disfrutar, 5000); assert.equal(R.checkWithdraw(s, { acc: 'c1', to: 'deb', amt: 5000 }).over, 0); assert.ok(R.checkWithdraw(s, { acc: 'c1', to: 'deb', amt: 6000 }).over > 0); assert.ok(R.withdraw(s, { acc: 'c1', to: 'deb', amt: 5000 }).saved); });
+
 // ---------- Plazos y lo ya hecho este mes ----------
 test('M2: el plazo se cumple: 6 meses son 6 meses', () => {
   const s = months(base(), 6); lim(s); P.setPrefs(s, { order: ORD, pace: 6 }); const got = []; let has = 0, d = T;

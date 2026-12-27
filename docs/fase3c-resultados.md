@@ -63,7 +63,7 @@ Otro agente revisó la rama completa. Cada defecto corregido tiene su prueba en 
 |---|---|
 | El fondo guardado en el patrimonio se ofrecía para disfrutar | Lo apartado para emergencias, compromisos u oportunidades se descuenta en todas las secciones |
 | Lo apartado en débito seguía "disponible para gastar" | Se resta en una línea propia |
-| Una venta o herencia contaba como sueldo | Cada ingreso dice si se repite. Sin marca: sueldo y apoyos sí; los demás solo si llegan en al menos 3 meses y en más de 3 de cada 4 |
+| Una venta o herencia contaba como sueldo | Cada ingreso dice si se repite. Sin marca: sueldo y apoyos sí; los demás según qué tan seguido llegan |
 | Bajar la inflación liberaba dinero | Cada cifra cuenta desde el día en que se registra; dejar de proteger el poder de compra o cambiar la referencia espera 7 días |
 | Ingreso y rendimientos llenaban la misma necesidad | Primero los rendimientos; el ingreso pide solo el resto |
 | El plazo en meses nunca terminaba | Corre desde el día en que se eligió |
@@ -73,6 +73,18 @@ Otro agente revisó la rama completa. Cada defecto corregido tiene su prueba en 
 | El mismo ahorro cubría fondo y meta | Solo cubre uno |
 | Se proponía poner el fondo a plazo | Solo lugares sin plazo |
 | Secciones con mensajes distintos | Un solo aviso del fondo incompleto y un solo cálculo para disfrutar |
+
+Después intentó romper las correcciones y encontró siete casos más, también corregidos y con prueba:
+
+| Caso | Regla |
+|---|---|
+| Marcar "fue un error" y volver a la cifra anterior liberaba dinero | Si vuelves a una cifra mayor, la marca no cambia el pasado |
+| Un equipo atrasado con otra inflación reescribía el pasado al sincronizar | Entre cifras iniciales distintas se usa la mayor |
+| Restaurar un respaldo evitaba la espera de la referencia | Las referencias anteriores cuentan 7 días más |
+| Ingresos variables daban un mes de $0 | Si no hay otra fuente, cuentan desde 2 meses. Con uno solo se pide confirmarlo |
+| Un depósito enorme pasaba por ingreso habitual | Más de 3 veces lo usual de su categoría se toma como de una sola vez |
+| El ahorro sin destino se pedía otra vez sin explicar | Se avisa cuánto hay para que lo asignes |
+| Lo reservado para disfrutar chocaba con oportunidades | Lo reservado va primero. Registrar un retiro de dinero apartado pide confirmar |
 
 Respaldo y regreso a la versión anterior: `docs/respaldo-y-recuperacion.md`.
 
@@ -100,7 +112,8 @@ Primera entrega sugerida: tasas oficiales y precios de cierre, con una explicaci
 - Lo ya invertido en negocios solo lo limita el tope de negocios.
 - La app no puede saber si un dato capturado es cierto. La espera impide cambiarlo por impulso, no mentir desde el principio.
 - La app no puede saber si la inflación que escribes es la oficial. Si desde el principio capturas una cifra baja, protegerá de menos.
-- Un ingreso sin marca se clasifica por su categoría y su frecuencia; puede equivocarse. Se corrige al editarlo.
+- Un ingreso sin marca se clasifica por su categoría y su frecuencia; puede equivocarse. Por ejemplo, un bono registrado como "Sueldo" cuenta como sueldo. Se corrige al editarlo.
+- Borrar todos los datos también borra la espera de 7 días.
 - El reparto depende de que los gastos estén bien clasificados como indispensables o no.
 - La práctica usa promedios mensuales de un solo mercado, en dólares y sin dividendos.
 - Borrar el último registro del diario directamente del archivo no se detecta.

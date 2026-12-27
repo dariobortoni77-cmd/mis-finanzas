@@ -878,6 +878,7 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
       if (isNew && x.kind === 'transfer' && x.sub === 'retiro_rend') {
         const c = W3.withdrawInfo(x);
         if (c.touches > 0 && !dupOk) { dupOk = true; $('#te', sh).textContent = (c.undetermined ? 'Aún no se sabe cuánto es rendimiento: podría ser capital.' : `${fmt(c.touches)} de ese monto saldrían del dinero que proteges.`) + ' Toca Guardar otra vez para confirmar.'; return; }
+        if (c.over > 0 && !dupOk) { dupOk = true; $('#te', sh).textContent = `${fmt(c.over)} de ese monto ya están apartados para emergencias, compromisos u oportunidades. Toca Guardar otra vez para confirmar.`; return; }
         if (c.fromReserve > 0) x.fromReserve = c.fromReserve;
       }
       if (isNew) {
