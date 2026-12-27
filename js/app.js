@@ -74,14 +74,15 @@ function save(fromSync = false) {
 // La configuración (incluida la llave de GitHub) vive cifrada en la bóveda
 const syncCfg = () => CFG;
 const setSyncCfg = c => { if (!DEK) return; CFG = c || null; persist(VSYNC, 'sync', CFG); };
-let syncT, syncing = false, renderAfterSheet = false, lastInbox = 0;
+let syncT, syncing = false, syncAgain = false, renderAfterSheet = false, lastInbox = 0;
 function scheduleSync(ms = 2500) { if (!syncCfg()) return; clearTimeout(syncT); syncT = setTimeout(syncNow, ms); }
 // Registro desde Atajos: desactivado hasta decidir su diseño definitivo. La sincronización
 // principal no lo necesita ni pide permisos de Issues.
 const ATAJO_ON = false;
 async function syncNow() {
   const c = syncCfg();
-  if (!c || syncing || !navigator.onLine) return;
+  if (syncing) { syncAgain = true; return; } // hubo un cambio a media sincronización: se sube al terminar
+  if (!c || !navigator.onLine) return;
   syncing = true;
   try {
     const store = new Sync.GitHubStore(c);
@@ -92,14 +93,15 @@ async function syncNow() {
     // Solo se borra de la bandeja lo que ya quedó guardado y sincronizado
     for (const f of inbox.files) await store.remove(f.path, f.sha).catch(() => {});
     for (const id of inbox.comments) await store.deleteComment(id).catch(() => {});
-    const changed = JSON.stringify(r.state) !== JSON.stringify(S);
+    // Lo que registraste mientras se sincronizaba está en S y no en r.state: se vuelven a unir para no perderlo
+    const next = Sync.merge(S, r.state), changed = JSON.stringify(next) !== JSON.stringify(S);
     if (changed && (r.state.resetAt || 0) > (S.resetAt || 0) && S.setupDone) snapshot('Antes de recibir un borrado o restauración de otro dispositivo');
-    if (changed) { S = migrate(r.state); save(true); if ($('#sheetWrap').hidden) render(); else renderAfterSheet = true; }
+    if (changed) { S = migrate(next); save(true); if ($('#sheetWrap').hidden) render(); else renderAfterSheet = true; }
     setSyncCfg({ ...CFG, last: Date.now(), err: null });
   } catch (e) {
     if (DEK && CFG) setSyncCfg({ ...CFG, err: e.message });
     if (e.code === 'auth' || e.code === 'pass') toast(e.code === 'pass' ? 'La contraseña de sincronización ya no coincide.' : e.message);
-  } finally { syncing = false; }
+  } finally { syncing = false; if (syncAgain) { syncAgain = false; if (DEK) scheduleSync(); } }
 }
 // Frases que mandó el atajo de iPhone
 const pad2 = n => String(n).padStart(2, '0');
