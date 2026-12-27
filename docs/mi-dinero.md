@@ -52,7 +52,7 @@ Si la mejor opción tiene un dato vencido y hay otra buena y vigente, propone la
 - Si registras una cuenta cuyo excedente gana más que la tasa principal (muy raro), el total puede variar un poco.
 
 ## Pruebas
-`tests/dinero.test.mjs`: 40, incluidas 150 situaciones al azar y los casos de la revisión independiente. Datos ficticios en `tests/apoyo/persona.mjs`.
+`tests/dinero.test.mjs`: 41, incluidas 150 situaciones al azar y los casos de la revisión independiente. Datos ficticios en `tests/apoyo/persona.mjs`.
 
 ## Revisión independiente
-Otra sesión recalculó todo sin usar el código de la app. La primera versión no pasó: podía contar con espacio que no se había liberado, ignoraba dos límites en la casa de bolsa, una promoción detenía dinero de otras cuentas y ocultaba un segundo aviso de seguro. Se corrigió. En la segunda vuelta encontró que un mínimo podía cumplirse con dinero que aún no llegaba, que una opción vigente mala escondía una buena por confirmar, y que una transferencia se cobraba dos veces. En la tercera, que la corrección detenía dinero de más y que dos avisos juntos podían mandar el fondo de emergencia a plazo. Todo se corrigió y cada caso quedó como prueba.
+Otra sesión recalculó todo sin usar el código de la app. La primera versión no pasó: podía contar con espacio que no se había liberado, ignoraba dos límites en la casa de bolsa, una promoción detenía dinero de otras cuentas y ocultaba un segundo aviso de seguro. Se corrigió. En la segunda vuelta encontró que un mínimo podía cumplirse con dinero que aún no llegaba, que una opción vigente mala escondía una buena por confirmar, y que una transferencia se cobraba dos veces. En la tercera, que la corrección detenía dinero de más y que dos avisos juntos podían mandar el fondo de emergencia a plazo. En la cuarta, que los CETES contaban para tu máximo por institución y eso podía ocultar una mejora. Todo se corrigió y cada caso quedó como prueba.
