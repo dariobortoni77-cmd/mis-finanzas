@@ -21,7 +21,7 @@ Rama `n1-cuentas-tarjetas`. Sin publicar. Todo se probó con datos ficticios.
 - Un dato que falta se pide; no se supone cero.
 - Si hay saldo financiado, primero se señala la deuda: ninguna recompensa lo compensa.
 - Compara una, dos y tres tarjetas, y también todas las propias con una o dos nuevas.
-- Gana la opción más sencilla que supere el mínimo elegido.
+- Gana la opción más sencilla que supere el mínimo elegido y quede a menos de ese mínimo de la mejor posible. En casos muy parejos puede elegir una tarjeta nueva aunque otra opción sin contratar quede a una diferencia pequeña; la tabla de alternativas muestra ambas.
 - Escenarios: anualidad cobrada, sin categorías bonificadas, puntos a la mitad, el mes de menor gasto todo el año, valor mínimo del punto y saldo que anula la ventaja.
 
 ## Cálculo de cuentas
@@ -48,12 +48,13 @@ Desde el entorno de desarrollo no se pudieron abrir las páginas de CNBV, IPAB y
 - La compra mínima y el gasto para evitar la anualidad cuentan todas las compras; algunos bancos excluyen meses sin intereses o ciertos giros.
 - Con más de tres tarjetas en uso no se prueban todas las combinaciones posibles.
 - El gasto de tarjetas archivadas no se toma en cuenta.
+- Si dos bloques llenan juntos el tope de una misma cuenta, la ganancia sumada puede quedar algo alta (alrededor de 4% en el caso revisado), porque cada bloque calcula aparte los intereses que rebasan el tope.
 - La aprobación, la línea de crédito y la tasa asignada las decide el banco.
 - Cancelar y contratar puede afectar el historial crediticio; no se cuantifica.
 - Un dispositivo que siga en la 2.0 abre los datos sin problema, pero no muestra esta sección. Conviene actualizar los dos.
 
 ## Revisión independiente
-Otro agente recalculó todo sin usar estas pruebas: 20,000 tarjetas y casi 2,000 comparaciones al azar contra su propia implementación. La aritmética coincidió; encontró 16 defectos de criterio, captura y presentación, tres graves. Todos están corregidos, con regresiones en `tests/revision-n1.test.mjs`.
+Otro agente recalculó todo sin usar estas pruebas: 20,000 tarjetas y casi 2,000 comparaciones al azar contra su propia implementación. La aritmética coincidió; encontró 16 defectos de criterio, captura y presentación, tres graves. Todos están corregidos, con regresiones en `tests/revision-n1.test.mjs`. Una segunda ronda confirmó los arreglos, cubrió límite por institución, alertas, saldo mínimo de 90 días y restauración, y señaló siete detalles menores: seis corregidos y uno documentado en los límites.
 
 ## Pruebas
 `tests/tarjetas.test.mjs`, `tests/cuentas.test.mjs` y `tests/catalogo.test.mjs`, además de las suites anteriores.

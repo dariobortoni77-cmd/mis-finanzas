@@ -77,6 +77,8 @@ function wrong(x, shape, cats, path = '') {
     else if (isObj(t)) { const e = wrong(v, t, cats, at + '.'); if (e) return e; }
   }
   if (shape === ACCOUNT && x.termDays != null && !Number.isInteger(x.termDays)) return '"termDays" debe ser un número entero de días.';
+  if (shape === ACCOUNT && x.base != null && ![360, 365].includes(x.base)) return '"base" son los días del año con que calcula la institución: 360 o 365.';
+  if (path.endsWith('benefits.') && !(x.name || '').trim()) return 'Hay un beneficio sin nombre.';
   if (shape === ACCOUNT && x.limit === 0) return '"limit" no puede ser 0. Si no hay tope, déjalo en null.';
   return null;
 }
@@ -89,7 +91,7 @@ const show = (k, v) => {
   if (['fee', 'otherFees', 'welcome', 'limit', 'min', 'minMonth', 'pointValue'].includes(k)) return '$' + v;
   return Array.isArray(v) ? v.join(', ') : String((k === 'guarantee' ? O.GUARANTEES[v]?.label : k === 'reward' ? T.REWARDS[v] : k === 'tax' ? O.TAXES[v] : k === 'freq' ? O.FREQS[v] : k === 'kind' ? T.KINDS[v] || O.KINDS[v] : null) || v);
 };
-const changesOf = (old, item) => Object.keys(LABEL).filter(k => k in item && (old ? JSON.stringify(show(k, old[k])) !== JSON.stringify(show(k, item[k])) : item[k] != null && item[k] !== false && !(Array.isArray(item[k]) && !item[k].length))).map(k => (old ? `${LABEL[k]}: ${show(k, old[k])} → ${show(k, item[k])}` : `${LABEL[k]}: ${show(k, item[k])}`));
+const changesOf = (old, item, kind) => Object.keys(LABEL).filter(k => k in item && !(k === 'base' && kind === 'cuenta') && (old ? JSON.stringify(show(k, old[k])) !== JSON.stringify(show(k, item[k])) : item[k] != null && item[k] !== false && !(Array.isArray(item[k]) && !item[k].length))).map(k => (old ? `${LABEL[k]}: ${show(k, old[k])} → ${show(k, item[k])}` : `${LABEL[k]}: ${show(k, item[k])}`));
 export function readCatalog(s, text, cats = [...C.EXPENSE_CATS.map(c => c[0]), ...(s.customCats || [])]) {
   const out = { ok: [], bad: [], err: null };
   if (String(text || '').length > 300000) return { ...out, err: 'El texto es demasiado grande.' };
@@ -114,20 +116,22 @@ export function readCatalog(s, text, cats = [...C.EXPENSE_CATS.map(c => c[0]), .
       if (item.waive) item.waive.ok = old?.waive && old.waive.text === item.waive.text ? old.waive.ok : null;
       // Cuánto vale para ti un beneficio lo decides tú: si ya lo habías puesto, se queda tu valor
       item.benefits = item.benefits.map(b => { const q = old?.benefits.find(q => norm(q.name) === norm(b.name)); return { ...b, value: q?.value ?? b.value, used: q?.used ?? null }; });
+      if (old) item.benefits.push(...old.benefits.filter(q => !item.benefits.some(b => norm(b.name) === norm(q.name)))); // los que tú anotaste y el texto no menciona se quedan
       errs = T.validateCard(item);
     } else { item = O.normalize({ ...(old || {}), ...Object.fromEntries(Object.entries(x).filter(([, v]) => v != null)), reqOk: old && old.req === (x.req ?? old.req) ? old.reqOk : null, src: 'archivo' }); errs = O.validateProduct(item); }
     if (errs.length) { no(errs[0]); continue; }
-    out.ok.push({ kind, item, id: old?.id || null, name, action: old ? 'Actualiza' : 'Nueva', changes: changesOf(old, item) });
+    out.ok.push({ kind, item, id: old?.id || null, name, action: old ? 'Actualiza' : 'Nueva', changes: changesOf(old, item, kind) });
   }
   return out;
 }
 export function applyCatalog(s, read) {
-  const w = wealth(s), before = { cards: w.cards || [], products: w.products || [] }; let n = 0;
-  for (const r of read.ok) { const q = r.kind === 'tarjeta' ? T.saveCard(s, r.item, r.id) : O.saveProduct(s, r.item, r.id); if (!q.errs.length) n++; }
-  return { n, before };
+  const w = wealth(s), before = [];
+  for (const r of read.ok) { const k = r.kind === 'tarjeta' ? 'cards' : 'products', old = (w[k] || []).find(x => x.id === r.id) || null, q = k === 'cards' ? T.saveCard(s, r.item, r.id) : O.saveProduct(s, r.item, r.id), n = q.card || q.product; if (n) before.push({ k, id: n.id, upd: n.upd, old }); }
+  return { n: before.length, before };
 }
-// Deshacer deja una marca más reciente, para que el otro dispositivo también lo deshaga
+// Deshace solo lo que escribió esta carga, y solo si nadie lo cambió después (por ejemplo, el otro dispositivo).
+// Deja una marca más reciente para que el otro dispositivo también lo deshaga.
 export function undoCatalog(s, before) {
   const w = wealth(s), t = C.now();
-  for (const k of ['cards', 'products']) w[k] = (w[k] || []).map(x => { const o = before[k].find(q => q.id === x.id); if (o === x) return x; const upd = Math.max(t, (x.upd || 0) + 1); return o ? { ...o, upd } : { ...x, del: t, upd }; });
+  for (const b of before) w[b.k] = (w[b.k] || []).map(x => { if (x.id !== b.id || x.upd !== b.upd) return x; const upd = Math.max(t, (x.upd || 0) + 1); return b.old ? { ...b.old, upd } : { ...x, del: t, upd }; });
 }

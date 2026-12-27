@@ -122,6 +122,8 @@ export function review(s, { days = 365, asOf = todayStr() } = {}) {
       if (alert(o)) return 0;
       // Sin seguro, o sin saberlo, no se agrega ni un peso: solo puede quedarse lo que ya está
       const cov = O.coverage(o.guarantee, m); let r = !o.guarantee || o.guarantee === 'ninguna' ? sum(cur.filter(c => c.o === o), c => c.amount) - (put.get(o) || 0) : Infinity;
+      // Lo que se queda sin protección indicada, más lo que ya se puso con seguro ahí, no debe aumentar el exceso
+      if (!o.guarantee) for (const q of put.keys()) if (insured(q) && place(q) === place(o) && O.coverage(q.guarantee, m) != null) r = Math.min(r, Math.max(O.coverage(q.guarantee, m), before(q)) - held(base, q) - placedAt(put, z => shares(z, q)));
       if (insured(o) && cov != null) r = cov - held(base, o) - placedAt(put, q => shares(q, o));
       if (block === 'patrimonio' && cap != null && o.guarantee !== 'gobierno') r = Math.min(r, cap / 100 * x.P - instOut(o) - placedAt(put, q => norm(q.inst || q.name) === norm(o.inst || o.name)));
       return r2(r);
@@ -139,10 +141,15 @@ export function review(s, { days = 365, asOf = todayStr() } = {}) {
       return l;
     };
     const mk = (id, rows) => ({ id, rows: rows.filter(r => r.amount > 0), risks: risks(rows) });
-    const spread = use => {
-      const q = O.split(s, { amount, days, list: use, liquidMin: pool.liquid, needReq: false, maxFor: roomFor, liquidVar: true }), put = new Map(q.rows.map(r => [r.o, r.amount]));
+    // Si una institución ya rebasa su seguro, no debe recibir dinero de fuera: se recorta lo que exceda a lo que ya había ahí
+    const before = o => r2(held(base, o) + sum(cur.filter(c => shares(c.o, o)), c => c.amount));
+    const spread = (use, cut = {}, tries = 0) => {
+      const q = O.split(s, { amount, days, list: use, liquidMin: pool.liquid, needReq: false, maxFor: (o, p) => roomFor(o, p) - (insured(o) ? cut[key(o)] || 0 : 0), liquidVar: true }), put = new Map(q.rows.map(r => [r.o, r.amount]));
       // Lo que no cabe en ningún lugar mejor se queda donde está
-      let left = q.unallocated; for (const c of cur) { if (left <= 0) break; const o = c.o, v = Math.min(left, pos(r2(c.amount - (put.get(o) || 0)))); if (v > 0) { put.set(o, r2((put.get(o) || 0) + v)); left = r2(left - v); } }
+      let left = q.unallocated; for (const c of [...cur].sort((a, b) => !a.o.guarantee - !b.o.guarantee)) { if (left <= 0) break; const o = c.o, v = Math.min(left, pos(r2(c.amount - (put.get(o) || 0)))); if (v > 0) { put.set(o, r2((put.get(o) || 0) + v)); left = r2(left - v); } }
+      const more = [...put.keys()].find(o => insured(o) && O.coverage(o.guarantee, m) != null && held(base, o) + placedAt(put, z => shares(z, o)) > Math.max(O.coverage(o.guarantee, m), before(o)) + 0.01);
+      if (more && tries < 8) return spread(use, { ...cut, [key(more)]: r2((cut[key(more)] || 0) + held(base, more) + placedAt(put, z => shares(z, more)) - Math.max(O.coverage(more.guarantee, m), before(more))) }, tries + 1);
+      if (more) return mk('reparto', cur); // no se logró repartir sin aumentar el exceso: todo se queda donde está
       return mk('reparto', [...put].map(([o, v]) => ({ o, amount: v })));
     };
     const now0 = mk('hoy', cur), singles = list.filter(o => roomFor(o, new Map()) >= amount && !(o.min && amount < o.min) && !((o.termDays > 0 || o.variable) && pool.liquid > 0)).map(o => mk('una', [{ o, amount }]));

@@ -216,7 +216,7 @@ function assign(list, months, opt, memo = new Map()) {
   else if (k ** cats.length <= 1024) { // pocas categorías: se prueban todas las combinaciones
     for (let n = 0; n < k ** cats.length; n++) { let q = n; keep(cats.map(() => { const d = q % k; q = (q - d) / k; return d; })); }
   } else {
-    const solo = cats.map((c, j) => list.map((_, i) => evalCard({ ...list[i], fee: 0, carry: null, benefits: [], otherFees: 0, minRedeem: null, minMonth: null }, months.map(m => (m[c] ? { [c]: m[c] } : {})), opt).net));
+    const solo = cats.map((c, j) => list.map((x, i) => { const key = 's:' + x.id + ':' + c; let v = memo.get(key); if (v == null) { v = evalCard({ ...x, fee: 0, carry: null, benefits: [], otherFees: 0, minRedeem: null, minMonth: null }, months.map(m => (m[c] ? { [c]: m[c] } : {})), opt).net; memo.set(key, v); } return v; }));
     const starts = [solo.map(v => v.indexOf(Math.max(...v))), ...list.map((_, i) => cats.map(() => i))];
     for (const st of starts) {
       let cur = st.slice(), val = score(cur), again = true;
@@ -294,7 +294,7 @@ export function compareCards(s, o = {}) {
   const ownMissing = own.map(c => ({ card: c, m: evalCard(c, empty, opt).missing })).filter(x => x.m.length);
   const pool = [...own.filter(c => !ownMissing.some(x => x.card === c)), ...cand];
   // Alternativas: mejor uso de las que tienes, la mejor sola y la mejor combinación de 2 y de 3
-  const memo = new Map(), plan = (id, use) => { const a = assign(use, months, opt, memo); return buildPlan(id, use, a.by, a.map, ctx); };
+  const memo = new Map(), sets = new Map(), plan = (id, use) => { const key = use.map(c => c.id).sort().join(); let a = sets.get(key); if (!a) sets.set(key, a = assign(use, months, opt, memo)); return buildPlan(id, use, a.by, a.map, ctx); };
   // Con más de tres: todas las tuyas, solas o con una o dos nuevas, quitando las que no aportan
   const trim = use => { let p = plan('varias', use), again = true; while (again && p.used.length > 1) { again = false; for (const r of [...p.used].sort((a, b) => a.net - b.net)) { const q = plan('varias', p.used.filter(u => u !== r).map(u => u.card)); if (q.net >= p.net - 0.004) { p = q; again = true; break; } } } return p; };
   const better = (a, b) => (!a || b.net > a.net + 0.004 || (Math.abs(b.net - a.net) <= 0.004 && b.news.length < a.news.length) ? b : a);
@@ -313,9 +313,9 @@ export function compareCards(s, o = {}) {
   }
   // La elección mira todas las opciones, no solo la mejor de cada tamaño: así una más sencilla y casi igual sí compite
   for (const p of new Set([...out.plans, ...every])) { p.diff = r2(p.net - cur.net); p.diffMonthly = r2(p.diff / 12); p.effort = p.news.length * 10 + (p === cur ? 0 : 1) + p.drops.length; }
-  // Se elige lo más sencillo; algo más complicado solo gana si aporta al menos tu mínimo por encima de lo sencillo
-  const min = Math.max(out.minYear, 0.01), ok = p => p === cur || p.diff >= min;
-  let pick = cur; for (const p of [...new Set([...out.plans, ...every])].filter(p => p !== cur).sort((a, b) => a.effort - b.effort || a.used.length - b.used.length || b.net - a.net)) if (ok(p) && p.net - pick.net >= min) pick = p;
+  // De todo lo que supera tu mínimo se elige lo más sencillo cuya distancia con lo mejor posible no llegue a ese mínimo
+  const min = Math.max(out.minYear, 0.01), pickable = [...new Set([...out.plans, ...every])].filter(p => p !== cur && p.diff >= min), top = pickable.reduce((m, p) => Math.max(m, p.net), -Infinity);
+  const pick = pickable.filter(p => top - p.net < min).sort((a, b) => a.effort - b.effort || a.used.length - b.used.length || b.net - a.net)[0] || cur;
   if (!out.plans.includes(pick)) out.plans.push(pick);
   out.incomplete = ownMissing.length > 0;
   out.pick = pick; out.best = out.plans.reduce(better, null);

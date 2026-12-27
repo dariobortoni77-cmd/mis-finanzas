@@ -227,16 +227,17 @@ export function productsUI(ctx) {
         ${p.skipped?.length ? more(`No se consideraron (${p.skipped.length})`, p.skipped.map(x => `<p class="small"><b>${esc(x.o.name)}:</b> ${tx(x.why)}</p>`).join('')) : ''}${list(p.notes)}</div>`;
     };
     openSheet('Tus cuentas', `${r.pools.map(pool).join('') || '<p class="note">Registra el saldo de tus cuentas de ahorro para revisarlas.</p>'}
-      ${r.unprotected.length ? `<div class="note warn"><b>Falta su protección</b>${r.unprotected.map(u => `<p class="small">${esc(u.name)} (${M(u.amount)})</p>`).join('')}<p class="small">Sin ese dato no se sabe cuánto está asegurado, y no se propone poner más ahí.</p></div><button class="link" id="mg">Indicar protección</button>` : ''}
+      ${r.unprotected.length ? `<div class="note warn"><b>Falta su protección</b>${r.unprotected.map(u => `<p class="small">${esc(u.name)} (${M(u.amount)})</p>`).join('')}<p class="small">Sin ese dato no se sabe cuánto está asegurado, y no se propone poner más ahí.</p></div>` : ''}
       ${r.places.length ? `<h3 class="h3">Dónde está tu dinero</h3>${r.places.map(x => kv(`${esc(x.name)}<br><span class="small ${x.risk.level === 'alerta' ? 'neg' : ''}">${x.risk.level === 'ok' ? 'Capitalización: categoría 1' : x.risk.level === 'alerta' ? esc(x.risk.why) : x.risk.level === 'viejo' ? 'Capitalización: dato viejo' : 'Capitalización: sin dato'}</span>`, `<span>${M(x.amount)} · ${Math.round(x.pct)}%</span>`)).join('')}${r.cap != null ? `<p class="small">Tu límite aprobado por institución es ${r.cap}% de tu patrimonio.</p>` : ''}` : ''}
-      <div class="btns" style="margin-top:14px"><button class="btn" id="mc">Comparar o agregar instrumentos</button><button class="btn sec2" id="mi">Riesgo por institución</button><button class="btn sec2" id="mk">Dinero que necesito disponible</button><button class="btn sec2" id="mp">ISR, UDI e inflación</button></div>
+      <div class="btns" style="margin-top:14px"><button class="btn" id="mc">Comparar o agregar instrumentos</button><button class="btn sec2" id="mi">Riesgo por institución</button><button class="btn sec2" id="mg">Protección de mis cuentas</button><button class="btn sec2" id="mk">Dinero que necesito disponible</button><button class="btn sec2" id="mp">ISR, UDI e inflación</button></div>
       <p class="edu">Es una estimación con las tasas que registraste, si no cambian. La app no mueve dinero: tú decides y lo haces en tu banco.</p>`, sh => {
-      on(sh, '#mc', go(compareSheet)); on(sh, '#mi', go(instsSheet)); on(sh, '#mp', go(ratesSheet)); on(sh, '#mk', go(keepSheet)); on(sh, '#mg', go(() => protectSheet(r.unprotected)));
+      on(sh, '#mc', go(compareSheet)); on(sh, '#mi', go(instsSheet)); on(sh, '#mp', go(ratesSheet)); on(sh, '#mk', go(keepSheet)); on(sh, '#mg', go(protectSheet));
     });
   }
-  function protectSheet(l) {
-    openSheet('Protección', `<p class="lbl" style="margin-bottom:12px">Viene en la carátula de tu contrato. En un banco suele ser el IPAB; en una SOFIPO, su fondo de protección.</p>${l.map((u, i) => sel(u.name, 'g' + i, [['', 'No la sé'], ...Object.entries(O.GUARANTEES).map(([k, g]) => [k, g.label])], '')).join('')}<div class="btns"><button class="btn" id="gx">Guardar</button></div>`, sh => on(sh, '#gx', () => {
-      l.forEach((u, i) => { const v = $('#g' + i, sh).value; if (v) acc(u.id).guarantee = v; }); closeSheet(); rerender(); moneySheet();
+  function protectSheet() {
+    const l = S().accounts.filter(a => !a.archived && ['debito', 'ahorro'].includes(a.type));
+    openSheet('Protección', `<p class="lbl" style="margin-bottom:12px">Viene en la carátula de tu contrato. En un banco suele ser el IPAB; en una SOFIPO, su fondo de protección.</p>${l.map((u, i) => sel(u.name, 'g' + i, [['', 'No la sé'], ...Object.entries(O.GUARANTEES).map(([k, g]) => [k, g.label])], u.guarantee)).join('')}<div class="btns"><button class="btn" id="gx">Guardar</button></div>`, sh => on(sh, '#gx', () => {
+      l.forEach((u, i) => { const v = $('#g' + i, sh).value || null; if (v !== (u.guarantee || null)) acc(u.id).guarantee = v; }); closeSheet(); rerender(); moneySheet();
     }));
   }
   function keepSheet() {

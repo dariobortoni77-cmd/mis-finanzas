@@ -6,6 +6,7 @@ import * as O from '../js/optimizador.js';
 import * as T from '../js/tarjetas.js';
 import * as A from '../js/cuentas.js';
 import * as K from '../js/catalogo.js';
+import { mergeWealth } from '../js/sync.js';
 let passed = 0;
 const test = (n, f) => { try { f(); passed++; console.log('✓', n); } catch (e) { console.error('✗', n, '\n ', e.stack); process.exitCode = 1; } };
 const near = (a, b, d = 0.05) => assert.ok(Math.abs(a - b) <= d, `${a} ≠ ${b}`);
@@ -96,5 +97,26 @@ test('11 y 12. Texto malformado o con palabras reservadas se rechaza sin romper 
   for (const x of [{ rules: [null] }, { rules: [{ cats: 'Comida' }] }, { benefits: [null] }, { reward: 'constructor' }, { kind: 'toString' }, { waive: 'sí' }]) assert.equal(read(C.emptyState(), [{ name: 'X', ...src, ...x }]).ok.length, 0, JSON.stringify(x));
   const r = K.readCatalog(C.emptyState(), '{"tarjetas":[{"name":"X","__proto__":{"a":1},"constructor":1,"url":"https://a.mx","verified":"' + ago(1) + '"},null,5]}'); assert.equal(r.ok.length, 0); assert.equal(r.bad.length, 3);
   assert.equal(T.normalizeCard({ reward: 'constructor', kind: 'toString', rules: [null], benefits: [null] }).reward, null); assert.equal(O.normalize({ guarantee: 'constructor' }).guarantee, null);
+});
+// ---------- Segunda ronda ----------
+test('N1. No propone una tarjeta nueva que supera a las tuyas por menos de tu mínimo', () => {
+  const s = spend([['B', 'Comida', 1e4], ['B', 'Ropa', 1e4]]); R.setCfg(s, 'minGain', 50); s.accounts.push({ id: 'A', name: 'A', type: 'credito', block: 'cotidiano' });
+  put(s, { name: 'A', acc: 'A', rules: rule('Comida', 5) }); put(s, { name: 'B', acc: 'B', rules: rule('Ropa', 0.45) }); put(s, { name: 'C', rules: rule('Ropa', 0.55) });
+  const r = T.compareCards(s); assert.equal(r.pick.news.length, 0); near(r.pick.net, 6540); assert.equal(r.verdict, 'usar_mejor');
+});
+test('N2. Una institución que ya rebasa su seguro no recibe dinero de fuera', () => {
+  const s = money([[sav('A0', { rate: 1 }), 150000], [sav('A1', { rate: 4, inst: 'Y', guarantee: null }), 3500000]]); prod(s, { name: 'P', inst: 'Y', rate: 9 });
+  const p = pool(s, 'patrimonio'), y = p.pick.rows.filter(r => r.o.inst === 'Y').reduce((a, r) => a + r.amount, 0); near(y, 3500000); near(p.pick.rows.reduce((a, r) => a + r.amount, 0), 3650000); assert.ok(!p.moves.some(m => m.from.name === 'A0'));
+  near(p.pick.rows.find(r => r.o.name === 'P').amount, 3200000);
+});
+test('N3. Deshacer una carga no borra lo que cambió el otro dispositivo', () => {
+  const a = C.emptyState(); put(a, { name: 'Z', fee: 100 }); const q = K.applyCatalog(a, read(a, [{ name: 'N2', reward: 'cashback', base: 1, fee: 0, ...src }])), b = structuredClone(a), z = b.wealth.cards.find(c => c.name === 'Z');
+  T.saveCard(b, { ...z, fee: 900 }, z.id); a.wealth = mergeWealth(a.wealth, b.wealth); K.undoCatalog(a, q.before); assert.deepEqual(T.cards(a).map(c => [c.name, c.fee]), [['Z', 900]]);
+});
+test('N5 y N7. Días base válidos; los beneficios que anotaste no se pierden', () => {
+  assert.equal(read(C.emptyState(), [], [{ name: 'X', rate: 5, base: 364, ...src }]).ok.length, 0); const r = read(C.emptyState(), [], [{ name: 'X', rate: 5, ...src }]); assert.ok(!r.ok[0].changes.some(c => /Recompensa/.test(c)));
+  const s = C.emptyState(); T.saveCard(s, { name: 'M', reward: 'cashback', base: 1, fee: 0, benefits: [{ name: 'Sala', value: 300, used: true }], verified: ago(9) });
+  assert.deepEqual(read(s, [{ name: 'M', benefits: [{ name: 'Seguro', value: 50 }], ...src }]).ok[0].item.benefits.map(b => [b.name, b.used]), [['Seguro', null], ['Sala', true]]);
+  assert.equal(read(s, [{ name: 'M', benefits: [{ value: 50 }], ...src }]).ok.length, 0);
 });
 console.log(`\n${passed} pruebas pasaron`);
