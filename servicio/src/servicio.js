@@ -142,7 +142,7 @@ export class Servicio {
   }
   limpia() {
     const h = this.hoyUTC(); if (this.lee('limpio', '') === h) return; const t = this.reloj(), v = this.q('SELECT k FROM dias WHERE n > 0 ORDER BY k DESC LIMIT 1 OFFSET ?', this.cfg.hist + 20)[0];
-    if (v) this.q('DELETE FROM dias WHERE k <= ?', v.k); this.q('DELETE FROM respuestas WHERE hasta < ?', t); this.q('DELETE FROM entregados WHERE cuando < ?', t - 120 * DIA); this.q('DELETE FROM bitacora WHERE cuando < ?', t - 60 * DIA); this.q('DELETE FROM avisos WHERE hasta < ?', t - 60 * DIA); this.q('DELETE FROM informes WHERE id < ?', shift(h, -400)); this.q('DELETE FROM uso WHERE dia < ?', shift(h, -400)); this.pon('limpio', h);
+    if (v) this.q('DELETE FROM dias WHERE k <= ?', v.k); this.q('DELETE FROM respuestas WHERE hasta < ?', t); this.q('DELETE FROM entregados WHERE cuando < ?', t - 120 * DIA); this.q('DELETE FROM bitacora WHERE cuando < ?', t - 60 * DIA); this.q('DELETE FROM avisos WHERE hasta < ?', t - 60 * DIA); this.q('DELETE FROM informes WHERE id < ?', shift(h, -400)); this.q('DELETE FROM uso WHERE dia < ?', shift(h, -400)); const pub = this.lee('pub', {}), n = Object.keys(pub).length; for (const r of Object.keys(pub)) if (/us\/\d{4}-\d\d-\d\d/.test(r) && pub[r.slice(0, 18) + '.json.gz'] && r.slice(11, 21) < shift(h, -60)) delete pub[r]; if (Object.keys(pub).length < n) this.pon('pub', pub); this.pon('limpio', h);
   }
   puerta() {
     this.salud = this.lee('salud', null) || saludNueva(); const guarda = async () => { this.pon('salud', this.salud); await this.db.sync?.(); };
