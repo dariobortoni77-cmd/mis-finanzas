@@ -8,7 +8,7 @@ corre env SOLO="Un mes,Consultas,Respeta,El dis,Avisos,Consumo,Ninguna" node pru
 corre env SOLO="Recup" node pruebas/servicio.test.mjs
 corre env SOLO="Proveedor,Cierre,México,Al ac,Sin,Turnos,Aviso que,Preferencias" node pruebas/servicio.test.mjs
 corre env SOLO="Rechaza,Un lad,GitHub,Cambiar,Alerta p" node pruebas/servicio.test.mjs
-corre env SOLO=1,2,3,4,5,6 node pruebas/revision.test.mjs; corre env SOLO=7,8,9,10,11,12,13,14,15,16 node pruebas/revision.test.mjs
+corre env SOLO=1,2,3,4,5,6 node pruebas/revision.test.mjs; corre env SOLO=7,8,9,10,11,12,13,14,15,16,17 node pruebas/revision.test.mjs
 for s in 1,2,3 4,5,6 7,8,9 10,11,12 13,14,15,16,17,18; do corre env SOLO=$s node pruebas/integrado.test.mjs; done; for s in 1 4; do corre env SOLO=20 SEMILLAS=$s node pruebas/integrado.test.mjs; done
 corre node pruebas/app-completa.mjs
 for s in 1,2,3,4 5 6,7,8,9; do corre env SOLO=$s node pruebas/integridad.test.mjs; done

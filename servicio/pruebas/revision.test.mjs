@@ -34,4 +34,14 @@ await prueba('16. Un fijo sin registrar sigue visible como vencido; al registrar
   K.addTx(s, { kind: 'gasto', cat: 'Hogar', amt: 8000, acc: 'd', date: '2026-03-08', recur: 'r' }); assert.equal(dia('2026-03-11').length, 0);
   s.recurring.push({ ...r, id: 'n', name: 'Gimnasio', start: '2026-03-07' }); assert.ok(!pagos(s, '2026-03-08', 14).some(x => x.nombre === 'Gimnasio'));
 });
+await prueba('17. Auditoría: textos que cambian con el día, lo descartado, lo que vuelve a ocurrir y relojes distintos no provocan ciclos', async () => {
+  const t = aUTC('2027-01-05', 600), D = 24 * H, x = (n, prio = 2) => [{ id: 'p', tema: 'pagos', prio, titulo: 'Renta', cuerpo: `Vence en ${n} días`, vivo: 'pagos' }], R = (c, i, a) => C.recibe(c, i, a, null, ['pagos']), F = C.funde, J = JSON.stringify;
+  const viejo = R(C.vacio(), x(3), t); let nuevo = R(viejo, x(2), t + D); const m = F(nuevo, viejo, t + D); assert.equal(m.l[0].cuerpo, 'Vence en 2 días'); assert.equal(J(R(m, x(2), t + D + 6e4)), J(m)); assert.equal(J(F(viejo, nuevo, t + D)), J(m));
+  let p = R(viejo, x(1, 3), t + 2 * D), mac = R(viejo, x(1, 3), t + 2 * D + 2 * H); p = C.marca(p, 'p', 'descartar', t + 2 * D + 3e5); assert.equal(C.cuenta(F(p, mac, t + 3 * D), t + 3 * D).pendientes, 0); // descartado en uno, notado después en el otro
+  let r = C.marca(viejo, 'p', 'resolver', t + H); const otra = R(r, x(3), t + 5 * D); assert.equal(C.cuenta(F(otra, r, t + 5 * D), t + 5 * D).pendientes, 1); assert.equal(C.cuenta(F(r, otra, t + 5 * D), t + 5 * D).pendientes, 1); // volvió a ocurrir: sí debe regresar
+  let nube = nuevo, n = 0; for (let k = 0; k < 60; k++) for (const d of [2, 1]) { const y = R(nube, x(d), t + D + k * 6e4); if (J(y) !== J(nube)) n++; nube = y; } assert.ok(n <= 8, `${n} cambios en una hora`); // dos relojes con distinto día
+  const { fundeNorte, vacio, sella: firma } = await import('../../js/norte/estado.js'), a = vacio(), b = vacio(); a.prefs = { x: { v: 1 }, upd: 0, env: 9 }; b.prefs = { x: { v: 1 }, upd: 0 }; assert.equal(fundeNorte(a, b, t).prefs.env, 9); assert.equal(fundeNorte(b, a, t).prefs.env, 9); assert.ok(firma({ upd: t + 9 * D }, 1, t).upd > t + 9 * D);
+  a.tel.i = { sus: { endpoint: 'x' }, upd: 1, marca: { sello: t + 20 * D } }; b.tel.i = { ...a.tel.i, marca: { sello: t, v: t + 20 * D + 1 } }; assert.equal(fundeNorte(a, b, t).tel.i.marca.sello, t); assert.equal(fundeNorte(b, a, t - 9 * D).tel.i.marca.sello, t);
+  const s = await sella((await telefono('q')).sus, [{ id: 'd-2027-01-06', cuando: t, vence: t + H, titulo: 'Norte', cuerpo: '🏠'.repeat(300) }], 'https://norte.example/app/'); assert.equal(s.sobres.length, 1);
+});
 console.log(total + ' pruebas pasaron');

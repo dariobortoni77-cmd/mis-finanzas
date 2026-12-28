@@ -9,8 +9,9 @@ export const leido = x => (x.leido || 0) >= u(x.t, x.empeoro);
 // items: [{ id, tema, prio, titulo, cuerpo, nivel, t, ruta, vivo }] ; vivo: mientras la condición exista seguirá apareciendo en la lista de origen
 export function recibe(c, items, ahora, prefs, fuentes = []) {
   const P = completa(prefs), m = new Map(c.l.map(x => [x.id, { ...x }])); for (const i of items) {
-    if (P.temas[i.tema]?.modo === 'apagado') continue; const x = m.get(i.id), n = i.nivel || 0; if (!x) m.set(i.id, { id: i.id, tema: i.tema, prio: i.prio, titulo: i.titulo, cuerpo: i.cuerpo || '', nivel: n, t: Math.min(i.t || ahora, ahora), ...(i.ruta ? { ruta: i.ruta } : {}), ...(i.vivo ? { vivo: i.vivo } : {}) });
-    else { const peor = i.prio > x.prio || (x.nivel > 0 && n >= x.nivel * 1.5) || (x.resuelto && i.vivo && ahora - x.resuelto > 2 * DIA); Object.assign(x, { titulo: i.titulo, cuerpo: i.cuerpo || '' }); if (x.solo && i.vivo) { x.resuelto = 0; x.recuperado = ahora; delete x.solo; } /* se deshizo el pago */ if (peor) Object.assign(x, { prio: i.prio, nivel: n, empeoro: ahora }); } }
+    if (P.temas[i.tema]?.modo === 'apagado') continue; const x = m.get(i.id), n = i.nivel || 0; if (!x) m.set(i.id, { id: i.id, tema: i.tema, prio: i.prio, titulo: i.titulo, cuerpo: i.cuerpo || '', nivel: n, t: Math.min(i.t || ahora, ahora), act: ahora, ...(i.ruta ? { ruta: i.ruta } : {}), ...(i.vivo ? { vivo: i.vivo } : {}) });
+    else { const otra = !!x.resuelto && !!i.vivo && ahora - x.resuelto > 2 * DIA, peor = i.prio > x.prio || (x.nivel > 0 && n >= x.nivel * 1.5) || otra; // «vence en 2 días» cambia cada día: la hora del texto evita que la copia anterior regrese al sincronizar. Si dos relojes no coinciden en el día, no se corrigen uno al otro sin parar
+      if ((x.titulo !== i.titulo || x.cuerpo !== (i.cuerpo || '')) && !(x.act && Math.abs(ahora - x.act) < 10 * 6e4)) Object.assign(x, { titulo: i.titulo, cuerpo: i.cuerpo || '', act: Math.max(ahora, (x.act || 0) + 1) }); if (x.solo && i.vivo) { x.resuelto = 0; x.recuperado = ahora; delete x.solo; } /* se deshizo el pago */ if (peor) Object.assign(x, { prio: i.prio, nivel: n, empeoro: ahora, ...(otra ? { ep: ahora } : {}) }); } }
   const hay = new Set(items.map(i => i.id)); for (const x of m.values()) if (x.vivo && fuentes.includes(x.vivo) && !hay.has(x.id) && estado(x, ahora) !== 'resuelto') { x.resuelto = ahora; x.solo = true; } // pagado o corregido: se resuelve solo
   return limpia({ v: 1, l: [...m.values()] }, ahora);
 }
@@ -19,9 +20,14 @@ export const leeTodo = (c, ahora) => marca(c, c.l.filter(x => estado(x, ahora) =
 export function lista(c, ahora, { ver = 'pendiente', tema } = {}) { const g = { pendiente: ['pendiente'], despues: ['pospuesto'], historial: ['resuelto', 'descartado'] }[ver]; return c.l.filter(x => g.includes(estado(x, ahora)) && (!tema || x.tema === tema)).map(x => ({ ...x, estado: estado(x, ahora), leido: leido(x) })).sort((a, b) => (ver === 'pendiente' ? b.prio - a.prio || a.leido - b.leido : 0) || u(b.t, b.empeoro) - u(a.t, a.empeoro) || (a.id < b.id ? -1 : 1)); }
 export function cuenta(c, ahora) { const p = lista(c, ahora); return { pendientes: p.length, sinLeer: p.filter(x => !x.leido).length, importantes: p.filter(x => x.prio === 3).length }; }
 // Une dos copias: por campo gana la acción más reciente. El orden no altera el resultado
+// Gravedad: gana la vez más reciente que volvió a ocurrir (ep), luego la más grave. Si los dos dispositivos notaron lo mismo, vale la PRIMERA hora:
+// así, lo que ya descartaste en uno no regresa porque el otro lo notó más tarde.
+const grave = (a, b) => { const k = [u(a.ep) - u(b.ep), a.prio - b.prio, u(a.nivel) - u(b.nivel), u(b.empeoro) - u(a.empeoro)].find(x => x); return k >= 0 || k === undefined ? a : b; };
+const texto = (a, b) => (u(a.act) - u(b.act) || (JSON.stringify([a.titulo, a.cuerpo]) >= JSON.stringify([b.titulo, b.cuerpo]) ? 1 : -1)) > 0 ? a : b;
 function uno(a, b) {
-  const n = u(a.t, a.empeoro, 0) > u(b.t, b.empeoro, 0) || (u(a.t, a.empeoro) === u(b.t, b.empeoro) && JSON.stringify([a.nivel, a.titulo, a.cuerpo]) >= JSON.stringify([b.nivel, b.titulo, b.cuerpo])) ? a : b, r = { ...n, t: Math.min(a.t, b.t) }, max = k => u(a[k], b[k]); for (const k of ['empeoro', 'noleido', 'recuperado', 'pospuso', 'leido', 'descartado', 'resuelto']) if (max(k)) r[k] = max(k); else delete r[k];
-  if (r.noleido >= u(r.leido)) r.leido = 0; if (r.recuperado) for (const k of ['descartado', 'resuelto']) if (u(r[k]) < r.recuperado) r[k] = 0; const p = u(a.pospuso) >= u(b.pospuso) ? a : b; if (p.pospuesto && !(r.recuperado > u(p.pospuso))) r.pospuesto = p.pospuesto; else delete r.pospuesto;
+  const n = texto(a, b), g = grave(a, b), max = k => u(a[k], b[k]), r = { ...n, t: Math.min(a.t, b.t), prio: g.prio, nivel: g.nivel }; if (g.empeoro) r.empeoro = g.empeoro; else delete r.empeoro;
+  for (const k of ['ep', 'act', 'noleido', 'recuperado', 'pospuso', 'leido', 'descartado', 'resuelto']) if (max(k)) r[k] = max(k); else delete r[k];
+  if (r.noleido >= u(r.leido)) r.leido = 0; if (r.recuperado) for (const k of ['descartado', 'resuelto']) if (u(r[k]) < r.recuperado) r[k] = 0; const p = u(a.pospuso) - u(b.pospuso) || u(a.pospuesto) - u(b.pospuesto), q = p >= 0 ? a : b; if (q.pospuesto && !(r.recuperado > u(q.pospuso))) r.pospuesto = q.pospuesto; else delete r.pospuesto;
   if ((a.solo || !a.resuelto) && (b.solo || !b.resuelto) && r.resuelto) r.solo = true; else delete r.solo; return r;
 }
 export function funde(a, b, ahora) { const m = new Map(a.l.map(x => [x.id, x])); for (const x of b.l) m.set(x.id, m.has(x.id) ? uno(m.get(x.id), x) : x); return limpia({ v: 1, l: [...m.values()] }, ahora); }
