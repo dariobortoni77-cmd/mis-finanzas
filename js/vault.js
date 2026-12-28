@@ -32,6 +32,8 @@ async function open(keyRaw, box, aad = '') {
   return new Uint8Array(await subtle().decrypt({ name: 'AES-GCM', iv: unb64(box.iv), additionalData: enc.encode(aad) }, await aesKey(keyRaw), unb64(box.ct)));
 }
 
+export const sellaBytes = seal, abreBytes = open;
+
 // ---------- Bóveda local ----------
 export class BadSecret extends Error { constructor(m = 'Contraseña incorrecta.') { super(m); this.code = 'bad'; } }
 
@@ -68,8 +70,14 @@ export const removeWrap = (vault, type) => { vault.wraps = vault.wraps.filter(w 
 export const hasWrap = (vault, type) => !!vault?.wraps?.some(w => w.type === type);
 
 // Datos cifrados con la DEK; "name" se autentica para que no se puedan intercambiar blobs
-export async function encryptJSON(dek, obj, name) { return seal(dek, enc.encode(typeof obj === 'string' ? obj : JSON.stringify(obj)), name); }
-export async function decryptJSON(dek, box, name) { return JSON.parse(dec.decode(await open(dek, box, name))); }
+// comprime: ocupa casi siete veces menos en el teléfono. APAGADO: una versión anterior no puede abrir lo comprimido. Esta abre los dos.
+export const opciones = { comprime: false };
+const pasa = async (b, f) => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(f)).arrayBuffer());
+export async function encryptJSON(dek, obj, name, { z = opciones.comprime } = {}) {
+  const t = enc.encode(typeof obj === 'string' ? obj : JSON.stringify(obj)); if (!z || typeof CompressionStream === 'undefined') return seal(dek, t, name);
+  return { ...(await seal(dek, await pasa(t, new CompressionStream('gzip')), name + ':gzip')), z: 'gzip' };
+}
+export async function decryptJSON(dek, box, name) { return JSON.parse(dec.decode(box.z === 'gzip' ? await pasa(await open(dek, box, name + ':gzip'), new DecompressionStream('gzip')) : await open(dek, box, name))); }
 
 // ---------- Respaldos cifrados ----------
 export const BACKUP_FORMAT = 'mis-finanzas-respaldo';
