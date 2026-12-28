@@ -558,7 +558,7 @@ function dispSheet() {
     <div style="margin-top:10px">${av.pendInc ? `<div class="kv"><span>Ingresos que faltan este mes</span>${SM(av.pendInc)}</div>` : ''}
     <div class="kv total"><span>Resto del mes</span>${M(av.projected)}</div>
     <div class="kv"><span>Recomendado esta semana</span>${M(av.week)}</div></div>
-    ${av.pend.length ? `<div class="sec" style="margin-top:20px"><h2 style="font-size:17px">Pendientes de este mes</h2>${av.pend.map(p => `<div class="kv"><span>${esc(p.r.name)} · ${p.late ? 'venció el ' : ''}${esc(dShort(p.date))}</span>${p.r.kind === 'ingreso' ? SM(p.amt) : M(-p.amt)}</div>`).join('')}</div>` : ''}
+    ${av.pend.length ? `<div class="sec" style="margin-top:20px"><h2 style="font-size:17px">Pendientes</h2>${av.pend.map(p => `<div class="kv"><span>${esc(p.r.name)} · ${p.late ? 'venció el ' : ''}${esc(dShort(p.date))}</span>${p.r.kind === 'ingreso' ? SM(p.amt) : M(-p.amt)}</div>`).join('')}</div>` : ''}
     ${av.msiLater ? `<p class="small" style="margin-top:8px">No se restan hoy ${M(av.msiLater)} de mensualidades a meses sin intereses que se cobran después del próximo corte.</p>` : ''}
     <p class="edu">Las compras con tarjeta ya se cuentan como gasto al hacerlas, por eso la deuda se resta una sola vez. Pagar la tarjeta no cambia tu disponible. Tu capital patrimonial y tu negocio nunca se suman aquí. "Esta semana" reparte lo del resto del mes entre los días que faltan.</p>
     ${S.settings.savingsTarget ? '' : '<p class="note">Aún no defines cuánto ahorrar al mes. Puedes hacerlo en Movimientos → Presupuesto.</p>'}`);
@@ -639,6 +639,14 @@ function lateSheet(p) {
     <div class="btns"><button class="btn" id="lp">Registrar pago</button><button class="btn sec2" id="ln">Ya lo registré o ya no aplica</button></div>`, sh => {
     $('#lp', sh).onclick = () => { closeSheet(); payFixed(p); };
     $('#ln', sh).onclick = () => { const undo = F.resuelve(S, p); closeSheet(); rerender(); toast('Ya no se descuenta', () => { undo(S); rerender(); }); };
+  });
+}
+// Pagaste menos de lo esperado: tú dices si falta la diferencia o si ese era el total
+function restSheet(p, paid) {
+  openSheet(p.r.name, `<div class="kv"><span>Monto esperado</span>${M(p.full)}</div><div class="kv"><span>Pago guardado</span>${M(paid)}</div><div class="kv"><span>Falta</span>${M(p.amt)}</div>
+    <div class="btns"><button class="btn" id="rk">Ese fue el pago completo</button><button class="btn sec2" id="rf2">Aún falta la diferencia</button></div>`, sh => {
+    $('#rk', sh).onclick = () => { const undo = F.resuelve(S, p); closeSheet(); rerender(); toast('Pago completo', () => { undo(S); rerender(); }); };
+    $('#rf2', sh).onclick = closeSheet;
   });
 }
 function bMov(v) {
@@ -1001,7 +1009,8 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
         if (usedText && (x.kind === 'gasto') && x.desc) learn(S, x.desc, x.cat, x.acc);
         opts.onSaved?.(saved);
         closeSheet(); rerender();
-        toast(`${KIND_LABEL[x.kind]} de ${fmt(x.amt)} guardado`, () => { C.deleteTx(S, saved.id); rerender(); });
+        const rest = x.due && C.matchRecurring(S, todayStr(), C.addDays(todayStr(), 31)), p = rest && [...rest.late, ...rest.pending].find(p => p.r.id === x.recur && p.date === x.due && p.full); if (p) restSheet(p, x.amt);
+        else toast(`${KIND_LABEL[x.kind]} de ${fmt(x.amt)} guardado`, () => { C.deleteTx(S, saved.id); rerender(); });
       } else {
         const ok = C.updateTx(S, t.id, x); if (ok?.del) C.restoreTx(S, t.id); // otro dispositivo lo borró mientras lo editabas: manda tu edición
         closeSheet(); rerender(); toast(ok ? 'Cambios guardados' : 'Ese movimiento ya no existe: otro dispositivo restauró una copia. Regístralo de nuevo.');

@@ -1,6 +1,6 @@
 // Interpreta frases en español de México y propone un movimiento.
 // Funciona con reglas (sin IA). Aprende de las correcciones del usuario.
-import { todayStr, addDays, parseD, ymd, holdings, heldAt, heldAll, cardStatus } from './core.js';
+import { todayStr, addDays, parseD, ymd, holdings, heldAt, heldAll, names, likeFixed, cardStatus } from './core.js';
 
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 
@@ -174,7 +174,8 @@ export function parse(s, raw, base) {
   // --- Gasto (por defecto) ---
   const learned = Object.entries(s.learn || {}).find(([w]) => w.length > 2 && text.includes(w));
   const cat = learned?.[1].cat || CAT_WORDS.find(([re]) => re.test(text))?.[1] || 'Otros gastos';
-  const r = s.recurring.find(r => r.kind === 'gasto' && r.active && norm(r.name).split(' ').some(w => w.length > 3 && text.includes(w)));
+  // "Agua de 30 en el gimnasio" no es la mensualidad del gimnasio
+  const r = s.recurring.find(r => r.kind === 'gasto' && r.active && names(r.name, text) && (amt == null || likeFixed(amt, r.amt)));
   const acc = findAccount(s, text)?.id || learned?.[1].acc || r?.acc || s.settings.defaultAcc || credit?.id || debit?.id;
   return { ...out, kind: 'gasto', amt: amt ?? r?.amt, cat: r?.cat || cat, acc, recur: r?.id, confidence: learned || CAT_WORDS.some(([re]) => re.test(text)) ? 'alta' : 'baja' };
 }

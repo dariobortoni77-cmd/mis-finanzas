@@ -29,7 +29,7 @@ t('pago adelantado y a tiempo no deja vencidos', () => { const s = con(); paga(s
 t('resolver una fecha: solo esa, y se puede deshacer', () => { const s = con(); const [p] = C.overdueRecurring(s, '2027-01-20'); const undo = F.resuelve(s, p); assert.deepEqual(late(s, '2027-01-20'), ['2027-01-05']); undo(s); assert.deepEqual(late(s, '2027-01-20'), ['2026-12-05', '2027-01-05']); });
 t('cambiar día o monto: ni inventa ni borra vencidos', () => {
   let s = con(); paga(s, '2026-12-05'); F.cambia(s, 'r', { ...s.recurring[0], day: 20 }, '2026-12-10'); assert.deepEqual(late(s, '2026-12-25'), []); assert.deepEqual(late(s, '2027-01-25'), ['2027-01-20']);
-  s = con(renta({ day: 28 })); F.cambia(s, 'r', { ...s.recurring[0], day: 3 }, '2026-12-20'); assert.deepEqual(late(s, '2026-12-30'), []);
+  s = con(renta({ day: 28 })); F.cambia(s, 'r', { ...s.recurring[0], day: 3 }, '2026-12-20'); assert.deepEqual(late(s, '2026-12-30'), ['2026-12-28']); assert.deepEqual(late(s, '2027-01-04'), ['2026-12-28', '2027-01-03']); // la de diciembre se sigue debiendo
   s = con(); F.cambia(s, 'r', { ...s.recurring[0], freq: 'weekly', day: 1 }, '2026-12-20'); assert.deepEqual(late(s, '2026-12-22'), ['2026-12-05', '2026-12-21']);
   s = con(); F.cambia(s, 'r', { ...s.recurring[0], amt: 9000 }, '2026-12-20'); assert.equal(C.available(s, '2026-12-20').lateExp, 8000); assert.equal(C.available(s, '2027-01-02').pendExp, 17000);
   s.recurring[0].active = false; assert.equal(C.available(s, '2027-01-02').pendExp, 0);
@@ -51,6 +51,23 @@ t('inicio: avisa del fijo y de la tarjeta vencidos', () => {
   const s = con(); assert.ok(recommendations(s, '2026-12-20').some(r => /Renta: venció/.test(r.title)));
   C.addTx(s, { kind: 'gasto', cat: 'Ropa', amt: 3000, acc: 'k', date: '2026-12-05' }); const l = d => recommendations(s, d).map(r => r.title).filter(x => /Tarjeta/.test(x));
   assert.match(l('2026-12-31')[0], /venció hace 1 día$/); C.addTx(s, { kind: 'transfer', sub: 'pago_tarjeta', acc: 'd', to: 'k', amt: 3000, date: '2026-12-31' }); assert.deepEqual(l('2026-12-31'), []);
+});
+
+t('pago parcial: falta la diferencia hasta completarla o resolverla', () => {
+  let s = con(); paga(s, '2026-12-20', { amt: 5000 }); let l = C.overdueRecurring(s, '2026-12-21'); assert.deepEqual([l[0].amt, l[0].full], [3000, 8000]);
+  paga(s, '2026-12-22', { amt: 3000, due: '2026-12-05' }); assert.deepEqual(late(s, '2026-12-23'), []); assert.deepEqual(pend(s, '2027-01-02'), ['2027-01-05']);
+  s = con(); paga(s, '2026-12-20', { amt: 5000, due: '2026-12-05' }); F.resuelve(s, C.overdueRecurring(s, '2026-12-21')[0]); assert.deepEqual(late(s, '2026-12-23'), []); assert.deepEqual(pend(s, '2027-01-02'), ['2027-01-05']);
+  s = con(); paga(s, '2026-12-05', { amt: 7000 }); assert.deepEqual(late(s, '2026-12-23'), []); // recibo que varía un poco
+});
+t('nombres cortos y gastos que solo mencionan el fijo', () => {
+  assert.ok(C.names('Luz', 'pagué la luz')); assert.ok(!C.names('Gas', 'gasté 200')); assert.ok(!C.names('', 'x'));
+  const s = con(renta({ name: 'Gimnasio', cat: 'Gimnasio', amt: 900 })); assert.equal(parse(s, 'gasté 30 en agua en el gimnasio').recur, undefined); assert.equal(parse(s, 'pagué 900 de gimnasio').recur, 'r');
+});
+t('tarjeta vencida: el aviso sigue después del siguiente corte', () => {
+  const s = con(); s.recurring = []; C.addTx(s, { kind: 'gasto', cat: 'Ropa', amt: 3000, acc: 'k', date: '2026-12-05' }); const od = d => C.cardOverdue(s, 'k', d);
+  assert.equal(od('2026-12-30'), null); for (const d of ['2026-12-31', '2027-01-09', '2027-01-10', '2027-01-20', '2027-02-15']) assert.deepEqual(od(d), { amt: 3000, since: '2026-12-30' }, d);
+  assert.match(recommendations(s, '2027-01-20').map(r => r.title).find(x => /Tarjeta/.test(x)), /venció hace 21 días/);
+  C.addTx(s, { kind: 'transfer', sub: 'pago_tarjeta', acc: 'd', to: 'k', amt: 3000, date: '2027-01-20' }); assert.equal(od('2027-01-20'), null); assert.equal(od('2027-02-15'), null);
 });
 
 // ---------- Dos casas de bolsa ----------

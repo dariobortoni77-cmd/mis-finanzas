@@ -11,7 +11,7 @@ const { r2, todayStr, uid, now } = C;
 const sum = (a, f = x => x) => r2(a.reduce((x, y) => x + f(y), 0));
 const pos = n => Math.max(0, n);
 
-export const PENDING = 'Gastos fijos que faltan este mes';
+export const PENDING = 'Gastos fijos por pagar';
 export const PURPOSES = {
   cotidiano: 'Dinero cotidiano',
   compromiso: 'Compromisos financieros',

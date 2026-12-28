@@ -179,21 +179,22 @@ export function holdings(s, upTo = null) {
     p.usd.rsFx = r2(p.usd.rsFx + part.base * fx - part.baseMxn);
     p.usd.rsAsset = r2(p.usd.rsAsset + mxnIn - part.base * fx);
   };
-  // Registros viejos: antes se podía vender (o gastar dólares) desde una casa lo que estaba en otra. Lo que a una cuenta
-  // le falta al final se toma de las demás, para que el total no cambie. Un simple desorden de fechas no mueve nada.
+  // Registros viejos: antes se podía vender (o gastar dólares) desde una casa lo que estaba en otra. Esos títulos se toman
+  // de las demás en ese momento, para que el total siempre cuadre. Con los dólares, que sí pueden quedar un tiempo en
+  // negativo por fechas en desorden, solo se toma lo que a la cuenta le falta al final.
   const lack = {}, plus = (k, acc, n) => { lack[id(k, acc)] = (lack[id(k, acc)] || 0) + n; };
   for (const t of txs) {
-    if (['compra', 'venta', 'posicion'].includes(t.kind)) plus(t.ticker || CASH_USD, t.acc, t.kind === 'venta' ? -t.qty : t.qty);
+    if (t.kind === 'posicion' && t.ticker === CASH_USD) plus(CASH_USD, t.acc, t.qty);
     const d = usdDelta(t); if (d) plus(CASH_USD, d.acc, d.usd);
   }
   const bring = (p, want) => {
-    let x = Math.min(want - p.qty, -(lack[id(p.ticker, p.acc)] || 0)); if (!(x > 1e-6)) return;
+    const cash = p.ticker === CASH_USD; let x = want - p.qty; if (cash) x = Math.min(x, -(lack[id(p.ticker, p.acc)] || 0)); if (!(x > 1e-6)) return;
     for (const o of Object.values(h)) {
       if (x <= 1e-9) break; if (o === p || o.ticker !== p.ticker || !(o.qty > 0)) continue;
       const q = Math.min(o.qty, x), f = q / o.qty, a = o.usd, b = p.usd, mv = (from, to, k, r) => { const v = r(from[k] * f); from[k] = r(from[k] - v); to[k] = r(to[k] + v); };
       mv(o, p, 'cost', r2); mv(a, b, 'cost', r6); mv(a, b, 'base', r6); mv(a, b, 'baseMxn', r2);
       b.any ||= a.any; b.costKnown &&= a.costKnown; b.baseKnown &&= a.baseKnown; if (o.costPending) p.costPending = true;
-      o.qty = +(o.qty - q).toFixed(8); p.qty = +(p.qty + q).toFixed(8); x -= q; lack[id(p.ticker, p.acc)] += q;
+      o.qty = +(o.qty - q).toFixed(8); p.qty = +(p.qty + q).toFixed(8); x -= q; if (cash) lack[id(p.ticker, p.acc)] += q;
     }
   };
   const cashOf = acc => { const c = get(CASH_USD, acc); c.usd.any = true; return c; };
@@ -427,73 +428,82 @@ export function occurrences(r, from, to) {
 // en la descripción. Devuelve pendientes y los ids de movimientos usados.
 //
 // Un GASTO fijo que venció sin registrarse sigue pendiente (late) hasta que lo registras, lo resuelves o quitas el fijo,
-// aunque pasen semanas. Para eso, desde FIJOS_DESDE un pago cubre: 1) la fecha para la que lo registraste (t.due);
-// 2) la que acaba de vencer; 3) la vencida más antigua; 4) la que está por vencer. Lo que decides por fecha vive en
-// wealth.cfg (fijos.js): "fijo:<id>:<fecha>" = 'no' (resuelta) o { debe: monto }, y "fijo:<id>:desde" = desde cuándo
-// aplica el día actual. FIJOS_DESDE es igual en todos los dispositivos: nada anterior aparece como vencido.
+// aunque pasen semanas. Desde FIJOS_DESDE (igual en todos los dispositivos: nada anterior aparece como vencido):
+//  · Un pago registrado para una fecha (t.due) cubre esa fecha. Si es menor, queda pendiente la diferencia.
+//  · Un pago ligado al fijo, o que trae su nombre completo, sin fecha: cubre la que acaba de vencer; si no, la vencida más
+//    antigua; si no, la más cercana de los próximos 14 días. Con 80% o más del monto la cubre; con 50 a 80% deja la
+//    diferencia; con menos de la mitad o más del doble no es ese pago.
+//  · Sin liga ni nombre, solo cuenta un gasto parecido (±20%) de la misma categoría y cerca de la fecha.
+// Lo que decides vive en wealth.cfg (fijos.js): "fijo:<id>:<fecha>" = 'no' (resuelta) y "fijo:<id>:antes" = cómo era el
+// fijo hasta cierta fecha, para que editarlo no cambie lo que ya debías: [{ hasta, freq, day, amt }].
 export const FIJOS_DESDE = '2026-12-01';
+const SOMBRA = addDays(FIJOS_DESDE, -35), PRONTO = 14; // el mes anterior se mira solo para reconocer sus propios pagos
 const winOf = r => (r.freq === 'weekly' ? 3 : 6);
-function fijoOcc(s, r, from, to) {
-  const near = addDays(from, -winOf(r)), old = occurrences(r, near, to); if (r.kind !== 'gasto' || to < FIJOS_DESDE) return { occ: old.map(date => ({ date, amt: r.amt })), since: '' };
-  const pre = `fijo:${r.id}:`, set = {}; for (const [k, x] of Object.entries(s.wealth?.cfg || {})) if (k.startsWith(pre) && x?.v != null) set[k.slice(pre.length)] = x.v;
-  const since = set.desde || '', lo = addDays(FIJOS_DESDE, -winOf(r)), by = {};
-  for (const d of occurrences(r, near < lo ? near : lo, to)) if (d >= since) by[d] = r.amt;
-  for (const [d, v] of Object.entries(set)) if (v === 'no') delete by[d]; else if (v.debe > 0 && d <= to) by[d] = v.debe;
-  return { occ: Object.keys(by).sort().map(date => ({ date, amt: by[date] })), since };
+export function fijoOcc(s, r, from, to) {
+  const near = addDays(from, -winOf(r)); if (r.kind !== 'gasto' || to < FIJOS_DESDE) return occurrences(r, near, to).map(date => ({ date, amt: r.amt, left: r.amt }));
+  const cfg = s.wealth?.cfg || {}, get = k => cfg[`fijo:${r.id}:${k}`]?.v, out = []; let lo = near < SOMBRA ? near : SOMBRA;
+  for (const x of [...(get('antes') || []), { ...r, hasta: null }]) {
+    const end = x.hasta && x.hasta <= to ? addDays(x.hasta, -1) : to; if (end < lo) continue;
+    for (const date of occurrences({ ...r, freq: x.freq, day: x.day }, lo, end)) out.push({ date, amt: x.amt, left: x.amt, done: get(date) === 'no' });
+    if (!x.hasta || x.hasta > to) break; lo = x.hasta > lo ? x.hasta : lo;
+  }
+  return out;
 }
 export const normTxt = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+// ¿El texto nombra ese fijo? Las palabras cortas (luz, gas) deben venir completas: "gasté" no es "gas"
+export function names(name, text, all = false) {
+  const l = normTxt(name).split(/[^a-z0-9ñ]+/).filter(Boolean), long = l.filter(w => w.length > 3), w = long.length ? long : l.filter(w => w.length > 1), t = normTxt(text), whole = new Set(t.split(/[^a-z0-9ñ]+/)), has = x => (x.length > 3 ? t.includes(x) : whole.has(x));
+  return w.length > 0 && (all ? w.every(has) : w.some(has));
+}
+// Sin fecha escrita, un monto muy distinto no es el pago de ese fijo
+export const likeFixed = (amt, due) => amt >= due * 0.5 && amt <= due * 2;
 export function matchRecurring(s, from, to) {
-  const txs = liveTx(s);
-  const pending = [], late = [], used = new Set();
+  const txs = liveTx(s), pending = [], late = [], used = new Set();
   const active = s.recurring.filter(r => r.active && !r.del), plan = new Map(active.map(r => [r.id, fijoOcc(s, r, from, to)]));
-  const isNew = (r, o) => r.kind === 'gasto' && o.date >= addDays(FIJOS_DESDE, -winOf(r));
-  // Reparte pagos entre las fechas de un gasto fijo, en el orden explicado arriba
-  const cover = (r, pays, open, fits) => {
-    const win = winOf(r), { since } = plan.get(r.id), sameMonth = (o, d) => r.freq === 'monthly' && monthOf(o.date) === monthOf(d) && o.date > d;
-    for (const t of pays.sort((a, b) => (a.due || a.date).localeCompare(b.due || b.date))) {
+  const isNew = (r, o) => r.kind === 'gasto' && o.date >= SOMBRA, close = (t, o) => Math.abs(t.amt - o.left) <= Math.max(1, o.left * 0.2);
+  // Reparte los pagos ligados (o con el nombre completo) entre las fechas de un gasto fijo, en el orden explicado arriba
+  const cover = (r, pays, open, linked) => {
+    const win = winOf(r), key = t => t.due || t.date, edits = s.wealth?.cfg?.[`fijo:${r.id}:antes`]?.v || [], since = edits.at(-1)?.hasta || '';
+    for (const t of pays.sort((a, b) => key(a).localeCompare(key(b)) || a.date.localeCompare(b.date))) {
       if (used.has(t.id)) continue;
-      const d = t.due || t.date, l = open.filter(o => fits(t, o)), gap = o => Math.abs(diffDays(o.date, d)), near = f => l.filter(o => gap(o) <= win && f(o)).sort((a, b) => gap(a) - gap(b))[0];
-      const o = t.due ? near(() => true) || l.find(o => sameMonth(o, d))
-        : near(o => o.date <= d) || l.find(o => o.date < d && o.date >= FIJOS_DESDE) || near(o => o.date > d && (d >= since || r.freq === 'weekly' || sameMonth(o, d))) || l.find(o => sameMonth(o, d));
-      if (o) { used.add(t.id); open.splice(open.indexOf(o), 1); }
+      const d = key(t), gap = o => Math.abs(diffDays(o.date, d)), min = l => l.sort((a, b) => gap(a) - gap(b) || b.date.localeCompare(a.date))[0];
+      const l = open.filter(o => o.left > 0 && (t.due || likeFixed(t.amt, o.left)));
+      let o;
+      if (t.due) o = l.find(o => o.date === d) || min(l.filter(o => gap(o) <= win || (r.freq === 'monthly' && monthOf(o.date) === monthOf(d))));
+      else {
+        // Lo pagado antes de cambiar el fijo es de las fechas de antes
+        const mine = d < since ? l.filter(o => o.date < since) : l, soon = linked ? PRONTO : win;
+        o = min(mine.filter(o => o.date <= d && gap(o) <= win)) || mine.find(o => o.date < d && o.date >= FIJOS_DESDE && !o.done)
+          || min(mine.filter(o => (o.date < d ? o.date < FIJOS_DESDE : gap(o) <= soon)));
+      }
+      if (!o) continue;
+      used.add(t.id); o.left = o.done || (t.due ? t.amt >= o.left - 1 : close(t, o) || t.amt >= o.left) ? 0 : r2(o.left - t.amt);
     }
-    return open;
   };
-  const leftOf = new Map();
   // Fijos con movimientos ligados primero, para que no les "roben" el movimiento
   for (const pass of ['linked', 'loose']) {
     for (const r of active) {
-      const win = winOf(r), occ = plan.get(r.id).occ;
-      const shared = active.filter(x => x.kind === r.kind && x.cat === r.cat).length > 1;
-      const words = normTxt(r.name).split(/\s+/).filter(w => w.length > 3);
-      const close = (t, o) => Math.abs(t.amt - o.amt) <= Math.max(1, o.amt * 0.2);
-      const cands = txs.filter(t => {
-        if (used.has(t.id) || t.kind !== r.kind) return false;
-        if (pass === 'linked') return t.recur === r.id;
-        if (t.recur) return false;
-        if (t.cat !== r.cat) return false;
-        if (!occ.some(o => close(t, o))) return false;
-        if (shared && !words.some(w => normTxt(t.desc).includes(w))) return false;
-        return true;
-      }).sort((a, b) => a.date.localeCompare(b.date));
-      const all = pass === 'linked' ? occ : leftOf.get(r.id), fits = (t, o) => pass === 'linked' || close(t, o);
-      // Sin liga, solo un pago con el nombre completo del fijo puede cubrir una fecha lejana
-      let left = all.filter(o => !isNew(r, o)), open = all.filter(o => isNew(r, o));
-      if (open.length) open = cover(r, pass === 'linked' ? cands.slice() : cands.filter(t => words.length && words.every(w => normTxt(t.desc).includes(w))), open, fits);
-      left = left.concat(open);
-      const still = [];
-      for (const o of left) {
-        if (pass === 'linked' && isNew(r, o)) { still.push(o); continue; }
+      const win = winOf(r), occ = plan.get(r.id).filter(o => o.left > 0), shared = active.filter(x => x.kind === r.kind && x.cat === r.cat).length > 1;
+      const cands = txs.filter(t => !used.has(t.id) && t.kind === r.kind && (pass === 'linked' ? t.recur === r.id : !t.recur && t.cat === r.cat)).sort((a, b) => a.date.localeCompare(b.date));
+      const fresh = occ.filter(o => isNew(r, o));
+      if (fresh.length) cover(r, pass === 'linked' ? cands.slice() : cands.filter(t => names(r.name, t.desc, true)), fresh, pass === 'linked');
+      for (const o of pass === 'linked' ? occ.filter(o => !isNew(r, o)) : occ.filter(o => o.left > 0)) {
         let best = null, bd = 99;
-        for (const t of cands) { if (used.has(t.id) || !fits(t, o)) continue; const dd = Math.abs(diffDays(o.date, t.date)); if (dd <= win && dd < bd) { bd = dd; best = t; } }
-        if (best) used.add(best.id); else still.push(o);
+        for (const t of cands) {
+          if (used.has(t.id) || (pass === 'loose' && (!close(t, o) || (shared && !names(r.name, t.desc))))) continue;
+          const dd = Math.abs(diffDays(o.date, t.date)); if (dd <= win && dd < bd) { bd = dd; best = t; }
+        }
+        if (best) { used.add(best.id); o.left = 0; }
       }
-      leftOf.set(r.id, still);
     }
   }
-  for (const r of active) for (const o of leftOf.get(r.id)) if (o.date >= from) pending.push({ r, ...o }); else if (r.kind === 'gasto' && o.date >= FIJOS_DESDE) late.push({ r, ...o, late: true });
+  // amt es lo que falta; full, el monto completo de esa fecha
+  for (const r of active) for (const o of plan.get(r.id)) {
+    if (!(o.left > 0) || o.done) continue; const p = { r, date: o.date, amt: o.left, ...(o.left < o.amt ? { full: o.amt } : {}) };
+    if (o.date >= from) pending.push(p); else if (r.kind === 'gasto' && o.date >= FIJOS_DESDE) late.push({ ...p, late: true });
+  }
   const byDate = (a, b) => a.date.localeCompare(b.date);
-  return { pending: pending.sort(byDate), late: late.sort(byDate), used };
+  return { pending: pending.sort(byDate), late: late.sort(byDate), used, plan };
 }
 export const pendingRecurring = (s, from, to) => matchRecurring(s, from, to).pending;
 // Gastos fijos que vencieron antes de esa fecha y siguen sin registrarse ni resolverse
@@ -684,6 +694,19 @@ export function cardStatus(s, accId, date = todayStr()) {
     plans: [...txs.filter(t => t.kind === 'gasto' && t.acc === accId && t.msi > 1).map(t => ({ desc: t.desc || t.cat, total: t.amt, n: t.msi, left: msiSchedule(acc, t).filter(x => x.cut > date).length, monthly: r2(t.amt / t.msi) })),
       ...(acc.msiPrev || []).map(m => ({ desc: m.desc, total: r2(m.monthly * m.left), n: m.left, left: prevMsiSchedule(acc, m).filter(x => x.cut > date).length, monthly: m.monthly }))].filter(p => p.left > 0)
   };
+}
+
+// Lo que falta de un estado de cuenta cuya fecha límite ya pasó, aunque ya haya otro corte. since: la fecha límite más antigua sin cubrir
+export function cardOverdue(s, accId, date = todayStr()) {
+  const acc = accById(s, accId); if (!acc?.cutDay || !acc.payDay) return null;
+  let out = null, d = date;
+  for (let i = 0; i < 24; i++) {
+    const c = cardStatus(s, accId, d), pays = r2(liveTx(s).filter(t => t.date > c.cut && t.date <= date && ((t.kind === 'transfer' && t.to === accId) || (t.kind === 'reembolso' && t.acc === accId))).reduce((a, t) => a + t.amt, 0)), left = r2(c.atCut - pays);
+    if (c.payDate < date) { if (!(left > 0)) break; out = { amt: out?.amt ?? left, since: c.payDate }; }
+    if (acc.stmt?.cut === c.cut) break; // antes de lo que escribiste no se sabe
+    d = addDays(c.cut, -1);
+  }
+  return out;
 }
 
 // ---------- Proyección de cierre de mes ----------
