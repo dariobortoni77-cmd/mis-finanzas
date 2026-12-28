@@ -31,3 +31,4 @@ for(let seed=1;seed<=N;seed++){const r=rng(seed*7919),pick=l=>l[Math.floor(r()*l
   if(z(s)!==z(s2)){const A=JSON.parse(z(s)),B=JSON.parse(z(s2));A.forEach((x,i)=>{if(JSON.stringify(x)!==JSON.stringify(B[i]))falla('cambia con el orden: '+['saldos','posiciones','disponible','tarjeta','pagos','proyección'][i],seed,JSON.stringify(x).slice(0,220)+' ≠ '+JSON.stringify(B[i]).slice(0,220));});}
  }}
 console.log(N,'estados,',ops,'movimientos');console.log(F);console.log(ej);
+process.exitCode=Object.keys(F).length?1:0;
