@@ -13,7 +13,7 @@ const WEAK = { verificado: 0, calculado: 1, estimado: 2, pendiente: 3, desactual
 // Días que un dato se considera al día. Los de mercado son los mismos que usa el diagnóstico de Norte
 export const LIFE = { saldo: 35, movs: 40, tasa: O.STALE_DAYS, precio: 5, dolar: 5, inflacion: 50, udi: 90 };
 const TOO_OLD = 3; // pasadas tantas veces su vigencia, un dato crítico detiene la recomendación
-export const AREAS = { saldo: 'Saldos', movs: 'Movimientos', tasa: 'Tasas', tarjeta: 'Tarjetas', costo: 'Costo de inversiones', precio: 'Precios', dividendos: 'Dividendos', inflacion: 'Inflación', dolar: 'Tipo de cambio', isr: 'Impuestos', udi: 'UDI' };
+export const AREAS = { fijos: 'Gastos fijos', saldo: 'Saldos', movs: 'Movimientos', tasa: 'Tasas', tarjeta: 'Tarjetas', costo: 'Costo de inversiones', precio: 'Precios', dividendos: 'Dividendos', inflacion: 'Inflación', dolar: 'Tipo de cambio', isr: 'Impuestos', udi: 'UDI' };
 const pct = n => `${r2(n)}%`, ago = d => (d === 1 ? 'hace 1 día' : `hace ${d} días`);
 
 // Un dato con fecha: futuro = contradictorio, viejo = desactualizado
@@ -54,6 +54,10 @@ export function facts(s, { asOf = todayStr() } = {}) {
     else if (Math.abs(last.dif || 0) >= 0.01) add(`movs:${a.id}`, `Movimientos de ${a.name}`, mine.length, { state: 'contradictorio', src: 'Tu banco', at: last.to, checked: last.at, why: `Quedaron ${T.pesos(Math.abs(last.dif))} sin explicar al ${last.to}.`, weight: Math.abs(last.dif), fix: fx });
     else { const gap = gaps(st); add(`movs:${a.id}`, `Movimientos de ${a.name}`, mine.length, { src: 'Tu banco', at: last.to, checked: last.at, until: addDays(last.to, LIFE.movs), weight: w / 4, fix: fx, ...dated(last.to, LIFE.movs, asOf), ...(gap.length ? { state: 'pendiente', why: `Falta el estado de cuenta del ${gap[0].from} al ${gap[0].to}.` } : {}) }); }
   }
+
+  // Un fijo vencido sin registrar: o no lo has pagado, o falta en Norte. En los dos casos el saldo libre no es seguro
+  const late = C.overdueRecurring ? C.overdueRecurring(s, asOf).filter(p => p.r.kind === 'gasto') : [], owed = r2(late.reduce((x, p) => x + p.amt, 0));
+  if (late.length) add('fijos:vencidos', 'Gastos fijos sin registrar', late.length, { state: 'pendiente', src: 'Tus gastos fijos', at: late[0].date, why: `${late.length === 1 ? `${late[0].r.name} venció el ${late[0].date}` : `${late.length} vencieron`} y no se ${late.length === 1 ? 'ha' : 'han'} registrado: ${T.pesos(owed)}.`, weight: owed, fix: { type: 'fijos' } });
 
   // Tasas: de tus cuentas y de los productos que comparas
   const opts = O.options(s), live2 = opts.filter(o => !o.legacy);

@@ -24,11 +24,11 @@ const get = (s, id) => proposals(s).find(p => p.id === id);
 
 // o: la oportunidad tal como la entrega el motor. Se congela con lo que se sabía ese día
 export function propose(s, dev, o, { asOf = todayStr() } = {}) {
-  const e = []; if (!o?.id || !o.title) e.push('A la propuesta le falta su nombre.'); if (!NATURES[o?.benefit?.nature]) e.push('No se sabe de qué tipo es el beneficio.'); if (!o?.now) e.push('Falta qué pasa si no haces nada.'); if (e.length) return { errs: e };
-  const same = proposals(s).filter(p => p.key === o.id).at(-1), b = o.benefit, net = num(b.net);
+  const e = [], nat = o?.benefit?.nature ?? o?.nature; if (!o?.id || !o.title) e.push('A la propuesta le falta su nombre.'); if (!NATURES[nat]) e.push('No se sabe de qué tipo es el beneficio.'); if (!o?.now) e.push('Falta qué pasa si no haces nada.'); if (e.length) return { errs: e };
+  const same = proposals(s).filter(p => p.key === o.id).at(-1), b = o.benefit || {}, net = num(b.antesDeTiempo ?? b.net); // tu tiempo se muestra, pero no es dinero que salga
   // La misma propuesta sin contestar, o ya aceptada y vigente, no se registra dos veces
   if (same && ((same.status === 'pendiente' && same.benefit.net === net) || (same.applied && addDays(same.applied.date, WINDOW) >= asOf))) return { errs: [], entry: same, again: true };
-  return { errs: [], entry: append(s, dev, { type: 'propuesta', date: asOf, key: o.id, title: String(o.title).slice(0, 160), kind: o.kind || null, group: o.group || null, uses: (o.uses || []).map(u => ({ pool: u.pool, amt: num(u.amt) })), days: num(o.days), now: o.now, benefit: { gross: num(b.gross), tax: num(b.tax), cost: num(b.cost), net, certainty: b.certainty || 'estimado', nature: b.nature }, alternatives: (o.alternatives || []).slice(0, 4), risk: o.risk || null, effort: o.effort || null, needs: o.needs || [], trust: o.trust || null }) };
+  return { errs: [], entry: append(s, dev, { type: 'propuesta', date: asOf, key: o.id, title: String(o.title).slice(0, 160), kind: o.kind || null, group: o.group || null, uses: (o.uses || []).map(u => ({ pool: u.pool, amt: num(u.amt) })), days: num(o.days), now: o.now, benefit: { gross: num(b.gross), tax: num(b.tax), cost: num(b.cost), net, certainty: b.certainty || 'estimado', nature: nat }, nature: nat, hecho: o.hecho || null, alternatives: (o.alternatives || []).slice(0, 4), risk: o.risk || null, effort: o.effort || null, needs: o.needs || [], trust: o.trust || null }) };
 }
 export function answer(s, dev, id, { status, reason = '', code = null, later = null, asOf = todayStr() }) {
   const p = get(s, id); if (!p) return { errs: ['Esa propuesta no existe.'] }; if (!ANSWERS[status]) return { errs: ['Elige qué decidiste.'] };
