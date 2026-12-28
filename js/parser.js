@@ -1,6 +1,6 @@
 // Interpreta frases en español de México y propone un movimiento.
 // Funciona con reglas (sin IA). Aprende de las correcciones del usuario.
-import { todayStr, addDays, parseD, ymd, holdings, cardStatus } from './core.js';
+import { todayStr, addDays, parseD, ymd, holdings, heldAt, heldAll, nameHits, likeFixed, cardStatus } from './core.js';
 
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 
@@ -149,10 +149,11 @@ export function parse(s, raw, base) {
     return { ...out, kind: 'compra', ticker, amt: qtyM ? null : amt, qty: qtyM ? +qtyM[1] : null, acc: a?.id };
   }
   if (ticker && /vendi|venta/.test(text)) {
-    const a = accs.find(a => a.type === 'inversion');
+    // La casa que mencionas; si no, donde más títulos tienes
+    const said = findAccount(s, text), all = holdings(s), most = heldAll(all, ticker), h = said?.type === 'inversion' ? heldAt(all, ticker, said.id) : most;
+    const a = said?.type === 'inversion' ? said : h ? accs.find(a => a.id === h.acc) : accs.find(a => a.type === 'inversion');
     const qtyM = text.match(/(\d+(?:\.\d+)?)\s*(acciones|titulos|acc)/);
-    const h = holdings(s)[ticker];
-    return { ...out, kind: 'venta', ticker, amt: qtyM ? null : amt, qty: qtyM ? +qtyM[1] : h?.qty || null, acc: a?.id || h?.acc };
+    return { ...out, kind: 'venta', ticker, amt: qtyM ? null : amt, qty: qtyM ? +qtyM[1] : (h?.rows?.[0] || h)?.qty || null, acc: a?.id || h?.acc };
   }
 
   // --- Transferencias entre cuentas propias ---
@@ -173,7 +174,9 @@ export function parse(s, raw, base) {
   // --- Gasto (por defecto) ---
   const learned = Object.entries(s.learn || {}).find(([w]) => w.length > 2 && text.includes(w));
   const cat = learned?.[1].cat || CAT_WORDS.find(([re]) => re.test(text))?.[1] || 'Otros gastos';
-  const r = s.recurring.find(r => r.kind === 'gasto' && r.active && norm(r.name).split(' ').some(w => w.length > 3 && text.includes(w)));
+  // "Agua de 30 en el gimnasio" no es la mensualidad del gimnasio
+  const hits = r => nameHits(r.name, text).hits, far = r => (amt == null ? 0 : Math.abs(r.amt - amt));
+  const r = s.recurring.filter(r => r.kind === 'gasto' && r.active && !r.del && hits(r) && (amt == null || likeFixed(amt, r.amt))).sort((a, b) => hits(b) - hits(a) || far(a) - far(b))[0];
   const acc = findAccount(s, text)?.id || learned?.[1].acc || r?.acc || s.settings.defaultAcc || credit?.id || debit?.id;
   return { ...out, kind: 'gasto', amt: amt ?? r?.amt, cat: r?.cat || cat, acc, recur: r?.id, confidence: learned || CAT_WORDS.some(([re]) => re.test(text)) ? 'alta' : 'baja' };
 }

@@ -1,6 +1,6 @@
 # Reducir el crecimiento de GitHub y del Radar
 
-28 de diciembre de 2026. Rama `almacenamiento-norte`, desde `auditoria-norte`. **Todo está apagado.** Datos inventados; medido en simulación, no en GitHub real ni en iPhone.
+28 de diciembre de 2026. Rama `almacenamiento-norte`, actualizada con `n3-inversiones` y la 2.2.1. **Todo está apagado.** Datos inventados; medido en simulación, no en GitHub real ni en iPhone.
 
 ## GitHub
 
@@ -25,9 +25,34 @@ Las versiones 2.1, 2.2 y 2.2.1 no pueden leer este formato. Se comprobó que se 
 1. Publicar una versión que lo sepa leer, apagado.
 2. Confirmar que el iPhone y la Mac tienen esa versión, y crear un respaldo.
 3. Activarlo en un dispositivo. El otro lo sigue solo.
-Todavía no hay botón para activarlo ni para volver al formato anterior. Ambos deben existir y probarse antes del paso 1.
+La función `activa` no continúa si falta un respaldo de los últimos 7 días o si algún dispositivo no ha confirmado que lee el formato. Después de activar vuelve a descargar todo y lo compara; si algo no cuadra, regresa sola. `vuelve` deja otra vez un solo archivo que leen la 2.1, 2.2 y 2.2.1. **Faltan los botones y conectar `anuncia` a la app**: es cambio de pantalla y se hará con Desarrollo antes de publicar.
+
+Probado: 120 rondas al azar con tres dispositivos, 224 activaciones, 255 regresos y cortes a la mitad. Ningún movimiento perdido. También respaldos viejos restaurados con el formato nuevo y al revés.
+Límite: `vuelve` no impide que otro dispositivo registre después. Si ese dispositivo tiene Norte abierto, su siguiente sincronización sigue el formato que encuentre.
 
 El historial ya acumulado no se reduce con esto. La opción segura es conectar un repositorio privado nuevo y conservar el anterior como archivo. Reescribir el historial no se recomienda: es irreversible.
+
+## Cuánto aguanta con los años
+
+GitHub, medido durante 15 días simulados y proyectado:
+
+| Datos | Archivo hoy | Por año hoy | Archivo compacto | Por año compacto |
+|---|---|---|---|---|
+| 1 año | 353 KB | 1,016 MB | 59 KB | 7 MB |
+| 5 años | 1,429 KB | 4,158 MB | 314 KB | 7 MB |
+| 10 años | 2,774 KB | 8,085 MB | 626 KB | 7 MB |
+| 20 años | 5,464 KB | 15,938 MB | 1,250 KB | 7 MB |
+
+En el dispositivo, medido en Chromium con el procesador cuatro veces más lento, 1,500 movimientos por año. **No es un iPhone real**, y el límite de Safari puede ser distinto:
+
+| Datos | Ocupa hoy | Comprimido | Copias automáticas que caben hoy (máximo probado: 3) | Guardar | Abrir | Unir |
+|---|---|---|---|---|---|---|
+| 1 año | 0.4 MB | 0.06 MB | 3 | 35 ms | 61 ms | 31 ms |
+| 5 años | 2.0 MB | 0.29 MB | 1 | 190 ms | 305 ms | 153 ms |
+| 10 años | 3.9 MB | 0.57 MB | 0 | 381 ms | 636 ms | 320 ms |
+| 20 años | 7.8 MB | 1.15 MB | no cabe ni el principal | 733 ms | 1,279 ms | 687 ms |
+
+**El espacio del teléfono se acaba antes que GitHub.** La app ya quita copias viejas para hacer lugar, así que no se pierde el archivo principal, pero sí la protección de esas copias. Solución preparada y apagada: `opciones.comprime` en `js/vault.js`. Con 20 años suma unos 0.4 s a cada guardado en esta medición. Una versión anterior no abre lo comprimido en ese mismo dispositivo, así que primero hay que publicar la lectura y activarla en una versión posterior.
 
 ## Radar
 
@@ -45,6 +70,8 @@ Cómo funciona (`js/lab/archivo.js`): un paquete por mes en la base local del na
 - Una copia con menos anotaciones no puede reemplazar a la completa.
 - En Chromium: guardar 46 ms como máximo y abrir 110 ms, con 162 anotaciones.
 
+- Si el reloj regresa, salta o cambia de zona, no se repite ninguna revisión. Antes, un reloj atrasado repetía la revisión semanal y luego impedía guardar el registro; ya está corregido.
+
 Pendiente de Desarrollo al conectarlo: usar `almacen('radar', indexedDB, true)`, incluirlo en los respaldos y decidir si se sincroniza. iOS puede borrar datos locales de una app que no se usa; sin respaldo, el registro del Radar se perdería.
 
 ## Pruebas
@@ -52,3 +79,5 @@ Pendiente de Desarrollo al conectarlo: usar `almacen('radar', indexedDB, true)`,
 - `node tests/compacto.test.mjs ../version-anterior`: 200 rondas, 12,000 operaciones con tres dispositivos a la vez, cortes y restauraciones. Nada perdido ni repetido.
 - `node tests/radar-archivo.test.mjs`
 - Las pruebas encontraron dos errores propios ya corregidos: tras renovar la base se volvía a subir todo completo, y faltaba el módulo en la lista para abrir sin conexión.
+- `node tests/compacto-activar.test.mjs ../version-anterior ...`
+- `node tests/local-comprimido.test.mjs ../version-anterior ...`

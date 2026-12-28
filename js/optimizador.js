@@ -407,7 +407,7 @@ export function position(s) {
     if (a.type === 'inversion') {
       const cash = pos(v[a.id].cash);
       if (cash) items.push({ id: 'cash:' + a.id, name: 'Efectivo en ' + a.name, inst: a.inst || a.name, amt: cash, cls: 'efectivo', liquid: true, opt: null });
-      for (const p of Object.values(C.holdings(s))) if (p.acc === a.id && p.qty > 0) { const ef = p.ticker === C.CASH_USD || s.assets[p.ticker]?.cls === 'efectivo'; items.push({ id: 'pos:' + p.ticker, name: s.assets[p.ticker]?.name || p.ticker, inst: a.inst || a.name, amt: p.value ?? p.cost, cls: ef ? 'divisa' : 'variable', liquid: false, opt: null }); }
+      for (const p of Object.values(C.holdings(s))) if (p.acc === a.id && p.qty > 0) { const ef = p.ticker === C.CASH_USD || s.assets[p.ticker]?.cls === 'efectivo'; items.push({ id: 'pos:' + p.key, name: s.assets[p.ticker]?.name || p.ticker, inst: a.inst || a.name, amt: p.value ?? p.cost, cls: ef ? 'divisa' : 'variable', liquid: false, opt: null }); }
     } else if (a.type === 'ahorro') { const o = fromAccount(s, a); items.push({ id: o.id, name: a.name, inst: a.inst || a.name, amt: o.balance, cls: 'ahorro', liquid: !o.termDays, opt: o }); }
     else items.push({ id: 'otro:' + a.id, name: a.name, inst: a.inst || a.name, amt: pos(v[a.id].value), cls: 'otro', liquid: false, opt: null });
   }

@@ -132,12 +132,14 @@ export function markCorrection(s, id, text) {
 // ---------- Exposición y caída simultánea ----------
 export function exposures(s, asOf = todayStr()) {
   const P = C.blockTotals(s, asOf).patrimonio, v = C.accountValues(s, asOf), missing = [], company = {}, sector = {}, instrument = {}, inst = {};
-  const list = Object.values(C.holdings(s, asOf)).filter(p => p.qty > 0 && s.accounts.find(a => a.id === p.acc)?.block !== 'negocio').map(p => {
+  const own = Object.fromEntries(Object.entries(C.holdings(s, asOf)).filter(([, p]) => p.qty > 0 && s.accounts.find(a => a.id === p.acc)?.block !== 'negocio'));
+  // El riesgo es por inversión, sin importar en cuántas casas la tengas
+  const list = [...new Set(Object.values(own).map(p => p.ticker))].map(tk => C.heldAll(own, tk)).map(p => {
     const cash = p.ticker === C.CASH_USD || s.assets[p.ticker]?.cls === 'efectivo', m = cash ? { kind: 'efectivo', usd: true } : withAlts(s, p.ticker, metaOf(s, p.ticker));
     const old = d => !d || diffDays(d, asOf) > STALE_PRICE;
     if (p.value == null) missing.push({ t: p.ticker, k: 'precio', msg: `Falta el precio de ${p.ticker}.` });
     else if ((!cash && old(p.priceDate)) || (p.cur === 'USD' && old(s.fx.USD?.date))) missing.push({ t: p.ticker, k: 'viejo', msg: `El precio o el dólar de ${p.ticker} tiene más de ${STALE_PRICE} días.` });
-    return { ticker: p.ticker, acc: p.acc, name: s.assets[p.ticker]?.name || p.ticker, value: p.value ?? p.cost, cash, ...m };
+    return { ticker: p.ticker, acc: p.acc, name: s.assets[p.ticker]?.name || p.ticker, value: p.value ?? r2((p.rows || [p]).reduce((x, q) => x + (q.value ?? q.cost), 0)), cash, ...m };
   });
   let usd = 0, usdUnknown = 0, secUnknown = 0, risky = 0;
   for (const p of list) {

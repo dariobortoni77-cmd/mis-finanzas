@@ -29,3 +29,32 @@ export async function sincroniza(store, local, key, salt) {
   }
   throw new Error('Otro dispositivo está guardando al mismo tiempo. Intenta de nuevo.');
 }
+
+// ---------- Activar y regresar ----------
+// Cada dispositivo con una versión que sabe leerlo lo anota al sincronizar. Los que tienen una versión vieja no aparecen.
+const DIA = 864e5, LEE = 'lee:';
+export function anuncia(s, dev, nombre, ahora = Date.now()) { const c = (s.wealth ||= { cfg: {} }).cfg ||= {}, k = LEE + dev, x = c[k]; if (x && Math.abs(ahora - x.v.at) < 14 * DIA) return false; s.wealth.cfg = { ...c, [k]: { v: { nombre, at: ahora }, date: new Date(ahora).toISOString().slice(0, 10), upd: ahora } }; return true; }
+export const lectores = (s, ahora = Date.now()) => Object.entries(s.wealth?.cfg || {}).filter(([k, x]) => k.startsWith(LEE) && x.v && ahora - x.v.at < 30 * DIA).map(([k, x]) => ({ dev: k.slice(LEE.length), nombre: x.v.nombre }));
+// dispositivos: cuántos usas, dicho por ti. respaldo: hora del último respaldo. Devuelve qué falta, o nada si se puede
+export function falta(s, { dispositivos, respaldo, ahora = Date.now() }) {
+  const n = lectores(s, ahora).length, l = []; if (!(dispositivos >= 1)) l.push('Dime en cuántos dispositivos usas Norte.'); else if (n < dispositivos) l.push(`Solo ${n} de ${dispositivos} ${dispositivos === 1 ? 'dispositivo tiene' : 'dispositivos tienen'} una versión que puede leerlo. Actualiza y sincroniza los demás.`);
+  if (!(respaldo > 0) || ahora - respaldo > 7 * DIA || respaldo > ahora) l.push('Crea primero un respaldo reciente.'); return l;
+}
+const lee = async (store, key) => { const b = await store.read(store.path); if (!b) return null; const s = await open(b.text, key); if (!esCompacto(b.text)) return { b, s }; const c = await store.read(CAMBIOS); return { b, s: c ? junta(s, (await open(c.text, key)).s) : s }; };
+const incluye = (todo, parte) => same(merge(parte, todo), todo);
+// Activa, vuelve a descargar todo sin copia en memoria y comprueba que está completo. Si no, regresa al formato anterior
+export async function activa(store, local, key, salt, o) {
+  const f = falta(local, o); if (f.length) return { errs: f }; const r = await sincroniza(store, local, key, salt), x = await lee(store, key).catch(e => { if (/conexión|GitHub/.test(e.message)) throw e; return null; });
+  if (!x || !esCompacto(x.b.text) || !incluye(x.s, r.state)) { const v = await vuelve(store, r.state, key, salt); return { errs: ['No se pudo comprobar. Todo quedó en el formato de siempre.'], state: v.state }; } return { errs: [], state: merge(r.state, x.s) };
+}
+// Regresa a un solo archivo que cualquier versión lee. Si otro dispositivo escribe en ese momento, lo suyo también entra
+export async function vuelve(store, local, key, salt) {
+  local = JSON.parse(J(local)); const aparte = store.hermano(CAMBIOS);
+  for (let i = 0; i < 6; i++) {
+    const b = await store.read(store.path), c = await aparte.read(CAMBIOS); let m = local; if (b) { let s = await open(b.text, key); if (c && esCompacto(b.text)) s = junta(s, (await open(c.text, key)).s); m = merge(local, s); if (!esCompacto(b.text) && same(m, s)) return { state: m, pushed: false }; }
+    const r = await store.put(await seal(m, key, salt), b?.sha); local = m; if (r.conflict) continue;
+    // Alguien pudo guardar cambios entre que se leyeron y se escribió la base: se revisa otra vez antes de terminar
+    const d = await aparte.read(CAMBIOS); if ((d?.sha || null) === (c?.sha || null)) return { state: m, pushed: true }; local = merge(m, junta(m, (await open(d.text, key)).s));
+  }
+  throw new Error('Otro dispositivo está guardando al mismo tiempo. Intenta de nuevo.');
+}

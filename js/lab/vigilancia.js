@@ -77,7 +77,8 @@ export const BALANCE = { mejora: 'Sus números mejoraron', empeora: 'Sus número
 // ---------- Ritmos ----------
 const monday = d => shift(d, -((new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7)), quarter = d => d.slice(0, 4) + Math.floor((+d.slice(5, 7) - 1) / 3);
 export const start = (date, held = []) => ({ lastDay: date, lastWeek: null, lastMonth: null, lastEval: date, queue: [], held, follow: held.map(h => ({ key: h.key, name: h.name, since: h.since || date, held: true })) });
-export function due(state, date) { return { day: date > state.lastDay, week: monday(date) !== (state.lastWeek && monday(state.lastWeek)), evaluation: quarter(date) !== quarter(state.lastEval) }; }
+// Solo hacia adelante: si el reloj regresa, no se repite una revisión ya hecha
+export function due(state, date) { return { day: date > state.lastDay, week: !state.lastWeek || monday(date) > monday(state.lastWeek), evaluation: quarter(date) > quarter(state.lastEval) }; }
 // Lo que se sigue: lo que tienes, las ideas abiertas en el portafolio virtual y las que esperan un mejor precio.
 // Las que ya se avisaron salen en "repeated": siguen en la lista mientras les falte algo, con el precio recalculado en cada revisión.
 export function followList(lab, sc, date, horizon = 365, held = []) {

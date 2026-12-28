@@ -30,7 +30,7 @@ export function archivo(caja, dek) {
   return {
     // extra: lo demás del laboratorio (estado de la vigilancia), que es pequeño
     async guarda(lab, extra = null) {
-      const ix = await indice(), por = new Map(); for (const e of lab.log) { const m = e.date.slice(0, 7); por.has(m) ? por.get(m).push(e) : por.set(m, [e]); }
+      const ix = await indice(), por = new Map(); let m = ''; for (const e of lab.log) { const x = e.date.slice(0, 7); if (x > m) m = x; /* si el reloj regresa, sigue en el mismo paquete: el orden es el del registro, no el de las fechas */ por.has(m) ? por.get(m).push(e) : por.set(m, [e]); }
       const falta = Object.entries(ix.meses).find(([m, x]) => { const l = por.get(m); return !l || l.length < x.n || l[x.n - 1].hash !== x.fin; }); if (falta) return { ok: false, err: 'Lo guardado tiene anotaciones que esta copia no tiene. No se cambió nada.' };
       let escritos = 0, bytes = 0; for (const [m, l] of por) if (ix.meses[m]?.n !== l.length) { const b = await empaca(l); await pon(m + '/' + l.length, b); ix.meses[m] = { n: l.length, fin: l.at(-1).hash }; escritos++; bytes += b.length; }
       // Primero el paquete, luego el índice que lo señala: si la app se cierra en medio, el índice anterior sigue siendo válido

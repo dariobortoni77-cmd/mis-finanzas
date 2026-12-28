@@ -3,7 +3,7 @@
 import * as C from '../../js/core.js'; import { budgetStatus, recommendations, fmt } from '../../js/insights.js';
 // Pagos conocidos: fijos y tarjetas. Una tarjeta sin uso reciente ni mensualidades no genera recordatorios futuros.
 export function pagos(s, hoy, dias = 400) {
-  const fin = C.addDays(hoy, dias), l = C.pendingRecurring(s, C.addDays(hoy, -6), fin).filter(p => p.r.kind === 'gasto' && (p.date >= hoy || (p.date >= C.addDays(hoy, p.r.freq === 'weekly' ? -3 : -6) && p.date >= (p.r.start || hoy)))) /* sin registrar no es lo mismo que pagado: sigue visible el mismo plazo en que core.js aún acepta el pago */.map(p => ({ id: `${p.r.id}-${p.date}`, nombre: p.r.name, fecha: p.date, monto: p.amt }));
+  const fin = C.addDays(hoy, dias), l = [...C.overdueRecurring(s, hoy) /* vencidos: siguen hasta que se registran o se resuelven */, ...C.pendingRecurring(s, hoy, fin)].filter(p => p.r.kind === 'gasto').map(p => ({ id: `${p.r.id}-${p.date}`, nombre: p.r.name, fecha: p.date, monto: p.amt }));
   for (const a of s.accounts.filter(a => a.type === 'credito' && !a.archived && a.cutDay && a.payDay)) {
     const c = C.cardStatus(s, a.id, hoy), pon = (fecha, monto) => { if (fecha <= fin && !l.some(x => x.id === `${a.id}-${fecha}`)) l.push({ id: `${a.id}-${fecha}`, nombre: a.name, fecha, monto }); }; if (c.toPay > 0) pon(c.payDate, c.toPay); if (c.nextStatement > 0) pon(c.nextPayDate, null); // el estado de cuenta aún no cierra: sin monto
     const viva = C.liveTx(s).some(t => t.acc === a.id && t.kind === 'gasto' && t.date > C.addDays(hoy, -90)); for (const u of c.upcoming) if (u.amt > 0) pon(u.payDate, null); if (viva) for (let k = c.nextCut, f; (f = C.payDateFor(a, k)) <= fin; k = C.nextCut(a, k)) pon(f, null);

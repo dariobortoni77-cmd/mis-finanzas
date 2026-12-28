@@ -2,10 +2,10 @@
 // une lo que ya hacen core.js, dinero.js (Mi dinero), consultas.js (N3) y servicio/dispositivo. Todo lo externo entra por el constructor.
 // Cada parte falla sola: un error en una no detiene a las demás, y se reintenta con descansos crecientes.
 import * as C from '../core.js'; import { myMoney } from '../dinero.js';
-import { emptyStore, run } from '../mercado/consultas.js'; import { instrument } from '../mercado/instrumentos.js'; import { ROUTES } from '../mercado/proveedores.js'; import { adjust } from '../mercado/rendimiento.js';
+import { emptyStore, run } from '../mercado/consultas.js'; import { shift } from '../mercado/instrumentos.js'; import { ROUTES } from '../mercado/proveedores.js'; import { adjust } from '../mercado/rendimiento.js';
 import { Deposito, REMOTOS } from '../../servicio/dispositivo/deposito.js'; import { junta, recibe } from '../../servicio/dispositivo/centro.js'; import { componer, sinServicio } from '../../servicio/dispositivo/informe.js';
 import { pagos, delDia, paraReporte } from '../../servicio/dispositivo/personal.js'; import { actualiza, planea } from '../../servicio/dispositivo/sobres.js'; import { completa, revisa } from '../../servicio/src/preferencias.js'; import { pendientes, local } from '../../servicio/src/turnos.js';
-import { vacio, telefonos, sella } from './estado.js'; import { deMejoras, deRadar } from './prioridad.js'; import { diagnostico, nivel, ruedasDe } from './diagnostico.js';
+import { vacio, telefonos, sella } from './estado.js'; import { deMejoras, deRadar } from './prioridad.js'; import { diagnostico, nivel, ruedasDe } from './diagnostico.js'; import { posiciones, instrumentos } from './inversiones.js';
 const MIN = 6e4, H = 36e5, ESPERAS = [1, 5, 15, 60], enc = x => new TextEncoder().encode(JSON.stringify(x)), idNuevo = () => [...crypto.getRandomValues(new Uint8Array(10))].map(n => 'abcdefghjkmnpqrstuvwxyz23456789'[n % 31]).join('');
 const ult = o => Object.keys(o || {}).sort().at(-1) || null;
 
@@ -22,7 +22,7 @@ export class Norte {
   ponCaja() { return this.K ? this.caja.pon(this.K) : null; }
   // Conexión con el repositorio intermediario. Vive cifrada en tus datos; el resto de tus dispositivos la recibe al sincronizar.
   deposito() { const c = this.n()?.con.x; if (!c) { this.D = null; this.Dk = ''; return null; } const k = JSON.stringify(c); if (this.Dk !== k) { this.D = this.nuevo(c); this.Dk = k; this.E = this.inf = null; } return this.D; }
-  nuevo(c) { return new Deposito({ fetch: this.fetch, repo: c.repo, token: c.token, secreto: c.secreto, guarda: this.almacen, reloj: this.reloj, simbolos: () => (this.S() ? C.holdings(this.S()) && Object.keys(C.holdings(this.S())) : []) }); }
+  nuevo(c) { return new Deposito({ fetch: this.fetch, repo: c.repo, token: c.token, secreto: c.secreto, guarda: this.almacen, reloj: this.reloj, simbolos: () => (this.S() ? C.holdings(this.S()) && [...new Set(Object.values(C.holdings(this.S())).map(h => h.ticker))] : []) }); }
   async conecta(c) {
     c = { repo: String(c.repo || '').trim().replace(/^https:\/\/github\.com\//, '').replace(/\.git$|\/+$/g, ''), token: String(c.token || '').replace(/\s/g, ''), secreto: String(c.secreto || '').trim() }; if (!/^[\w.-]+\/[\w.-]+$/.test(c.repo) || !c.token || c.secreto.length < 40) throw new Error('Completa repositorio, permiso y secreto.');
     if (this.datos?.() && c.repo.toLowerCase() === this.datos().toLowerCase()) throw new Error('Usa un repositorio distinto al de tus finanzas.');
@@ -52,10 +52,12 @@ export class Norte {
   sale() { if (this.editado && this.K) { clearTimeout(this.tm); return this.pulso({ forzar: true }); } }
   async trae(D) {
     const st = this.K.st, s = this.S(), g = this.gen, r = await run(st, { instruments: this.emisoras(s).flatMap(e => e.ins), macro: ['fix', 'cetes28', 'inflacion'], history: 40 }, this.reloj(), { transport: D.transport, providers: REMOTOS, routes: { ...ROUTES, facts: [] } });
-    if (g !== this.gen) return; if (r.calls) await this.ponCaja(); if (r.failed.length && !ult(st.macro.fix)) throw new Error('preparando');
+    // Splits y dividendos aparte: si aún no están listos, no detienen los precios
+    const ev = g === this.gen ? await run(st, { instruments: this.emisoras(s).flatMap(e => e.ins), events: true, since: shift(this.hoy(), -400) }, this.reloj(), { transport: D.transport, providers: REMOTOS, routes: { events: ROUTES.events } }) : { calls: 0 };
+    if (g !== this.gen) return; if (r.calls || ev.calls) await this.ponCaja(); if (r.failed.length && !ult(st.macro.fix)) throw new Error('preparando');
   }
-  // La app guarda clave y moneda, no el mercado. En pesos puede ser SIC o BMV: se busca en ambos y se usa el que exista
-  emisoras(s) { return Object.values(C.holdings(s)).filter(h => h.qty > 0 && h.ticker !== C.CASH_USD).map(h => ({ nombre: h.ticker, ins: (h.cur === 'MXN' ? ['SIC', 'BMV'] : ['US']).map(market => instrument({ symbol: h.ticker, market }).ins).filter(Boolean) })); }
+  // En qué mercado se busca cada inversión lo decide inversiones.js
+  emisoras(s) { return posiciones(s).map(h => ({ nombre: h.ticker, ins: instrumentos(s, h) })); }
   // Cambio del último cierre confirmado contra el anterior, ajustado por divisiones. Solo si es del mismo día que el reporte.
   posiciones(fecha) { const st = this.K.st, s = this.S(); return this.emisoras(s).flatMap(({ nombre, ins }) => { for (const i of ins) for (const p of ROUTES[i.market]) { const px = st.px[p]?.[i.key], l = px && adjust(px, st.events[i.key]?.splits).filter(x => x.date <= fecha).slice(-2); if (l?.length === 2 && l[1].date === fecha && ruedasDe(i.market, l[0].date, fecha) <= 1) return [{ nombre, cambio: l[1].value / l[0].value - 1 }]; } return []; }); }
 

@@ -64,7 +64,7 @@ function msiAhead(s, asOf) {
 export function duties(s, asOf = todayStr(), lay = K.layers(s, asOf)) {
   const { list: l, next } = msiAhead(s, asOf), end = addDays(asOf, 31);
   // La renta y demás fijos indispensables ya están en tus gastos indispensables: aquí solo cuentan los otros
-  const extra = sum(C.available(s, asOf).pend.filter(p => p.r.kind === 'gasto' && s.catClass[p.r.cat] !== 'n'), p => p.amt);
+  const extra = sum(C.available(s, asOf).pend.filter(p => p.r.kind === 'gasto' && (s.catClass[p.r.cat] !== 'n' || C.monthOf(p.date) < C.monthOf(asOf))), p => p.amt);
   for (const x of lay.short.filter(x => x.purpose === 'compromiso')) {
     const c = lay.commits.find(q => q.name === x.name), n = c && c.date > end ? monthsTo(c.date, asOf) : 1, miss = !c && x.name === K.PENDING ? Math.min(x.missing, extra) : x.missing;
     if (miss > 0) l.push({ name: x.name, amt: r2(miss / n), months: n, once: true });
