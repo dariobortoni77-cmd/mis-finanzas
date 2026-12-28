@@ -9,6 +9,8 @@ import * as ES from './estrategia.js';
 import * as SI from './simuladores.js';
 import * as IN from './ingresos.js';
 import { enTexto } from './tiempo.js';
+import * as CO from './confianza.js';
+import { learned } from './preferencias.js';
 import { fmt } from './insights.js';
 
 export function growthUI(ctx) {
@@ -19,12 +21,14 @@ export function growthUI(ctx) {
   const on = (sh, id, f) => { const b = $('#' + id, sh); if (b) b.onclick = f; }, errs = (sh, l) => { const e = $('#ge', sh); if (e) e.innerHTML = l.map(x => `<p class="err">${esc(x)}</p>`).join(''); return l.length > 0; };
 
   const P = { recomienda, pasivos, camino, distribuye: () => distribuye(), estrategia, permitir, negocio, futuro, ingresos };
-  const section = () => { const r = MO.recomienda(S()), it = (k, t, s) => `<button class="item wrap" data-gr="${k}"><span class="tx"><b>${t}</b><span>${s}</span></span><span class="chev"></span></button>`;
+  // La confianza de los datos decide si se puede concluir; tus preferencias, qué vale la pena mostrar
+  const rec = () => { const s = S(), list = CO.facts(s); return MO.recomienda(s, { gate: (n, o) => CO.gate(s, n, { ...o, list }), prefs: learned(s) }); };
+  const section = () => { const r = rec(), it = (k, t, s) => `<button class="item wrap" data-gr="${k}"><span class="tx"><b>${t}</b><span>${s}</span></span><span class="chev"></span></button>`;
     return `<div class="sec"><h2>Crecer mi patrimonio</h2><div class="list">${it('recomienda', 'Qué me conviene hacer hoy', tx(r.principal && r.que !== 'sin_datos' ? r.principal.title : r.frase))}${it('distribuye', 'Repartir un ingreso', 'Cada pago, con un plan')}${it('camino', 'Mi camino', 'Hacia dónde va tu patrimonio')}${it('pasivos', 'Ingresos pasivos', 'Lo que tu dinero genera por ti')}${it('ingresos', 'Mis ingresos', 'Estabilidad y qué te conviene más')}${it('estrategia', 'Mi estrategia de inversión', 'Tu mezcla y cuándo revisar')}${it('permitir', '¿Me lo puedo permitir?', 'Formas de pagarlo y qué atrasa')}${it('negocio', 'Evaluar un negocio', 'Solo ideas: no toca tus cuentas')}${it('futuro', 'Mi futuro', 'Opcional: cambios que imagines')}</div></div>`; };
   const bind = v => $$('[data-gr]', v).forEach(b => b.onclick = () => P[b.dataset.gr]());
 
   function recomienda() {
-    const r = MO.recomienda(S()), card = o => `<div class="kv"><span><b>${tx(o.title)}</b><br><span class="small">${esc(MO.NATURALEZA[o.nature])}${o.nature === 'proteccion' ? '' : ` · ${esc(MO.CERTEZA[o.benefit.certainty])}`}${o.days ? ` · atado ${o.days} días` : ''}${o.horas ? ` · ${o.horas} horas al año` : ''}</span>${o.why ? `<br><span class="small">${tx(o.why)}</span>` : ''}${o.choca?.length ? `<br><span class="small">${tx(o.choca[0].why)}</span>` : ''}${o.benefit.certainty === 'incierto' && o.risk.loss != null ? `<br><span class="small">Puedes perder ${M(o.risk.loss)}.</span>` : ''}</span>${o.benefit.net == null ? '' : `<span>${SM(o.benefit.net)}<br><span class="small">al año</span></span>`}</div>`;
+    const r = rec(), card = o => `<div class="kv"><span><b>${tx(o.title)}</b><br><span class="small">${esc(MO.NATURALEZA[o.nature])}${o.nature === 'proteccion' ? '' : ` · ${esc(MO.CERTEZA[o.benefit.certainty])}`}${o.days ? ` · atado ${o.days} días` : ''}${o.horas ? ` · ${o.horas} horas al año` : ''}</span>${o.why ? `<br><span class="small">${tx(o.why)}</span>` : ''}${o.choca?.length ? `<br><span class="small">${tx(o.choca[0].why)}</span>` : ''}${o.benefit.certainty === 'incierto' && o.risk.loss != null ? `<br><span class="small">Puedes perder ${M(o.risk.loss)}.</span>` : ''}</span>${o.benefit.net == null ? '' : `<span>${SM(o.benefit.net)}<br><span class="small">al año</span></span>`}</div>`;
     openSheet('Qué me conviene hacer hoy', `<p><b>${esc(r.frase)}</b></p>${r.principal ? card(r.principal) + nota(r.principal.todo) : ''}${r.alternativas.length ? h3('También podrías') + r.alternativas.map(card).join('') : ''}${h3('No cambiar nada')}${nota(r.nada.text)}
       ${r.plan.length > 1 ? more('Todo lo que puedes hacer a la vez', `<p class="small">Ninguna usa el mismo dinero que otra.</p>${r.plan.map(card).join('')}${Object.entries(r.totales).map(([k, v]) => kv(esc(MO.NATURALEZA[k]), M(v), 'total')).join('')}${r.antesIsr ? nota('Alguna cifra va antes de ISR.') : ''}`) : ''}
       ${more('Qué se revisó y se dejó fuera', r.fuera.map(o => kv(`${tx(o.title)}<br><span class="small">${tx(o.why2 || '')}</span>`, '')).join(''))}${more('Con qué datos', r.panorama.rows.map(x => kv(`${esc(x.name)}<br><span class="small">${esc(x.falta || x.how)}</span>`, val(x.v))).join('') + falta(r.panorama.falta))}${r.sinMinimo ? nota('No has dicho desde cuánto te vale la pena moverte: se muestra todo lo que deja algo.') : ''}<p class="edu">Son cuentas con tus datos, no órdenes. Tú decides y tú haces cada movimiento.</p>`);
