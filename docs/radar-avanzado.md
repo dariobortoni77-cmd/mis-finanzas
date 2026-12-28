@@ -4,14 +4,14 @@ Sin publicar y en modo experimental. Une `n3-inversiones` con `crecimiento-norte
 
 | Ritmo | Módulo | Resultado |
 |---|---|---|
-| Diario | `agenda.js` → `vigilancia.js` | Avisa solo de lo fuera de lo normal |
-| Por acontecimiento | `agenda.js` → `research()` | Hasta tres investigaciones al día; el resto espera en cola, primero lo que ya tienes |
+| Diario | `vigilancia.js` (ya existía) | Avisa solo de lo fuera de lo normal |
+| Por acontecimiento | `vigilancia.js` (ya existía) | Hasta tres investigaciones al día; el resto espera en cola, primero lo importante |
 | Semanal | `critica.js` y `cartera.js` | Argumentos a favor y en contra, alternativas y revisión de lo que tienes |
 | Mensual | `negocios.js` | Hasta tres ideas nuevas de ingreso; ninguna trae una ganancia estimada |
 
 - `seguimiento.js`: mantener, aumentar, reducir o vender con el simulador de la app. La tesis original no se reescribe.
 - `impacto.js`: convierte un hecho con fuente y fecha en pesos sobre lo que tienes. Lo que no te afecta solo se cuenta.
-- `agenda.corre(ix, estado, opciones)` devuelve estado nuevo y salida; no guarda, no programa y no usa la red.
+- `ritmos.dia(ix, lab, estado, fecha, opciones)` ejecuta un día: llama a `runDay` y le suma la crítica, tu cartera y las ideas del mes. Decide qué revisar; cuándo corre y sus topes son del servicio (`servicio/src/agenda.js`).
 - Se prueba en `laboratorio.html`, pestaña Avanzado.
 
 ## Lo que no afirma
