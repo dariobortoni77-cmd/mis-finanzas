@@ -32,6 +32,8 @@ async function open(keyRaw, box, aad = '') {
   return new Uint8Array(await subtle().decrypt({ name: 'AES-GCM', iv: unb64(box.iv), additionalData: enc.encode(aad) }, await aesKey(keyRaw), unb64(box.ct)));
 }
 
+export const sellaBytes = seal, abreBytes = open;
+
 // ---------- Bóveda local ----------
 export class BadSecret extends Error { constructor(m = 'Contraseña incorrecta.') { super(m); this.code = 'bad'; } }
 
