@@ -2,7 +2,7 @@
 import * as I from './inversiones.js';
 export function inversionesUI({ S, st, hoy, ahora = Date.now, C, save, rerender, $, $$, esc, M, SM, fmt, dShort, openSheet, closeSheet, toast, manual, form }) {
   const datos = () => { const k = st(); return k && (Object.values(k.px).some(o => Object.keys(o).length) || Object.keys(k.macro.fix || {}).length) ? k : null; };
-  const n = x => (x >= 1000 ? x.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(+x.toFixed(4))), pre = p => `<span class="m">${esc(n(p.price))} ${esc(p.cur)}</span>`, us = x => `US$${n(x)}`, tit = q => `${+q.toFixed(8)} título${q === 1 ? '' : 's'}`, pc = x => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(1)}%`, kv = (a, b, c = '') => `<div class="kv ${c}"><span>${a}</span><span>${b}</span></div>`;
+  const n = x => (x >= 1000 ? x.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(+x.toFixed(4))), pre = p => `<span class="m">${esc(n(p.price))} ${esc(p.cur)}</span>`, us = x => `<span class="m">US$${Math.abs(x).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</span>`, tit = q => `${+q.toFixed(8)} título${q === 1 ? '' : 's'}`, pc = x => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(1)}%`, kv = (a, b, c = '') => `<div class="kv ${c}"><span>${a}</span><span>${b}</span></div>`;
   const auto = () => !!S().settings.autoPrices, razon = q => (q === 'estimado' ? 'estimado' : q === 'aproximado' ? 'aproximado' : 'cierre');
   const pendientes = () => { const k = datos(); if (!k) return { filas: [], divs: [] }; return { filas: I.revisa(S(), k, ahora(), hoy()).filas.filter(f => ['split', 'confirmar', 'duda', 'salto'].includes(f.estado)), divs: I.dividendos(S(), k, hoy()) }; };
   const dueno = f => (f.estado === 'split' ? `Split ${f.split.to} a ${f.split.from}: confirma tus títulos` : f.por);
@@ -20,8 +20,8 @@ export function inversionesUI({ S, st, hoy, ahora = Date.now, C, save, rerender,
   }
   function seccion() {
     const p = pendientes(), por = p.divs.filter(d => d.estado === 'por confirmar'), otros = p.divs.filter(d => d.estado !== 'por confirmar'); if (!p.filas.length && !p.divs.length) return '';
-    const it = (a, t, x) => `<button class="item wrap" ${a}><span class="tx"><b>${esc(t)}</b><span>${esc(x)}</span></span><span class="chev"></span></button>`;
-    return `<div class="sec"><h2>Por confirmar</h2><div class="list">${p.filas.map(f => it(`data-ix="${esc(f.ticker)}"`, f.ticker, dueno(f))).join('')}${por.map(d => it(`data-dv="${esc(d.ticker)}" data-id="${esc(d.id)}"`, `Dividendo de ${d.ticker}`, `Cerca de ${us(d.bruto)} antes de impuestos · ${dShort(d.pay || d.ex)}`)).join('')}${otros.map(d => it(`data-dv="${esc(d.ticker)}" data-id="${esc(d.id)}"`, `Próximo dividendo de ${d.ticker}`, `${us(d.porTitulo)} por título · se paga ${d.pay ? 'el ' + dShort(d.pay) : 'en fecha por anunciar'}`)).join('')}</div></div>`;
+    const it = (a, t, x) => `<button class="item wrap" ${a}><span class="tx"><b>${esc(t)}</b><span>${x}</span></span><span class="chev"></span></button>`;
+    return `<div class="sec"><h2>Por confirmar</h2><div class="list">${p.filas.map(f => it(`data-ix="${esc(f.ticker)}"`, f.ticker, esc(dueno(f)))).join('')}${por.map(d => it(`data-dv="${esc(d.ticker)}" data-id="${esc(d.id)}"`, `Dividendo de ${d.ticker}`, `Cerca de ${us(d.bruto)} antes de impuestos · ${esc(dShort(d.pay || d.ex))}`)).join('')}${otros.map(d => it(`data-dv="${esc(d.ticker)}" data-id="${esc(d.id)}"`, `Próximo dividendo de ${d.ticker}`, `${us(d.porTitulo)} por título · se paga ${d.pay ? 'el ' + esc(dShort(d.pay)) : 'en fecha por anunciar'}`)).join('')}</div></div>`;
   }
   function bind(v) { $$('[data-ix]', v).forEach(b => { b.onclick = () => confirma(b.dataset.ix); }); $$('[data-dv]', v).forEach(b => { b.onclick = () => dividendo(b.dataset.dv, b.dataset.id); }); }
 
@@ -63,7 +63,7 @@ export function inversionesUI({ S, st, hoy, ahora = Date.now, C, save, rerender,
   }
   // Dentro de la ficha de una inversión
   function ficha(tk) {
-    const s = S(), p = s.prices[tk], r = I.rendimiento(s, datos(), tk, hoy()), v = I.vigencia(s, ahora(), hoy()).precios.find(x => x.ticker === tk); if (!v) return ''; const m = x => (r.cur === 'USD' ? `${x < 0 ? '−' : '+'}${us(Math.abs(x))}` : SM(x));
+    const s = S(), p = s.prices[tk], r = I.rendimiento(s, datos(), tk, hoy()), v = I.vigencia(s, ahora(), hoy()).precios.find(x => x.ticker === tk); if (!v) return ''; const m = x => (r.cur === 'USD' ? `${x < 0 ? '−' : '+'}${us(x)}` : SM(x));
     return `${p ? kv('Fecha del precio', `${esc(dShort(p.date))} · ${p.src ? esc(I.FUENTE[p.src] || p.src) : 'escrito a mano'}${v.nivel === 'bien' ? '' : ` · <span class="neg">${v.nivel === 'viejo' ? 'atrasado' : 'vencido'}</span>`}`) : ''}
       ${r.ok ? `<h3 style="margin:14px 0 6px">Rendimiento con dividendos y comisiones${r.cur === 'USD' ? ', en dólares' : ''}</h3>${kv('Total', `${m(r.neto)} ${r.pct == null ? '' : pc(r.pct)}`)}${kv('Anual, según tus fechas', r.anual == null ? '<span class="mut">menos de un año</span>' : pc(r.anual))}${r.mes ? kv('Precio, últimos 30 días', pc(r.mes.cambio)) : ''}${r.partes ? `${kv('· Por la inversión', SM(r.partes.activo))}${kv('· Por el dólar', SM(r.partes.dolar))}${kv('· Diferencia con el precio de EE. UU.', SM(r.partes.local))}` : ''}` : `<p class="small">Rendimiento anual: ${esc(r.why[0].toLowerCase() + r.why.slice(1))}</p>`}`;
   }
