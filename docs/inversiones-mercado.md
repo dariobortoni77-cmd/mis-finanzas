@@ -49,6 +49,7 @@ Aplica también a precios escritos a mano. El patrimonio conserva el último val
 - Solo se proponen dividendos de los últimos 120 días y de EE. UU. o SIC. Los de la BMV y FIBRAs se capturan a mano.
 - Si en dos dispositivos sin conexión respondes cosas distintas sobre la misma emisora, queda la más reciente.
 - Un dispositivo con la versión 2.2 no conoce los splits confirmados: mostraría mal esa posición hasta actualizarse. Hay que actualizar ambos el mismo día.
+- Con la misma inversión en dos casas de bolsa, el valor total es correcto, pero la app la asigna completa a una (defecto anterior de `holdings`, pendiente).
 - La emisora mexicana debe estar en la lista del servicio para tener precio.
 
 ## Pruebas
