@@ -13,6 +13,8 @@ export const NATURES = { gasto_evitado: 'Gastos evitados', rendimiento_extra: 'R
 // cuesta tu trabajo y una inversión con riesgo pudo salir al revés: se muestran, pero no se presumen como ganancia de Norte
 export const COUNTS = ['gasto_evitado', 'rendimiento_extra'];
 export const CREDIT = { norte: ['Lo hice por Norte', 1], parte: ['Ya lo estaba pensando', .5], igual: ['Lo habría hecho igual', 0] };
+// Razones de un toque: dicen de qué se puede aprender y de qué no
+export const REASONS = { conviene: 'Me conviene', poco: 'Es poco dinero', trabajo: 'Es mucho trámite', liquidez: 'No quiero amarrar mi dinero', riesgo: 'No me da confianza', interes: 'No me interesa este tema', despues: 'Ahora no' };
 export const WINDOW = 365; // después de un año el beneficio ya es tu costumbre: hay que proponerlo de nuevo
 
 const all = (s, type) => (s.wealth?.journal || []).filter(e => e.type === type && intact(e)).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
@@ -28,10 +30,10 @@ export function propose(s, dev, o, { asOf = todayStr() } = {}) {
   if (same && ((same.status === 'pendiente' && same.benefit.net === net) || (same.applied && addDays(same.applied.date, WINDOW) >= asOf))) return { errs: [], entry: same, again: true };
   return { errs: [], entry: append(s, dev, { type: 'propuesta', date: asOf, key: o.id, title: String(o.title).slice(0, 160), kind: o.kind || null, group: o.group || null, uses: (o.uses || []).map(u => ({ pool: u.pool, amt: num(u.amt) })), days: num(o.days), now: o.now, benefit: { gross: num(b.gross), tax: num(b.tax), cost: num(b.cost), net, certainty: b.certainty || 'estimado', nature: b.nature }, alternatives: (o.alternatives || []).slice(0, 4), risk: o.risk || null, effort: o.effort || null, needs: o.needs || [], trust: o.trust || null }) };
 }
-export function answer(s, dev, id, { status, reason = '', later = null, asOf = todayStr() }) {
+export function answer(s, dev, id, { status, reason = '', code = null, later = null, asOf = todayStr() }) {
   const p = get(s, id); if (!p) return { errs: ['Esa propuesta no existe.'] }; if (!ANSWERS[status]) return { errs: ['Elige qué decidiste.'] };
-  if (p.applied && status !== 'aceptada') return { errs: ['Ya la aplicaste. Si te arrepentiste, márcala como deshecha.'] }; if (!reason.trim()) return { errs: ['Escribe o elige una razón.'] };
-  return { errs: [], entry: append(s, dev, { type: 'respuesta', of: id, date: asOf, status, reason: reason.trim().slice(0, 300), later }) };
+  if (p.applied && status !== 'aceptada') return { errs: ['Ya la aplicaste. Si te arrepentiste, márcala como deshecha.'] }; if (code && !REASONS[code]) return { errs: ['Esa razón no existe.'] }; if (!reason.trim() && !code) return { errs: ['Escribe o elige una razón.'] };
+  return { errs: [], entry: append(s, dev, { type: 'respuesta', of: id, date: asOf, status, reason: (reason.trim() || REASONS[code]).slice(0, 300), code, later }) };
 }
 export function applied(s, dev, id, { date = todayStr(), credit = null, asOf = todayStr() } = {}) {
   const p = get(s, id); if (p?.status !== 'aceptada') return { errs: ['Primero acepta la propuesta.'] }; if (p.applied) return { errs: ['Ya estaba aplicada.'] };
@@ -56,7 +58,7 @@ const last = (s, id) => all(s, 'aplicada').filter(e => e.of === id).at(-1);
 export function value(s, { asOf = todayStr(), from = null } = {}) {
   const ps = proposals(s), lines = [], out = [], cross = (a, b) => a.from <= b.to && b.from <= a.to;
   for (const p of ps) { const a = last(s, p.id); if (!a) continue; for (const r of p.results) if (r.to <= asOf && (!from || r.from >= from)) lines.push({ p, r, id: r.id, from: r.from, to: r.to, share: CREDIT[a.credit]?.[1] ?? 0, credit: a.credit, at: a.date }); }
-  lines.sort((a, b) => a.at.localeCompare(b.at) || a.from.localeCompare(b.from) || a.id.localeCompare(b.id)); const keep = [], drop = (l, why) => out.push({ ...l, why });
+  lines.sort((a, b) => a.at.localeCompare(b.at) || a.from.localeCompare(b.from) || a.p.at - b.p.at || a.r.at - b.r.at || a.id.localeCompare(b.id)); const keep = [], drop = (l, why) => out.push({ ...l, why });
   for (const l of lines) {
     // El mismo ahorro, o dos caminos que se excluyen: queda el de menor beneficio, para no exagerar
     const clash = keep.find(k => cross(k, l) && (k.p.key === l.p.key || (l.p.group && k.p.group === l.p.group)));
