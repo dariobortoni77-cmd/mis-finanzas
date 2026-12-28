@@ -170,8 +170,12 @@ export function holdings(s, upTo = null) {
     p.usd.rsAsset = r2(p.usd.rsAsset + mxnIn - part.base * fx);
   };
   const cashOf = acc => { const c = get(CASH_USD, acc); c.usd.any = true; return c; };
+  // Splits que confirmaste: desde su fecha cambian los títulos; el costo total queda igual
+  const splits = Object.entries(s.assets || {}).flatMap(([k, a]) => (a?.splits || []).filter(x => !x.ya && x.from > 0 && x.to > 0 && (!upTo || x.date <= upTo)).map(x => ({ k, ...x }))).sort((a, b) => a.date.localeCompare(b.date));
+  const splitTo = d => { while (splits.length && (!d || splits[0].date <= d)) { const x = splits.shift(), p = h[x.k]; if (p?.qty > 0) p.qty = +(p.qty * x.to / x.from).toFixed(8); } };
   const spend = (acc, usd) => { const c = cashOf(acc); const part = take(c, c.qty > 0 ? usd / c.qty : 1); c.qty = r6(c.qty - usd); return { c, part }; };
   for (const t of txs) {
+    splitTo(t.date);
     const fx = t.fx > 0 ? t.fx : null;
     if (t.kind === 'cambio' || t.kind === 'transfer') {
       // Pesos ↔ dólares: el tipo de cambio efectivo es pesos / dólares, una sola conversión
@@ -244,6 +248,7 @@ export function holdings(s, upTo = null) {
       p.dividends = r2(p.dividends + t.amt);
     }
   }
+  splitTo(null);
   for (const p of Object.values(h)) {
     const isCash = p.ticker === CASH_USD && p.usd.any;
     p.avg = p.qty > 0 ? p.cost / p.qty : 0; // MXN por título

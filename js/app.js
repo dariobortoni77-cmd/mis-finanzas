@@ -10,6 +10,8 @@ import { decisionsUI } from './decisiones-ui.js';
 import { guideUI } from './guia-ui.js';
 import { productsUI } from './productos-ui.js';
 import { norteUI } from './norte/norte-ui.js';
+import { inversionesUI } from './norte/inversiones-ui.js';
+import { escribe, escribeDolar } from './norte/inversiones.js';
 import { guardedFetch } from './net.js';
 import * as G from './riesgo.js';
 import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer } from './insights.js';
@@ -1143,9 +1145,10 @@ function vInv() {
     <button class="btn sec2" id="cajc" style="margin-top:10px">Comparar instrumentos</button>
     <button class="link" id="infl">${infl ? `Inflación anual usada: ${infl.pct}% (${esc(dShort(infl.date))}) · cambiar` : 'Agregar inflación anual para ver tu rendimiento real'}</button></div>` : ''}
 
+  ${IX.seccion()}
   <div class="sec"><h2>Portafolio <button id="prices">Actualizar precios</button></h2>
     ${h.length ? `<div class="list">${h.map(x => `<button class="item" data-pos="${esc(x.ticker)}"><span class="ic">${esc(x.ticker.slice(0, 4))}</span><span class="tx"><b>${esc(S.assets[x.ticker]?.name || x.ticker)}</b><span>${x.qty ? `${(x.ticker === 'USD' || S.assets[x.ticker]?.cls === 'efectivo') ? 'Efectivo · ' + U(x.qty) : `${+x.qty.toFixed(8)} títulos`} · ${totalPos ? Math.round((x.value ?? x.cost) / totalPos * 100) : 0}% del portafolio` : 'Posición cerrada'}</span>${x.usd.value != null && !(x.ticker === 'USD' || S.assets[x.ticker]?.cls === 'efectivo') ? `<span>${U(x.usd.value)}${x.usd.pnl != null ? ` · ${SU(x.usd.pnl)} ${pctS(x.usd.pnlPct)} en dólares` : ' · costo en USD pendiente'}</span>` : ''}</span><span class="amt">${x.qty ? (x.value != null ? M(x.value) : M(x.cost) + '<small>sin precio</small>') : SM(x.realized)}${x.qty && x.unrealized != null ? `<small class="${x.unrealized >= 0 ? 'pos' : 'neg'}"><span class="m">${esc(fmt(x.unrealized))}</span> · ${pctS(x.pct)}</small>` : ''}</span></button>`).join('')}</div>
-    <p class="small" style="margin-top:8px">${h.some(x => x.qty && x.priceDate) ? `Precios manuales. Último: ${esc(dShort(h.filter(x => x.priceDate).map(x => x.priceDate).sort().at(-1)))}.` : 'Agrega precios para ver ganancias y pérdidas.'} Aún no hay precios automáticos.</p>`
+    ${IX.nota()}`
       : `<div class="empty"><b>Sin posiciones</b>Agrega las inversiones que ya tienes. Para compras nuevas usa "Registrar compra o venta".</div>`}
     <div class="btns"><button class="btn sec2" id="posIni">Agregar posición que ya tengo</button><button class="btn sec2" id="buy">Registrar compra o venta</button><button class="btn sec2" id="usdop">Operación en dólares</button></div>
   </div>
@@ -1165,7 +1168,7 @@ const liq = a => a.type === 'ahorro' ? 'disponible al momento' : a.type === 'inv
 function bInv(v) {
   W3.bind(v); DX.bind(v);
   $$('[data-caj]', v).forEach(b => b.onclick = () => rateSheet(acc(b.dataset.caj)));
-  const pr = $('#prices', v); if (pr) pr.onclick = priceSheet;
+  const pr = $('#prices', v); if (pr) pr.onclick = IX.precios; IX.bind(v);
   $('#usdop', v).onclick = () => usdSheet(null);
   $('#buy', v).onclick = () => txSheet(null, null, { kind: 'compra', acc: S.accounts.find(a => a.type === 'inversion')?.id });
   $('#posIni', v).onclick = () => posInitSheet(null);
@@ -1197,8 +1200,8 @@ function priceSheet() {
     <div class="btns"><button class="btn" id="ps">Guardar precios de hoy</button></div>`, sh => {
     $$('[data-c]', sh).forEach(s => s.onchange = () => $('#fxw', sh).hidden = !$$('[data-c]', sh).some(x => x.value === 'USD'));
     $('#ps', sh).onclick = () => {
-      $$('[data-p]', sh).forEach(i => { const n = num(i.value), tk = i.dataset.p, cur = $(`[data-c="${tk}"]`, sh).value; if (n > 0) S.prices[tk] = { price: n, cur, date: todayStr() }; (S.assets[tk] ||= {}).cur = cur; });
-      const fx = num($('#fx', sh).value); if (fx > 0) S.fx.USD = { rate: fx, date: todayStr() };
+      $$('[data-p]', sh).forEach(i => { const n = num(i.value), tk = i.dataset.p, cur = $(`[data-c="${tk}"]`, sh).value; if (n > 0) escribe(S, tk, n, cur, todayStr()); (S.assets[tk] ||= {}).cur = cur; });
+      const fx = num($('#fx', sh).value); if (fx > 0) escribeDolar(S, fx, todayStr());
       closeSheet(); rerender(); toast('Precios actualizados');
     };
   });
@@ -1243,8 +1246,9 @@ function posInitSheet(t) {
       const errs = C.validateTx(S, x); if (errs.length) return $('#ie', sh).textContent = errs[0];
       if (!(x.cost > 0) && !(x.valIni > 0)) return $('#ie', sh).textContent = 'Escribe el costo promedio o el precio actual.';
       S.assets[tk] = { ...(S.assets[tk] || {}), name: $('#in', sh).value.trim() || tk, cls: $('#ic', sh).value, market: $('#im', sh).value, cur };
-      if (price > 0) S.prices[tk] = { price, cur, date: todayStr() };
-      if (cur === 'USD' && fx > 0) S.fx.USD = { rate: fx, date: todayStr() };
+      // Editar la posición sin tocar el precio no lo vuelve de hoy
+      if (price > 0 && (isNew || price !== pr.price || cur !== pr.cur)) escribe(S, tk, price, cur, todayStr());
+      if (cur === 'USD' && fx > 0 && (isNew || fx !== S.fx.USD?.rate)) escribeDolar(S, fx, todayStr());
       if (isNew) C.addTx(S, x); else C.updateTx(S, t.id, x);
       closeSheet(); rerender(); toast(isNew ? 'Posición agregada' : 'Posición actualizada');
     };
@@ -1262,6 +1266,7 @@ function posSheet(tk) {
     <div class="kv"><span>Precio promedio</span>${x.costPending ? '—' : M(x.avg)}</div>
     <div class="kv"><span>Precio actual</span>${x.price != null ? `<span class="m">${esc(fmt(x.price))} ${esc(x.cur)}</span>` : '<span class="mut">sin precio</span>'}</div>
     <div class="kv"><span>Valor actual</span>${x.value != null ? M(x.value) : '—'}</div>
+    ${IX.ficha(tk)}
     ${x.usd.value != null ? `<h3 style="margin:14px 0 6px">En dólares</h3>
     <div class="kv"><span>Costo promedio</span>${x.usd.avg != null ? U(x.usd.avg) : '<span class="mut">pendiente</span>'}</div>
     <div class="kv"><span>Precio actual</span>${U(x.usd.price)}</div>
@@ -1433,7 +1438,9 @@ const W3 = wealthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet,
 const DX = decisionsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, goPractice: () => GX.toleranceSheet() });
 const GX = guideUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, goLimits: () => DX.wizard(0) });
 // Avisos, reportes y diagnóstico (js/norte). Guarda sin marcar una edición de tus finanzas
-const NX = norteUI({ S: () => S, guarda: () => { if (!S || !DEK) return; persistState(); scheduleSync(); }, caja: { lee: () => readBox(DEK, VNORTE, 'norte'), pon: x => persist(VNORTE, 'norte', x) }, fetch: guardedFetch, sync: () => ({ activo: !!CFG, last: CFG?.last || 0, err: CFG?.err || null }), sincroniza: () => syncNow(), datos: () => (CFG ? `${CFG.owner}/${CFG.repo}` : ''), $, $$, esc, openSheet, closeSheet, toast, pinta: () => { if (DEK && S?.setupDone && ['inicio', 'plan'].includes(tab) && !document.activeElement?.matches?.('#view input, #view select')) render(); } });
+const NX = norteUI({ S: () => S, guarda: () => { if (!S || !DEK) return; persistState(); scheduleSync(); }, caja: { lee: () => readBox(DEK, VNORTE, 'norte'), pon: x => persist(VNORTE, 'norte', x) }, fetch: guardedFetch, sync: () => ({ activo: !!CFG, last: CFG?.last || 0, err: CFG?.err || null }), sincroniza: () => syncNow(), llega: () => IX.llega(), datos: () => (CFG ? `${CFG.owner}/${CFG.repo}` : ''), $, $$, esc, openSheet, closeSheet, toast, pinta: () => { if (DEK && S?.setupDone && ['inicio', 'plan', 'inversiones'].includes(tab) && !document.activeElement?.matches?.('#view input, #view select')) render(); } });
+// Precios de mercado, splits y dividendos en tus inversiones (js/norte/inversiones.js)
+const IX = inversionesUI({ S: () => S, st: () => NX.N.K?.st, hoy: todayStr, C, save, rerender, $, $$, esc, M, SM, fmt, dShort, openSheet, closeSheet, toast, manual: priceSheet, form: x => txSheet(null, null, x) });
 const PX = productsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, accSheet, compareSheet: () => W3.compareSheet(), ratesSheet: () => W3.paramSheet(), cats: expCats });
 
 // ================= PLAN =================
