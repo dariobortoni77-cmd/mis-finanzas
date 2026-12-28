@@ -1,0 +1,22 @@
+// Una inversión que ya tienes: mantener, aumentar, reducir o vender, cada opción simulada con TUS límites, impuestos y comisiones.
+// La postura (cartera.js) dice qué estudiar; los números salen de decisiones.js. Nada se ejecuta ni cambia tus datos.
+import * as C from '../core.js';
+import * as D from '../decisiones.js';
+import { POSTURE } from './cartera.js';
+const { r2 } = C;
+// ---------- Tesis original ----------
+// Solo se agrega: la primera nunca se reescribe. Cambiar tus razones después de ver el precio queda a la vista
+export const abre = th => ({ original: th, notas: [] });
+export function anota(x, { date, text, conds = null, precio = null }) { if (!(text || '').trim()) return { errs: ['Escribe qué cambió y por qué.'], x }; if (date < x.original.date) return { errs: ['La fecha es anterior a tu tesis.'], x }; return { errs: [], x: { original: x.original, notas: [...x.notas, { date, text: text.trim(), conds, precio, afloja: conds ? conds.length < (x.notas.filter(n => n.conds).at(-1)?.conds || x.original.conds).length : false }] } }; }
+export const avisos = x => (x.notas.some(n => n.afloja) ? ['Quitaste razones después de comprar. Compara siempre contra tu tesis original.'] : []);
+// ---------- Las cuatro opciones ----------
+// esc: { pes, base, opt } son TUS supuestos (% total en `years`). Sin ellos se muestran límites e impuestos, no resultados
+export function opciones(s, { ticker, postura = null, mas = 0, menos = null, from = null, to = null, years = 3, esc = {}, taxPct = null, feePct = null, tesis = null } = {}) {
+  const p = C.heldAll(C.holdings(s), ticker); if (!p?.qty) return { errs: [`No tienes ${ticker}.`] }; if (p.value == null) return { errs: [`Falta el precio de ${ticker}.`] };
+  const base = { ticker, years, ...esc, taxPct, feePct, thesis: tesis?.original?.text || '', exitIf: tesis?.original?.conds?.length ? 'Que falle una de tus razones.' : '' }, usa = (id, name, d) => { const r = D.simulate(s, d); return { id, name, amt: d.amt || 0, errs: r.errs, cabe: r.max?.amount ?? null, limite: r.max?.limit || r.max?.why || null, rompe: (r.broken || []).map(b => b.label), arregla: (r.fixed || []).map(b => b.label), impuesto: null, notas: r.notes || [], filas: r.versus?.rows || [], veredicto: r.sense?.verdict || null, why: r.sense?.why || [], concentra: r.after?.companyMost ?? null, liquido: r.after?.liquid ?? null }; };
+  const venta = amt => { const a = D.apply(s, { ...base, type: 'vender', amt, to }); return { impuesto: a.tax || 0, comision: a.fee || 0, ganancia: a.gain ?? null, sinImpuesto: a.gain > 0 && taxPct == null }; }, mitad = r2(menos ?? p.value / 2), out = [{ id: 'mantener', name: 'Mantener', amt: 0, errs: [], filas: ['pes', 'base', 'opt'].filter(k => esc[k] != null).map(k => ({ name: { pes: 'Pesimista', base: 'Base', opt: 'Optimista' }[k], get: r2(p.value * (1 + esc[k] / 100)), gain: r2(p.value * esc[k] / 100) })), rompe: [], why: ['No cuesta comisiones ni impuestos.'] }];
+  if (mas > 0 && from) out.push(usa('aumentar', 'Aumentar', { ...base, type: 'incrementar', amt: mas, from })); if (mitad > 0 && mitad < p.value) out.push({ ...usa('reducir', 'Reducir', { ...base, type: 'vender', amt: mitad, to }), ...venta(mitad) }); out.push({ ...usa('vender', 'Vender todo', { ...base, type: 'vender', amt: p.value, to }), ...venta(p.value) });
+  // Qué opción estudiar primero sale de la postura; el precio solo nunca la decide
+  const primero = { mantener: 'mantener', aumentar: 'aumentar', reducir: 'reducir', reconsiderar: 'vender', sin_datos: 'mantener' }[postura?.posture] || 'mantener', q = out.find(o => o.id === primero), puede = q && !q.errs.length && !q.rompe.length && !(q.cabe != null && q.amt > q.cabe) && (primero !== 'aumentar' || q.veredicto === 'estudiar');
+  return { errs: [], ticker, valor: p.value, costo: p.costPending ? null : p.cost, opciones: out, estudiar: puede ? primero : 'mantener', postura: postura ? { label: POSTURE[postura.posture], why: postura.why, contra: postura.against, cambia: postura.change } : null, why: puede ? null : q ? [...q.errs, ...q.rompe.map(x => `Rompería: ${x}.`), ...(primero === 'aumentar' ? q.why : [])] : ['Esa opción no se puede simular con lo que hay.'], avisos: [...(tesis ? avisos(tesis) : ['No hay una tesis original escrita: no se puede saber si se sigue cumpliendo.']), ...(taxPct == null && out.some(o => o.sinImpuesto) ? ['Vender generaría una ganancia: escribe tu tasa para estimar el impuesto.'] : []), ...(esc.base == null ? ['Sin tus supuestos no se comparan resultados.'] : [])], simulado: true };
+}

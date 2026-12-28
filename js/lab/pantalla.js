@@ -15,6 +15,7 @@ import { look, adding } from './exposicion.js';
 import { FUNDS, HELD, EXAMPLES } from './ejemplos.js';
 import { read } from './lectura.js';
 import * as K from './cartera.js';
+import { pestana } from './avanzado-ui.js';
 const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)], esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const num = (n, d = 0) => Math.abs(n).toLocaleString('es-MX', { minimumFractionDigits: d, maximumFractionDigits: d }), sg = (n, d, u) => { const z = Number(n.toFixed(d)); return (z > 0 ? '+' : z < 0 ? '−' : '') + num(z, d) + u; };
 const pct = (n, d = 1) => (n == null ? 'Sin dato' : sg(n * 100, d, '%')), pts = n => (n == null ? '—' : sg(n * 100, 1, ' pts')), pc = (n, d = 0) => (n == null ? 'Sin dato' : (n < 0 ? '−' : '') + num(n * 100, d) + '%'), $$$ = n => (n < 0 ? '−' : '') + '$' + num(n), fecha = d => d ? new Date(d + 'T12:00:00Z').toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'Sin fecha', plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
@@ -155,7 +156,7 @@ function evaluacion() {
   <section class="sec"><h2>Todas las ideas cuentan</h2><div class="list">${[['Medidas', c.medidas], ['Todavía abiertas', c.abiertas], ['Repetidas, contadas una vez', c.repetidas], ['Sin precio para entrar', c.sin_entrada], ['Sin datos', c.sin_dato]].map(([a, n]) => `<div class="item"><span class="tx"><b>${a}</b></span><span class="amt">${n}</span></div>`).join('')}<div class="item"><span class="tx"><b>Total</b></span><span class="amt">${c.total}</span></div></div><p class="note">${c.ok ? 'La suma cuadra.' : 'La suma no cuadra: no uses este informe.'} ${c.salieron + c.sin_resolver} de las medidas quebraron o fueron compradas, y también cuentan. ${ck.ok ? `Los ${ck.count} registros están intactos.` : 'Alguien modificó el registro.'}</p></section>
   <section class="sec"><h2>Qué puede cambiar</h2><p class="note">Nada cambia solo. Una regla nueva corre en paralelo al menos ${P.reviews[0]} meses, debe demostrar que mejora y necesita tu autorización. Tus límites de riesgo no dependen de estos resultados.</p></section>`;
 }
-const TABS = [['hoy', 'Hoy', hoy], ['mercado', 'Radar', mercado], ['cartera', 'Cartera', cartera], ['portafolio', 'Virtual', portafolio], ['evaluacion', 'Evaluación', evaluacion]];
+const TABS = [['hoy', 'Hoy', hoy], ['mercado', 'Radar', mercado], ['cartera', 'Cartera', cartera], ['portafolio', 'Virtual', portafolio], ['evaluacion', 'Evaluación', evaluacion], ['avanzado', 'Avanzado', () => pestana(IX, W.members, NOW, esc, memo)]];
 function render() {
   const all = live(), find = id => [...all.hoy, ...all.vigilar, ...all.descartada].find(i => i.id === id), v = $('#view');
   v.innerHTML = `<div class="top"><small>${fecha(NOW)}</small></div><h1 class="title">Oportunidades</h1><p class="fic"><b>${MODE.label}.</b> Empresas, precios y opiniones anteriores inventados. Nada aquí es una recomendación para tu dinero. <button data-mode>Por qué</button></p><nav class="seg" aria-label="Secciones">${TABS.map(([k, n]) => `<button data-t="${k}" aria-pressed="${k === tab}">${n}</button>`).join('')}</nav>${TABS.find(t => t[0] === tab)[2]()}`;
