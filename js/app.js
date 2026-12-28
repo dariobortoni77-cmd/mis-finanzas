@@ -635,7 +635,7 @@ function movList() {
 const payFixed = p => txSheet(null, null, { kind: p.r.kind, amt: p.amt, acc: p.r.acc, cat: p.r.cat, date: todayStr(), desc: p.r.name, recur: p.r.id, ...(p.r.kind === 'gasto' ? { due: p.date } : {}) });
 function lateSheet(p) {
   openSheet(p.r.name, `<div class="kv"><span>Venció el</span><span>${esc(dLong(p.date))}</span></div><div class="kv"><span>Monto</span>${M(p.amt)}</div>
-    <p class="small" style="margin-top:12px">No encontramos este pago. Se descuenta de tu disponible hasta que lo resuelvas.</p>
+    <p class="small" style="margin-top:12px">${p.full ? `Ya registraste ${fmt(p.full - p.amt)} de ${fmt(p.full)}. Lo que falta se descuenta` : 'No encontramos este pago. Se descuenta'} de tu disponible hasta que lo resuelvas.</p>
     <div class="btns"><button class="btn" id="lp">Registrar pago</button><button class="btn sec2" id="ln">Ya lo registré o ya no aplica</button></div>`, sh => {
     $('#lp', sh).onclick = () => { closeSheet(); payFixed(p); };
     $('#ln', sh).onclick = () => { const undo = F.resuelve(S, p); closeSheet(); rerender(); toast('Ya no se descuenta', () => { undo(S); rerender(); }); };
@@ -645,7 +645,7 @@ function lateSheet(p) {
 function restSheet(p, paid) {
   openSheet(p.r.name, `<div class="kv"><span>Monto esperado</span>${M(p.full)}</div><div class="kv"><span>Pago guardado</span>${M(paid)}</div><div class="kv"><span>Falta</span>${M(p.amt)}</div>
     <div class="btns"><button class="btn" id="rk">Ese fue el pago completo</button><button class="btn sec2" id="rf2">Aún falta la diferencia</button></div>`, sh => {
-    $('#rk', sh).onclick = () => { const undo = F.resuelve(S, p); closeSheet(); rerender(); toast('Pago completo', () => { undo(S); rerender(); }); };
+    $('#rk', sh).onclick = () => { const undo = F.resuelve(S, p, C.r2(p.full - p.amt)); closeSheet(); rerender(); toast('Pago completo', () => { undo(S); rerender(); }); };
     $('#rf2', sh).onclick = closeSheet;
   });
 }
@@ -1005,11 +1005,13 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
         if (c.fromReserve > 0) x.fromReserve = c.fromReserve;
       }
       if (isNew) {
+        // Un pago que deja un resto nuevo: se pregunta si ese era el total
+        const rest = () => { if (!x.recur || x.kind !== 'gasto') return []; const m = C.matchRecurring(S, todayStr(), C.addDays(todayStr(), 31)); return [...m.late, ...m.pending].filter(p => p.r.id === x.recur && p.full); }, had = new Set(rest().map(p => p.date + p.amt));
         const saved = C.addTx(S, x);
         if (usedText && (x.kind === 'gasto') && x.desc) learn(S, x.desc, x.cat, x.acc);
         opts.onSaved?.(saved);
         closeSheet(); rerender();
-        const rest = x.due && C.matchRecurring(S, todayStr(), C.addDays(todayStr(), 31)), p = rest && [...rest.late, ...rest.pending].find(p => p.r.id === x.recur && p.date === x.due && p.full); if (p) restSheet(p, x.amt);
+        const p = rest().find(p => !had.has(p.date + p.amt)); if (p) restSheet(p, x.amt);
         else toast(`${KIND_LABEL[x.kind]} de ${fmt(x.amt)} guardado`, () => { C.deleteTx(S, saved.id); rerender(); });
       } else {
         const ok = C.updateTx(S, t.id, x); if (ok?.del) C.restoreTx(S, t.id); // otro dispositivo lo borró mientras lo editabas: manda tu edición

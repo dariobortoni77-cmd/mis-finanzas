@@ -92,7 +92,7 @@ export function recommendations(s, date = todayStr()) {
     const c = cardStatus(s, a.id, date);
     let amt, due; const od = cardOverdue(s, a.id, date);
     if (od) { amt = od.amt; due = od.since; }
-    else if (c.known) { amt = c.toPay; due = c.payDate; }
+    else if (c.known) { amt = c.payDate < date ? 0 : c.toPay; due = c.payDate; }
     else {
       amt = -Math.min(0, b[a.id] || 0);
       due = ym + '-' + pad(Math.min(a.payDay, daysInMonth(ym)));

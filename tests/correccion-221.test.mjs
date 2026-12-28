@@ -70,6 +70,25 @@ t('tarjeta vencida: el aviso sigue después del siguiente corte', () => {
   C.addTx(s, { kind: 'transfer', sub: 'pago_tarjeta', acc: 'd', to: 'k', amt: 3000, date: '2027-01-20' }); assert.equal(od('2027-01-20'), null); assert.equal(od('2027-02-15'), null);
 });
 
+t('«ese fue el pago completo» depende de que el pago siga ahí', () => {
+  const s = con(), x = paga(s, '2026-12-20', { amt: 5000, due: '2026-12-05' }), p = C.overdueRecurring(s, '2026-12-21')[0], undo = F.resuelve(s, p, 5000); assert.deepEqual(late(s, '2026-12-23'), []);
+  C.updateTx(s, x.id, { amt: 4000 }); assert.equal(C.overdueRecurring(s, '2026-12-23')[0].amt, 4000); C.updateTx(s, x.id, { amt: 5000 }); C.deleteTx(s, x.id); assert.equal(C.overdueRecurring(s, '2026-12-23')[0].amt, 8000); C.restoreTx(s, x.id); assert.deepEqual(late(s, '2026-12-23'), []); undo(s); assert.equal(C.overdueRecurring(s, '2026-12-23')[0].amt, 3000);
+});
+t('al azar: editar un fijo no cambia lo vencido ni cobra dos veces un mes', () => {
+  let z = 5; const q = k => (z = (z * 48271) % 2147483647) % k, T = Date.now;
+  try { for (let i = 0; i < 1200; i++) {
+    const s = con(renta({ day: 1 + q(28) })), solo = i % 2; let hoy = C.addDays('2026-12-01', q(40)), log = [];
+    for (let e = 0; e < 8; e++) {
+      Date.now = () => Date.parse(hoy + 'T18:00:00Z') + e; const l = C.available(s, hoy).pend, k = q(4);
+      if (k === 0 && l.length) { const p = l[q(l.length)], f = [1, 1, 0.6][q(3)]; C.addTx(s, { kind: 'gasto', cat: 'Hogar', amt: C.r2(p.amt * f), acc: 'd', date: hoy, desc: 'Renta', recur: 'r', ...(q(3) ? { due: p.date } : {}) }); log.push('paga ' + hoy); }
+      else if (k === 1 && C.overdueRecurring(s, hoy).length) F.resuelve(s, C.overdueRecurring(s, hoy)[0]);
+      else { const ver = () => JSON.stringify(C.overdueRecurring(s, hoy).map(p => [p.date, p.amt])), a = ver(), x = q(2) ? { amt: 500 + q(9000) } : solo || q(3) ? { freq: 'monthly', day: 1 + q(28) } : [{ freq: 'weekly', day: q(7) }, { freq: 'biweekly', day: 15 }][q(2)]; F.cambia(s, 'r', { ...s.recurring[0], ...x }, hoy); log.push(hoy + JSON.stringify(x)); assert.equal(ver(), a, `${i} ${log.join(' | ')}`); }
+      hoy = C.addDays(hoy, [0, 0, 1, 4, 12, 30][q(6)]);
+    }
+    if (solo) { const m = C.fijoOcc(s, s.recurring[0], hoy, '2027-08-31').filter(o => o.date >= '2026-12-01').map(o => C.monthOf(o.date)); assert.equal(new Set(m).size, m.length, `${i} mes doble ${log.join(' | ')}`); assert.equal(m.length, 9, `${i} mes sin cobro ${m} ${log.join(' | ')}`); }
+  } } finally { Date.now = T; }
+});
+
 // ---------- Dos casas de bolsa ----------
 const usd = (s, a, u, date = '2026-02-01') => C.addTx(s, { kind: 'transfer', acc: 'd', to: a, amt: u * 18, usd: u, usdAt: 'to', date });
 t('dos casas: dólares y títulos en su cuenta', () => {

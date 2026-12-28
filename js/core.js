@@ -431,67 +431,77 @@ export function occurrences(r, from, to) {
 // aunque pasen semanas. Desde FIJOS_DESDE (igual en todos los dispositivos: nada anterior aparece como vencido):
 //  · Un pago registrado para una fecha (t.due) cubre esa fecha. Si es menor, queda pendiente la diferencia.
 //  · Un pago ligado al fijo, o que trae su nombre completo, sin fecha: cubre la que acaba de vencer; si no, la vencida más
-//    antigua; si no, la más cercana de los próximos 14 días. Con 80% o más del monto la cubre; con 50 a 80% deja la
+//    antigua; si no, la más cercana de los próximos 14 días o de ese mismo mes. Con 80% o más del monto la cubre; con 50 a 80% deja la
 //    diferencia; con menos de la mitad o más del doble no es ese pago.
 //  · Sin liga ni nombre, solo cuenta un gasto parecido (±20%) de la misma categoría y cerca de la fecha.
-// Lo que decides vive en wealth.cfg (fijos.js): "fijo:<id>:<fecha>" = 'no' (resuelta) y "fijo:<id>:antes" = cómo era el
+// Lo que decides vive en wealth.cfg (fijos.js): "fijo:<id>:<fecha>" = 'no' (resuelta) o { pagado } (ese total la completa,
+// mientras los pagos registrados lo sumen) y "fijo:<id>:antes" = cómo era el
 // fijo hasta cierta fecha, para que editarlo no cambie lo que ya debías: [{ hasta, freq, day, amt }].
 export const FIJOS_DESDE = '2026-12-01';
-const SOMBRA = addDays(FIJOS_DESDE, -35), PRONTO = 14; // el mes anterior se mira solo para reconocer sus propios pagos
+// El mes anterior se mira solo para reconocer sus propios pagos, hechos hasta 10 días tarde
+const SOMBRA = addDays(FIJOS_DESDE, -35), TARDE = 10, PRONTO = 14;
 const winOf = r => (r.freq === 'weekly' ? 3 : 6);
 export function fijoOcc(s, r, from, to) {
   const near = addDays(from, -winOf(r)); if (r.kind !== 'gasto' || to < FIJOS_DESDE) return occurrences(r, near, to).map(date => ({ date, amt: r.amt, left: r.amt }));
   const cfg = s.wealth?.cfg || {}, get = k => cfg[`fijo:${r.id}:${k}`]?.v, out = []; let lo = near < SOMBRA ? near : SOMBRA;
   for (const x of [...(get('antes') || []), { ...r, hasta: null }]) {
     const end = x.hasta && x.hasta <= to ? addDays(x.hasta, -1) : to; if (end < lo) continue;
-    for (const date of occurrences({ ...r, freq: x.freq, day: x.day }, lo, end)) out.push({ date, amt: x.amt, left: x.amt, done: get(date) === 'no' });
+    for (const date of occurrences({ ...r, freq: x.freq, day: x.day }, lo, end)) { const v = get(date); out.push({ date, freq: x.freq, amt: x.amt, left: x.amt, done: v === 'no', enough: v?.pagado || 0 }); }
     if (!x.hasta || x.hasta > to) break; lo = x.hasta > lo ? x.hasta : lo;
   }
   return out;
 }
 export const normTxt = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 // ¿El texto nombra ese fijo? Las palabras cortas (luz, gas) deben venir completas: "gasté" no es "gas"
-export function names(name, text, all = false) {
+export function nameHits(name, text) {
   const l = normTxt(name).split(/[^a-z0-9ñ]+/).filter(Boolean), long = l.filter(w => w.length > 3), w = long.length ? long : l.filter(w => w.length > 1), t = normTxt(text), whole = new Set(t.split(/[^a-z0-9ñ]+/)), has = x => (x.length > 3 ? t.includes(x) : whole.has(x));
-  return w.length > 0 && (all ? w.every(has) : w.some(has));
+  return { hits: w.filter(has).length, of: w.length };
 }
+export const names = (name, text, all = false) => { const n = nameHits(name, text); return n.hits > 0 && (!all || n.hits === n.of); };
 // Sin fecha escrita, un monto muy distinto no es el pago de ese fijo
 export const likeFixed = (amt, due) => amt >= due * 0.5 && amt <= due * 2;
 export function matchRecurring(s, from, to) {
-  const txs = liveTx(s), pending = [], late = [], used = new Set();
-  const active = s.recurring.filter(r => r.active && !r.del), plan = new Map(active.map(r => [r.id, fijoOcc(s, r, from, to)]));
+  // En un orden fijo: dos dispositivos con los mismos datos deben llegar a lo mismo
+  const pending = [], late = [], used = new Set(), cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0), old = addDays(from < SOMBRA ? from : SOMBRA, -45);
+  const txs = liveTx(s).filter(t => (t.kind === 'gasto' || t.kind === 'ingreso') && (t.due || t.date >= old)).sort((a, b) => cmp(a.date, b.date) || (a.ts || 0) - (b.ts || 0) || cmp(a.id, b.id));
+  const active = s.recurring.filter(r => r.active && !r.del).sort((a, b) => cmp(a.id, b.id)), plan = new Map(active.map(r => [r.id, fijoOcc(s, r, from, to)]));
   const isNew = (r, o) => r.kind === 'gasto' && o.date >= SOMBRA, close = (t, o) => Math.abs(t.amt - o.left) <= Math.max(1, o.left * 0.2);
   // Reparte los pagos ligados (o con el nombre completo) entre las fechas de un gasto fijo, en el orden explicado arriba
   const cover = (r, pays, open, linked) => {
-    const win = winOf(r), key = t => t.due || t.date, edits = s.wealth?.cfg?.[`fijo:${r.id}:antes`]?.v || [], since = edits.at(-1)?.hasta || '';
+    const win = o => winOf(o.freq ? o : r), key = t => t.due || t.date, edits = s.wealth?.cfg?.[`fijo:${r.id}:antes`]?.v || [], until = d => edits.find(e => e.hasta > d)?.hasta || '9';
     for (const t of pays.sort((a, b) => key(a).localeCompare(key(b)) || a.date.localeCompare(b.date))) {
       if (used.has(t.id)) continue;
       const d = key(t), gap = o => Math.abs(diffDays(o.date, d)), min = l => l.sort((a, b) => gap(a) - gap(b) || b.date.localeCompare(a.date))[0];
       const l = open.filter(o => o.left > 0 && (t.due || likeFixed(t.amt, o.left)));
       let o;
-      if (t.due) o = l.find(o => o.date === d) || min(l.filter(o => gap(o) <= win || (r.freq === 'monthly' && monthOf(o.date) === monthOf(d))));
+      if (t.due) {
+        // Si ya no existe esa fecha porque cambiaste el fijo, la más parecida; primero entre las de antes del cambio
+        const like = l => min(l.filter(o => gap(o) <= win(o) || (o.freq === 'monthly' && monthOf(o.date) === monthOf(d))));
+        o = l.find(o => o.date === d) || like(l.filter(o => o.date < until(t.date))) || like(l);
+      }
       else {
         // Lo pagado antes de cambiar el fijo es de las fechas de antes
-        const mine = d < since ? l.filter(o => o.date < since) : l, soon = linked ? PRONTO : win;
-        o = min(mine.filter(o => o.date <= d && gap(o) <= win)) || mine.find(o => o.date < d && o.date >= FIJOS_DESDE && !o.done)
-          || min(mine.filter(o => (o.date < d ? o.date < FIJOS_DESDE : gap(o) <= soon)));
+        const mine = l.filter(o => o.date < until(d)), soon = o => (linked ? PRONTO : win(o));
+        o = min(mine.filter(o => o.date <= d && gap(o) <= win(o))) || mine.find(o => o.date < d && o.date >= FIJOS_DESDE && !o.done)
+          || min(mine.filter(o => (o.date < d ? o.date < FIJOS_DESDE && gap(o) <= TARDE : gap(o) <= soon(o) || (linked && o.freq === 'monthly' && monthOf(o.date) === monthOf(d)))));
       }
       if (!o) continue;
       used.add(t.id); o.left = o.done || (t.due ? t.amt >= o.left - 1 : close(t, o) || t.amt >= o.left) ? 0 : r2(o.left - t.amt);
+      if (o.enough && o.amt - o.left >= o.enough - 0.01) o.left = 0;
     }
   };
   // Fijos con movimientos ligados primero, para que no les "roben" el movimiento
   for (const pass of ['linked', 'loose']) {
     for (const r of active) {
-      const win = winOf(r), occ = plan.get(r.id).filter(o => o.left > 0), shared = active.filter(x => x.kind === r.kind && x.cat === r.cat).length > 1;
-      const cands = txs.filter(t => !used.has(t.id) && t.kind === r.kind && (pass === 'linked' ? t.recur === r.id : !t.recur && t.cat === r.cat)).sort((a, b) => a.date.localeCompare(b.date));
+      const occ = plan.get(r.id).filter(o => o.left > 0), shared = active.filter(x => x.kind === r.kind && x.cat === r.cat).length > 1;
+      const cands = txs.filter(t => !used.has(t.id) && t.kind === r.kind && (pass === 'linked' ? t.recur === r.id : !t.recur && t.cat === r.cat));
       const fresh = occ.filter(o => isNew(r, o));
       if (fresh.length) cover(r, pass === 'linked' ? cands.slice() : cands.filter(t => names(r.name, t.desc, true)), fresh, pass === 'linked');
       for (const o of pass === 'linked' ? occ.filter(o => !isNew(r, o)) : occ.filter(o => o.left > 0)) {
         let best = null, bd = 99;
         for (const t of cands) {
           if (used.has(t.id) || (pass === 'loose' && (!close(t, o) || (shared && !names(r.name, t.desc))))) continue;
-          const dd = Math.abs(diffDays(o.date, t.date)); if (dd <= win && dd < bd) { bd = dd; best = t; }
+          const dd = Math.abs(diffDays(o.date, t.date)); if (dd <= winOf(o.freq ? o : r) && dd < bd) { bd = dd; best = t; }
         }
         if (best) { used.add(best.id); o.left = 0; }
       }
@@ -701,12 +711,14 @@ export function cardOverdue(s, accId, date = todayStr()) {
   const acc = accById(s, accId); if (!acc?.cutDay || !acc.payDay) return null;
   let out = null, d = date;
   for (let i = 0; i < 24; i++) {
-    const c = cardStatus(s, accId, d), pays = r2(liveTx(s).filter(t => t.date > c.cut && t.date <= date && ((t.kind === 'transfer' && t.to === accId) || (t.kind === 'reembolso' && t.acc === accId))).reduce((a, t) => a + t.amt, 0)), left = r2(c.atCut - pays);
+    const c = cardStatus(s, accId, d), pays = r2(liveTx(s).filter(t => t.date > c.cut && t.date <= date && ((t.kind === 'transfer' && t.to === accId) || (['reembolso', 'ajuste'].includes(t.kind) && t.acc === accId && t.amt > 0))).reduce((a, t) => a + t.amt, 0)), left = r2(c.atCut - pays);
     if (c.payDate < date) { if (!(left > 0)) break; out = { amt: out?.amt ?? left, since: c.payDate }; }
     if (acc.stmt?.cut === c.cut) break; // antes de lo que escribiste no se sabe
     d = addDays(c.cut, -1);
   }
-  return out;
+  if (!out) return null;
+  const n = cardStatus(s, accId, date), amt = r2(Math.min(out.amt, n.debt - n.msiPending)); // nunca más de lo que hoy debes
+  return amt > 0 ? { ...out, amt } : null;
 }
 
 // ---------- Proyección de cierre de mes ----------

@@ -1,6 +1,6 @@
 // Interpreta frases en español de México y propone un movimiento.
 // Funciona con reglas (sin IA). Aprende de las correcciones del usuario.
-import { todayStr, addDays, parseD, ymd, holdings, heldAt, heldAll, names, likeFixed, cardStatus } from './core.js';
+import { todayStr, addDays, parseD, ymd, holdings, heldAt, heldAll, nameHits, likeFixed, cardStatus } from './core.js';
 
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 
@@ -175,7 +175,8 @@ export function parse(s, raw, base) {
   const learned = Object.entries(s.learn || {}).find(([w]) => w.length > 2 && text.includes(w));
   const cat = learned?.[1].cat || CAT_WORDS.find(([re]) => re.test(text))?.[1] || 'Otros gastos';
   // "Agua de 30 en el gimnasio" no es la mensualidad del gimnasio
-  const r = s.recurring.find(r => r.kind === 'gasto' && r.active && names(r.name, text) && (amt == null || likeFixed(amt, r.amt)));
+  const hits = r => nameHits(r.name, text).hits, far = r => (amt == null ? 0 : Math.abs(r.amt - amt));
+  const r = s.recurring.filter(r => r.kind === 'gasto' && r.active && !r.del && hits(r) && (amt == null || likeFixed(amt, r.amt))).sort((a, b) => hits(b) - hits(a) || far(a) - far(b))[0];
   const acc = findAccount(s, text)?.id || learned?.[1].acc || r?.acc || s.settings.defaultAcc || credit?.id || debit?.id;
   return { ...out, kind: 'gasto', amt: amt ?? r?.amt, cat: r?.cat || cat, acc, recur: r?.id, confidence: learned || CAT_WORDS.some(([re]) => re.test(text)) ? 'alta' : 'baja' };
 }
