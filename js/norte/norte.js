@@ -22,7 +22,7 @@ export class Norte {
   ponCaja() { return this.K ? this.caja.pon(this.K) : null; }
   // Conexión con el repositorio intermediario. Vive cifrada en tus datos; el resto de tus dispositivos la recibe al sincronizar.
   deposito() { const c = this.n()?.con.x; if (!c) { this.D = null; this.Dk = ''; return null; } const k = JSON.stringify(c); if (this.Dk !== k) { this.D = this.nuevo(c); this.Dk = k; this.E = this.inf = null; } return this.D; }
-  nuevo(c) { return new Deposito({ fetch: this.fetch, repo: c.repo, token: c.token, secreto: c.secreto, guarda: this.almacen, reloj: this.reloj, simbolos: () => (this.S() ? C.holdings(this.S()) && Object.keys(C.holdings(this.S())) : []) }); }
+  nuevo(c) { return new Deposito({ fetch: this.fetch, repo: c.repo, token: c.token, secreto: c.secreto, guarda: this.almacen, reloj: this.reloj, simbolos: () => (this.S() ? C.holdings(this.S()) && [...new Set(Object.values(C.holdings(this.S())).map(h => h.ticker))] : []) }); }
   async conecta(c) {
     c = { repo: String(c.repo || '').trim().replace(/^https:\/\/github\.com\//, '').replace(/\.git$|\/+$/g, ''), token: String(c.token || '').replace(/\s/g, ''), secreto: String(c.secreto || '').trim() }; if (!/^[\w.-]+\/[\w.-]+$/.test(c.repo) || !c.token || c.secreto.length < 40) throw new Error('Completa repositorio, permiso y secreto.');
     if (this.datos?.() && c.repo.toLowerCase() === this.datos().toLowerCase()) throw new Error('Usa un repositorio distinto al de tus finanzas.');

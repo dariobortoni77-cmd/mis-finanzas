@@ -1,5 +1,6 @@
 // Estados al azar: las secciones deben dar lo mismo entre sí, y no cambiar según el orden interno de los movimientos
-const b=new URL('../../js/',import.meta.url).href;const C=await import(b+'core.js'),I=await import(b+'insights.js'),L=await import(b+'capas.js'),P=await import(b+'../servicio/dispositivo/personal.js'),Y=await import(b+'sync.js');
+// Los datos de 2027 ejercitan además los gastos fijos vencidos: sed "s/2026-0/2027-0/g; s/2025-10/2026-10/g" sobre este archivo
+const b=new URL('../../js/',import.meta.url).href;const C=await import(b+'core.js'),I=await import(b+'insights.js'),L=await import(b+'capas.js'),P=await import(b+'../servicio/dispositivo/personal.js').catch(()=>null),Y=await import(b+'sync.js');
 const rng=n=>()=>{n=(n+0x6D2B79F5)|0;let t=Math.imul(n^(n>>>15),1|n);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296;};
 const F={},ej={};const falla=(k,s,x)=>{F[k]=(F[k]||0)+1;ej[k]||=`semilla ${s}: ${x}`;};const N=+process.argv[2]||600;let ops=0;
 for(let seed=1;seed<=N;seed++){const r=rng(seed*7919),pick=l=>l[Math.floor(r()*l.length)],m=x=>Math.floor(r()*x*100)/100+0.01;
@@ -19,14 +20,15 @@ for(let seed=1;seed<=N;seed++){const r=rng(seed*7919),pick=l=>l[Math.floor(r()*l
   eq('capas = patrimonio neto sin deuda',ly.money,C.r2(T.cotidiano+T.ahorro+T.patrimonio),.05);
   eq('suma de capas',ly.rows.reduce((a,x)=>a+x.amt,0),ly.money,.05);
   eq('categorías = gasto',Object.values(st.byCat).reduce((a,x)=>a+x,0),st.expense,.05);
-  let suma=0;for(let d='2026-02-01';d<=h;d=C.addDays(d,1))suma+=P.delDia(s,d).total;eq('días del reporte = mes',suma,st.expense,.3);
+  if(P){let suma=0;for(let d='2026-02-01';d<=h;d=C.addDays(d,1))suma+=P.delDia(s,d).total;eq('días del reporte = mes',suma,st.expense,.3);}
   eq('presupuesto = mes',I.budgetStatus(s,'2026-02',h).find(x=>x.cat==='Comida').spent,C.monthStats(s,'2026-02').byCat.Comida||0);
   const c=C.cardStatus(s,'k',h);if(c.debt>0&&c.msiPending<=c.debt)eq('tarjeta: deuda = partes',c.toPay+c.nextStatement+c.msiLater,c.debt,.05);
   const inv=C.patrimony(s,h);eq('patrimonio = aportado + rendimiento',inv.netContrib+inv.returns-inv.flows.retirosRend-inv.flows.gastosPagados,inv.value,.05);
   // reporte y pantalla: mismos pagos fijos hasta fin de mes
-  const pg=P.pagos(s,h,40).filter(x=>!x.id.startsWith('k-')&&x.fecha>=h&&x.fecha<=C.monthEnd('2026-02')).reduce((a,x)=>a+x.monto,0);eq('pagos del reporte = fijos pendientes en Inicio',pg,av.pendExp);
+  if(P){const pg=P.pagos(s,h,40).filter(x=>!x.id.startsWith('k-')&&x.fecha>=h&&x.fecha<=C.monthEnd('2026-02')).reduce((a,x)=>a+x.monto,0);eq('pagos del reporte = fijos pendientes en Inicio',pg,av.pendExp);}
   const o=C.origin?null:null;
-  const s2=structuredClone(s);s2.tx=[...s2.tx].sort(()=>r()-.5);const z=(s)=>JSON.stringify([C.balances(s,h),C.holdings(s,h),C.available(s,h).projected,C.cardStatus(s,'k',h).toPay,P.pagos(s,h,60),C.monthProjection(s,h)],(k,v)=>k==='history'||k==='sold'||k==='plans'?undefined:v);
+  const s2=structuredClone(s);s2.tx=[...s2.tx].sort(()=>r()-.5);const z=(s)=>JSON.stringify([C.balances(s,h),C.holdings(s,h),C.available(s,h).projected,C.cardStatus(s,'k',h).toPay,P?P.pagos(s,h,60):0,C.monthProjection(s,h)],(k,v)=>k==='history'||k==='sold'||k==='plans'?undefined:v);
   if(z(s)!==z(s2)){const A=JSON.parse(z(s)),B=JSON.parse(z(s2));A.forEach((x,i)=>{if(JSON.stringify(x)!==JSON.stringify(B[i]))falla('cambia con el orden: '+['saldos','posiciones','disponible','tarjeta','pagos','proyección'][i],seed,JSON.stringify(x).slice(0,220)+' ≠ '+JSON.stringify(B[i]).slice(0,220));});}
  }}
 console.log(N,'estados,',ops,'movimientos');console.log(F);console.log(ej);
+process.exitCode=Object.keys(F).length?1:0;

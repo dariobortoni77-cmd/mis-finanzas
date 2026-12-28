@@ -8,7 +8,9 @@ const MIRA = 120; // días hacia atrás en que se proponen dividendos
 export const FUENTE = { massive: 'Massive', eodhd: 'EODHD', banxico: 'Banco de México', 'massive+banxico': 'estimado con EE. UU. y dólar FIX', 'eodhd+banxico': 'estimado con EE. UU. y dólar FIX' };
 
 const esEfectivo = (s, h) => h.ticker === C.CASH_USD || s.assets[h.ticker]?.cls === 'efectivo';
-export const posiciones = s => Object.values(C.holdings(s)).filter(h => h.qty > 0 && !esEfectivo(s, h));
+// Una por inversión, sumando las casas de bolsa donde la tienes: el precio es el mismo en todas
+export const posiciones = s => { const h = C.holdings(s); return [...new Set(Object.values(h).map(p => p.ticker))].map(tk => C.heldAll(h, tk)).filter(h => h && !esEfectivo(s, h)); };
+const tenias = (s, tk, dia, acc = null) => { const h = C.holdings(s, dia); return (acc ? C.heldAt(h, tk, acc) : C.heldAll(h, tk))?.qty || 0; };
 // Sin precio ni moneda anotada, manda cómo se compró: en pesos o en dólares
 export const moneda = (s, h) => s.prices[h.ticker]?.cur || s.assets[h.ticker]?.cur || (h.usd.any ? 'USD' : 'MXN');
 // En qué mercado buscarla. En dólares, EE. UU.; en pesos, el que anotaste, o SIC y BMV si no se sabe
@@ -24,7 +26,7 @@ const conocidos = (st, i) => (deEU(i) && st.events[deEU(i).key]?.splits) || [];
 // Splits que ocurrieron cuando ya tenías títulos registrados y que no has confirmado
 export function splitsPendientes(s, st, hoy, h) {
   const l = [...new Map(instrumentos(s, h).flatMap(i => conocidos(st, i)).map(x => [x.date, x])).values()].filter(x => x.date <= hoy && !resueltos(s, h.ticker).some(y => y.date === x.date));
-  return l.map(x => ({ ticker: h.ticker, date: x.date, from: x.from, to: x.to, qty: C.holdings(s, shift(x.date, -1))[h.ticker]?.qty || 0 })).filter(x => x.qty > 0).sort((a, b) => a.date.localeCompare(b.date));
+  return l.map(x => ({ ticker: h.ticker, date: x.date, from: x.from, to: x.to, qty: tenias(s, h.ticker, shift(x.date, -1)) })).filter(x => x.qty > 0).sort((a, b) => a.date.localeCompare(b.date));
 }
 // ya: la cantidad que registraste ya incluye el split. Si no, desde esa fecha cambian los títulos; el costo total queda igual
 export function resuelveSplit(s, { ticker, date, from, to }, ya = false) {
@@ -94,15 +96,17 @@ export function vigencia(s, ahora, hoy) {
 // Solo propone. El importe es bruto: la retención la dice tu estado de cuenta. Si ya registraste uno de esas fechas, no se vuelve a proponer
 const idDiv = d => `${d.ex}|${d.amount}`;
 export function dividendos(s, st, hoy) {
-  const out = []; for (const h of Object.values(C.holdings(s))) {
+  // Cada casa de bolsa paga lo suyo: si la tienes en dos, son dos dividendos
+  const out = [], todas = Object.values(C.holdings(s)); for (const h of todas) {
     if (esEfectivo(s, h)) continue; const i = instrumentos(s, h)[0], us = i && (i.market === 'US' ? i : s.assets[h.ticker]?.market === 'SIC' ? i.under : null); if (!us) continue;
-    const mios = C.liveTx(s).filter(t => t.kind === 'dividendo' && t.ticker === h.ticker).sort((a, b) => a.date.localeCompare(b.date)), usado = new Set();
+    const dos = todas.some(x => x !== h && x.ticker === h.ticker), ident = d => idDiv(d) + (dos ? `|${h.acc}` : '');
+    const mios = C.liveTx(s).filter(t => t.kind === 'dividendo' && t.ticker === h.ticker && (!dos || t.acc === h.acc)).sort((a, b) => a.date.localeCompare(b.date)), usado = new Set();
     for (const d of [...(st.events[us.key]?.dividends || [])].sort((a, b) => a.ex.localeCompare(b.ex))) {
       if (d.ex < shift(hoy, -MIRA)) continue; const dia = d.pay || d.ex, t = mios.find(x => !usado.has(x.id) && x.date >= shift(dia, -3) && x.date <= shift(dia, 25)); if (t) { usado.add(t.id); continue; }
-      if (s.assets[h.ticker]?.divNo?.includes(idDiv(d))) continue;
-      const qty = d.ex > hoy ? h.qty : C.holdings(s, shift(d.ex, -1))[h.ticker]?.qty || 0; if (!(qty > 0)) continue; // solo si ya la tenías registrada antes de la fecha de corte
+      if (s.assets[h.ticker]?.divNo?.some(x => x === idDiv(d) || x === ident(d))) continue;
+      const qty = d.ex > hoy ? h.qty : tenias(s, h.ticker, shift(d.ex, -1), h.acc); if (!(qty > 0)) continue; // solo si ya la tenías registrada antes de la fecha de corte
       const bruto = C.r2(qty * d.amount * (i.ratio || 1)), usd = d.cur === 'USD' || !d.cur, f = usd ? at(st.macro.fix, dia <= hoy ? dia : hoy) : null;
-      out.push({ id: idDiv(d), ticker: h.ticker, acc: h.acc, ex: d.ex, pay: d.pay, qty, porTitulo: d.amount, bruto, cur: d.cur || 'USD', enPesos: i.market !== 'US', mxn: f ? C.r2(bruto * f.value) : null, fix: f, estado: d.ex > hoy ? 'proximo' : dia > hoy ? 'por cobrar' : 'por confirmar' });
+      out.push({ id: ident(d), ticker: h.ticker, acc: h.acc, ex: d.ex, pay: d.pay, qty, porTitulo: d.amount, bruto, cur: d.cur || 'USD', enPesos: i.market !== 'US', mxn: f ? C.r2(bruto * f.value) : null, fix: f, estado: d.ex > hoy ? 'proximo' : dia > hoy ? 'por cobrar' : 'por confirmar' });
     }
   } return out.sort((a, b) => (a.pay || a.ex).localeCompare(b.pay || b.ex));
 }
@@ -111,7 +115,7 @@ export function descartaDividendo(s, tk, id) { const a = (s.assets[tk] ||= {}); 
 // ---------- Rendimiento de una posición ----------
 // Lo que la app no calculaba: anual según tus fechas, y en el SIC cuánto fue la inversión y cuánto el dólar. Las fórmulas son las de N3.
 export function rendimiento(s, st, tk, hoy) {
-  const h = C.holdings(s)[tk], p = s.prices[tk]; if (!h || !(h.qty > 0) || esEfectivo(s, h) || !(p?.price > 0)) return { ok: false, why: 'Falta el precio actual.' };
+  const h = C.heldAll(C.holdings(s), tk), p = s.prices[tk]; if (!h || esEfectivo(s, h) || !(p?.price > 0)) return { ok: false, why: 'Falta el precio actual.' };
   const usd = p.cur === 'USD', l = [], sp = resueltos(s, tk).filter(x => !x.ya);
   for (const t of C.liveTx(s).filter(t => t.ticker === tk && t.date <= hoy)) {
     const u = t.cur === 'USD', m = u ? t.usd : t.amt, fee = (u ? t.feeUSD : t.fee) || 0; if (u !== usd) return { ok: false, why: 'Tiene movimientos en otra moneda que la de su precio.' };

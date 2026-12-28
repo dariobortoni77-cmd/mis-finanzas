@@ -202,7 +202,7 @@ export class GitHubStore {
     const red = () => { throw Object.assign(new Error('Sin conexión con GitHub.'), { code: 'red' }); };
     const r = await this.f(this.url(p), { cache: 'no-store', signal: stop.signal, ...opts, headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${this.token}`, 'X-GitHub-Api-Version': '2022-11-28', ...(opts.headers || {}) } }).catch(red);
     if (r.status === 401) throw Object.assign(new Error('GitHub no reconoce tu llave. Puede que se haya copiado incompleta: genera una nueva y cópiala completa.'), { code: 'auth' });
-    if (r.status === 429 || (r.status === 403 && (r.headers?.get?.('x-ratelimit-remaining') === '0' || r.headers?.get?.('retry-after')))) throw new Error('GitHub pidió una pausa por muchas solicitudes. Se reintenta solo.');
+    if (r.status === 429 || (r.status === 403 && (r.headers?.get?.('x-ratelimit-remaining') === '0' || r.headers?.get?.('retry-after') || /rate limit|abuse/i.test((await r.json().catch(() => null))?.message || '')))) throw new Error('GitHub pidió una pausa por muchas solicitudes. Se reintenta solo.');
     if (r.status === 403) throw Object.assign(new Error('Tu llave no tiene permiso de escritura en el repositorio.'), { code: 'auth' });
     return r;
   }

@@ -43,7 +43,7 @@ export function inversionesUI({ S, st, hoy, ahora = Date.now, C, save, rerender,
   function confirma(tk) {
     const f = pendientes().filas.find(x => x.ticker === tk); if (!f) return rerender();
     if (f.estado === 'split') {
-      const x = f.split, h = I.posiciones(S()).find(y => y.ticker === tk), q = C.holdings({ ...S(), assets: { ...S().assets, [tk]: { ...S().assets[tk], splits: [...(S().assets[tk]?.splits || []), x] } } })[tk].qty;
+      const x = f.split, h = I.posiciones(S()).find(y => y.ticker === tk), q = C.heldAll(C.holdings({ ...S(), assets: { ...S().assets, [tk]: { ...S().assets[tk], splits: [...(S().assets[tk]?.splits || []), x] } } }), tk).qty;
       return openSheet(`Split de ${tk}`, `<p>El ${esc(dShort(x.date))}, cada ${x.from === 1 ? 'título se convirtió' : `${x.from} títulos se convirtieron`} en ${x.to}. No ganas ni pierdes: cambian los títulos y el precio.</p>
         <div style="margin-top:12px">${kv('Títulos registrados', tit(h.qty))}${kv('Quedarían', tit(q))}${kv('Costo total', 'No cambia')}</div><p class="small">Compáralo con tu casa de bolsa. Mientras no respondas se conserva el último precio.</p>
         <div class="btns"><button class="btn" id="xs">Ahora tengo ${esc(tit(q))}</button><button class="btn sec2" id="xy">Mis ${esc(tit(h.qty))} ya lo incluyen</button></div>`, sh => {
