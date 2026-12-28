@@ -483,7 +483,8 @@ export function matchRecurring(s, from, to) {
         // Lo pagado antes de cambiar el fijo es de las fechas de antes
         const mine = l.filter(o => o.date < until(d)), soon = o => (linked ? PRONTO : win(o));
         o = min(mine.filter(o => o.date <= d && gap(o) <= win(o))) || mine.find(o => o.date < d && o.date >= FIJOS_DESDE && !o.done)
-          || min(mine.filter(o => (o.date < d ? o.date < FIJOS_DESDE && gap(o) <= TARDE : gap(o) <= soon(o) || (linked && o.freq === 'monthly' && monthOf(o.date) === monthOf(d)))));
+          || min(mine.filter(o => (o.date < d ? o.date < FIJOS_DESDE && gap(o) <= TARDE : gap(o) <= soon(o) || (linked && o.freq === 'monthly' && monthOf(o.date) === monthOf(d)))))
+          || min(l.filter(o => o.date > d && gap(o) <= win(o))); // recién cambiado el día: la primera fecha nueva, si está cerca
       }
       if (!o) continue;
       used.add(t.id); o.left = o.done || (t.due ? t.amt >= o.left - 1 : close(t, o) || t.amt >= o.left) ? 0 : r2(o.left - t.amt);

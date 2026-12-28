@@ -74,6 +74,7 @@ t('«ese fue el pago completo» depende de que el pago siga ahí', () => {
   const s = con(), x = paga(s, '2026-12-20', { amt: 5000, due: '2026-12-05' }), p = C.overdueRecurring(s, '2026-12-21')[0], undo = F.resuelve(s, p, 5000); assert.deepEqual(late(s, '2026-12-23'), []);
   C.updateTx(s, x.id, { amt: 4000 }); assert.equal(C.overdueRecurring(s, '2026-12-23')[0].amt, 4000); C.updateTx(s, x.id, { amt: 5000 }); C.deleteTx(s, x.id); assert.equal(C.overdueRecurring(s, '2026-12-23')[0].amt, 8000); C.restoreTx(s, x.id); assert.deepEqual(late(s, '2026-12-23'), []); undo(s); assert.equal(C.overdueRecurring(s, '2026-12-23')[0].amt, 3000);
 });
+t('pagar justo después de cambiar el día cubre la primera fecha nueva', () => { const s = con(renta({ day: 20 })); paga(s, '2026-12-20'); F.cambia(s, 'r', { ...s.recurring[0], day: 3 }, '2026-12-28'); paga(s, '2026-12-31'); assert.deepEqual(late(s, '2027-01-10'), []); });
 t('al azar: editar un fijo no cambia lo vencido ni cobra dos veces un mes', () => {
   let z = 5; const q = k => (z = (z * 48271) % 2147483647) % k, T = Date.now;
   try { for (let i = 0; i < 1200; i++) {

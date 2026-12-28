@@ -638,7 +638,7 @@ function lateSheet(p) {
     <p class="small" style="margin-top:12px">${p.full ? `Ya registraste ${fmt(p.full - p.amt)} de ${fmt(p.full)}. Lo que falta se descuenta` : 'No encontramos este pago. Se descuenta'} de tu disponible hasta que lo resuelvas.</p>
     <div class="btns"><button class="btn" id="lp">Registrar pago</button><button class="btn sec2" id="ln">Ya lo registré o ya no aplica</button></div>`, sh => {
     $('#lp', sh).onclick = () => { closeSheet(); payFixed(p); };
-    $('#ln', sh).onclick = () => { const undo = F.resuelve(S, p); closeSheet(); rerender(); toast('Ya no se descuenta', () => { undo(S); rerender(); }); };
+    $('#ln', sh).onclick = () => { const undo = F.resuelve(S, p, p.full ? C.r2(p.full - p.amt) : 0); closeSheet(); rerender(); toast('Ya no se descuenta', () => { undo(S); rerender(); }); };
   });
 }
 // Pagaste menos de lo esperado: tú dices si falta la diferencia o si ese era el total
