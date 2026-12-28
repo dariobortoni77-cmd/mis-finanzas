@@ -34,7 +34,8 @@ export const NOISE_DAYS = 365; // antes de un año el resultado dice poco sobre 
 export const BENCH = { sp: 'ETF del S&P 500', cetes: 'CETES', nada: 'No hacer nada', cat: 'Referencia de su categoría' };
 
 const all = s => s.wealth?.journal || [];
-function append(s, dev, x) {
+// También la usa impacto.js: así las propuestas y sus resultados quedan en la misma cadena de huellas
+export function append(s, dev, x) {
   const mine = all(s).filter(e => e.dev === dev).sort((a, b) => a.seq - b.seq), last = mine.at(-1), at = now();
   // Copia profunda: lo guardado no cambia aunque después cambie el objeto original
   const e = JSON.parse(JSON.stringify({ id: uid(), at, upd: at, dev, seq: (last?.seq || 0) + 1, prev: last?.hash || null, date: todayStr(), rules: RULES, ...x }));

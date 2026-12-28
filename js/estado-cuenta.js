@@ -161,18 +161,23 @@ export function fromPdf(items, { card = false } = {}) {
   const y = to ? +to.slice(0, 4) : +(all.match(/\b(20[2-9]\d)\b/)?.[1] || 0) || null, find = re => { for (const r of l) if (re.test(norm(r.text))) { const a = r.t.map(q => (AMT.test(q.text.trim()) ? money(q.text) : null)).filter(x => x != null); const b = a.length ? a : [...r.text.matchAll(/[-(]?\$?\s?[\d,]+\.\d{2}\)?-?/g)].map(q => money(q[0])).filter(x => x != null); if (b.length) return b.at(-1); } return null; };
   const ini = find(/saldo (inicial|anterior)|adeudo del periodo anterior/), fin = find(card ? /saldo deudor total|saldo (final|al corte|actual|total)/ : /saldo (final|al corte|actual)/);
   // Columnas: posición de los encabezados de montos. Se renuevan en cada página
-  let cols = null; const rows = [];
+  let cols = null, loose = []; const rows = [];
+  // Los renglones sueltos entre dos movimientos se reparten donde hay más espacio en blanco; si es parejo, son del anterior
+  const flush = (next, y0) => {
+    const last = rows.at(-1), pg = loose[0]?.page, up = last?.page === pg ? last : null, dn = next?.page === pg ? next : null, ys = [up ? up.y : -1e9, ...loose.map(r => r.y), dn ? y0 : 1e9], gap = ys.slice(1).map((y, i) => y - ys[i]); let k = gap.length - 1; const top = Math.max(...gap); if (loose.length && top - Math.min(...gap) > .7) k = gap.indexOf(top);
+    if (!up) { k = 0; for (let i = gap.length - 1; i > 0; i--) if (gap[i] > 16) { k = i; break; } }
+    const put = (row, l, pre) => { const t = l.map(r => r.text).join(' '); if (t) row.desc = (pre ? `${t} ${row.desc}` : `${row.desc} ${t}`).trim().slice(0, 160); };
+    if (up) { const l = []; for (let i = 0; i < k && gap[i] <= 16; i++) l.push(loose[i]); put(up, l, false); } if (dn && (up ? gap.at(-1) <= 16 : true)) put(dn, loose.slice(k), true); loose = [];
+  };
   const kind = t => { const x = norm(t); return x.length > 30 ? null : HEAD.bal.test(x) ? 'bal' : HEAD.out.test(x) && HEAD.inn.test(x) ? 'amt' : HEAD.out.test(x) ? 'out' : HEAD.inn.test(x) ? 'inn' : HEAD.amt.test(x) ? 'amt' : null; };
   for (const r of l) {
     const hs = r.t.map(q => ({ k: kind(q.text), r: q.x + q.w, c: q.x + q.w / 2 })).filter(q => q.k);
-    if (hs.length && r.t.some(q => HEAD.date.test(norm(q.text))) && !r.t.some(q => AMT.test(q.text.trim()))) { cols = hs; continue; }
-    if (/saldo (inicial|anterior|final|al corte)|^total/.test(norm(r.text))) continue;
+    if (hs.length && r.t.some(q => HEAD.date.test(norm(q.text))) && !r.t.some(q => AMT.test(q.text.trim()))) { flush(null); cols = hs; continue; }
+    if (/saldo (inicial|anterior|final|al corte)|^total/.test(norm(r.text))) { flush(null); continue; }
     const first = r.t.map(q => q.text.trim()).join(' '); let d = dateAt(first, { year: y });
     if (d?.md) d = null; if (d?.d && to && d.d > to && !/^\S*\d{4}/.test(first)) { const b = `${+d.d.slice(0, 4) - 1}${d.d.slice(4)}`; if (b >= from) d.d = b; } // "28 dic" en un corte de enero
     const am = r.t.filter(q => AMT.test(q.text.trim()));
-    if (!d?.d) { // renglón sin fecha: es la continuación de la descripción anterior
-      const last = rows.at(-1); if (last && !am.length && last.page === r.page && r.y - last.y < 16 && r.text.length < 90) { last.desc = `${last.desc} ${r.text}`.slice(0, 160); last.y = r.y; } continue;
-    }
+    if (!d?.d) { if (!am.length && r.text.length < 90) loose.push(r); else flush(null); continue; } // sin fecha: parte de una descripción larga
     if (!am.length) continue;
     const row = { date: d.d, page: r.page, y: r.y, v: null, bal: null, desc: '' }; let raw = null, sure = false;
     for (const q of am) {
@@ -181,9 +186,10 @@ export function fromPdf(items, { card = false } = {}) {
       if (k === 'bal') row.bal = v; else if (k === 'out') { row.v = -Math.abs(v); sure = true; } else if (k === 'inn') { row.v = Math.abs(v); sure = true; } else raw = { v, t: q.text.trim() };
     }
     if (raw && row.v == null) { row.v = raw.v; if (/^[-+]|[-+]$|^\(/.test(raw.t.replace('$', '')) || raw.v < 0) { sure = true; if (card) row.v = -raw.v; } } // en tarjetas + es cargo y − es abono
-    row.sure = sure; const pre = r.t.map(q => q.text.trim()).filter(x => !AMT.test(x)).join(' '); let rest = dateAt(pre, { year: y })?.rest ?? pre; const again = dateAt(rest, { year: y }); if (again?.d) rest = again.rest; row.desc = rest.replace(/\s+/g, ' ').slice(0, 160);
+    row.sure = sure; const pre = r.t.map(q => q.text.trim()).filter(x => !AMT.test(x)).join(' '); let rest = dateAt(pre, { year: y })?.rest ?? pre; const again = dateAt(rest, { year: y }); if (again?.d) rest = again.rest; row.desc = rest.replace(/\s+/g, ' ').trim().slice(0, 160); flush(row, r.y);
     if (row.v) rows.push(row);
   }
+  flush(null);
   if (!rows.length) throw new Error('No encontré movimientos en el PDF. Quizá el formato no es compatible: prueba con CSV o Excel.');
   if (rows.some(r => !r.sure)) { // sin signo ni columna: lo dice el saldo; si no hay saldo, en tarjeta es cargo y en débito hay que preguntar
     const k = card ? -1 : 1; let ok = true; for (let i = 0; i < rows.length; i++) { const p = i ? rows[i - 1].bal : ini, q = rows[i]; if (q.sure) continue; const x = p != null && q.bal != null ? r2((q.bal - p) * k) : null; if (x != null && Math.abs(Math.abs(x) - Math.abs(q.v)) < 0.011) q.v = x; else if (card) q.v = -Math.abs(q.v); else ok = false; }
