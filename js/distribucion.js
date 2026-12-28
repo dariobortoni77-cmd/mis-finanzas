@@ -41,28 +41,47 @@ const fijosIndispensables = s => B.fixed({ ...s, recurring: s.recurring.filter(r
 export function aprobados(s, ym) {
   const vivos = new Map(C.liveTx(s).map(t => [t.id, t])); return Object.entries(s.wealth?.cfg || {}).filter(([k, x]) => k.startsWith('dist:') && x?.v).map(([k, x]) => ({ id: k.slice(5), ...x.v, tx: vivos.get(k.slice(5)) })).filter(p => p.tx && r2(p.tx.amt) === p.amt && monthOf(p.tx.date) === ym);
 }
+// Dinero que ya tiene destino y todavía no se mueve, por cuenta. Es la única fuente: la usan el reparto, el motor y "¿Me lo puedo permitir?".
+// Cada movimiento real descuenta del plan más viejo que coincide. Lo de disfrutar vence a los 31 días; lo demás, a los tres meses; los impuestos no vencen: siguen hasta que registres el pago
+const ESTE = /impuesto|\bsat\b|\bisr\b/i;
+export function enPie(s, asOf = todayStr(), menos = null) {
+  const min3 = C.prevMonth(C.prevMonth(monthOf(asOf))), vivos = new Map(C.liveTx(s).map(t => [t.id, t])), l = [], fondo = { emergencias: 'emergencia', oportunidades: 'oportunidad' };
+  for (const [k, x] of Object.entries(s.wealth?.cfg || {})) { const t = k.startsWith('dist:') && x?.v && vivos.get(k.slice(5)); if (!t || t.id === menos || t.date > asOf || r2(t.amt) !== x.v.amt) continue;
+    for (const [q, amt] of Object.entries(x.v.rows)) { if (q !== 'impuestos' && (!B.GOALS[q] || (q === 'disfrutar' ? t.date < addDays(asOf, -31) : monthOf(t.date) < min3))) continue;
+      if (fondo[q] && K.plans(s).some(p => p.kind === fondo[q] && p.acc === t.acc)) continue; // ese fondo vive en la misma cuenta: ya está apartado ahí
+      l.push({ id: t.id, acc: t.acc, date: t.date, k: q, amt, rinde: ['rendimiento', 'dividendo'].includes(t.kind) }); } }
+  l.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)); const gasta = (amt, ks, d, f = () => true) => { for (const k of ks) for (const p of l) if (amt > 0 && p.k === k && p.amt > 0 && p.date <= d && f(p)) { const x = min(amt, p.amt); p.amt = r2(p.amt - x); amt = r2(amt - x); } };
+  if (l.length) for (const t of [...vivos.values()].filter(t => t.date >= l[0].date && t.date <= asOf).sort((a, b) => a.date.localeCompare(b.date))) {
+    if (t.kind === 'gasto') gasta(t.amt, ESTE.test(t.cat || '') ? ['impuestos'] : s.catClass[t.cat] === 'n' ? [] : ['disfrutar'], t.date);
+    else if (t.kind === 'transfer' && t.sub !== 'pago_tarjeta') { const a = C.blockOf(s, t.acc), b = C.blockOf(s, t.to); if (a === b) continue; if (b === 'ahorro') gasta(t.amt, ['emergencias', 'metas', 'oportunidades'], t.date); else if (b === 'patrimonio') gasta(t.amt, ['crecimiento', 'oportunidades', 'emergencias'], t.date); else if (a === 'patrimonio') gasta(t.amt, ['disfrutar', 'metas', 'oportunidades', 'emergencias', 'crecimiento'], t.date, p => p.acc === t.acc); }
+  }
+  return l.filter(p => p.amt > 0);
+}
+export const conDestino = (s, asOf, sin = []) => { const o = {}; for (const p of enPie(s, asOf)) if (!sin.includes(p.k)) o[p.acc] = r2((o[p.acc] || 0) + p.amt); return o; };
 // ---------- Propuesta ----------
 // ing: un movimiento registrado o { amt, date, acc, cat, once, recur, kind } para imaginarlo sin guardarlo
 export function propone(s0, ing, { asOf = null, order = null, impuestoPct = null } = {}) {
   if (!(ing?.amt > 0)) return { errs: ['Escribe un monto mayor a cero.'] };
   let s = s0, t = ing.id && C.liveTx(s0).find(x => x.id === ing.id);
   if (!t) { s = clone(s0); const acc = ing.acc || s.accounts.find(a => a.block === 'cotidiano' && a.type !== 'credito' && !a.archived)?.id; if (!acc) return { errs: ['Agrega una cuenta donde recibes tu dinero.'] }; const { id, ...x } = ing; t = C.addTx(s, { kind: 'ingreso', cat: 'Otros ingresos', ...x, acc, date: ing.date || todayStr() }); }
+  if (s.accounts.find(a => a.id === t.acc)?.type === 'credito') return { errs: ['Esto bajó lo que debes en tu tarjeta: no es dinero que puedas repartir.'] };
   const dia = asOf || (t.date > todayStr() ? t.date : todayStr()), ym = monthOf(dia), tipo = tipoDe(s, t), amt = r2(t.amt), avisos = [], rows = [];
   const put = (k, x, why, extra = {}) => { x = r2(x); if (x > 0) rows.push({ key: k, label: PARTES[k], amt: x, why, ...extra }); return x; };
   const pct = impuestoPct ?? (R.cfg(s, 'distImp') || {})[t.cat] ?? null, base = { errs: [], id: ing.id || null, tipo, amt, date: t.date, asOf: dia, cat: t.cat, rows, avisos };
-  if (tipo === 'rendimiento') return rendimiento(s, t, base, put, order);
   let left = amt; const usa = (k, x, why, e) => { const v = put(k, min(pos(left), pos(r2(x))), why, e); left = r2(left - v); return v; };
-  if (pct > 0) usa('impuestos', amt * min(100, pct) / 100, `${pct}% que tú indicaste para "${t.cat}".`); else if (tipo !== 'recurrente' && pct == null) avisos.push('Si este ingreso paga impuestos, apártalos primero: la app no conoce tu situación fiscal.');
+  if (pct > 0) usa('impuestos', amt * min(100, pct) / 100, `${pct}% que tú indicaste para ${t.cat ? `"${t.cat}"` : 'este ingreso'}.`); else if (!['recurrente', 'rendimiento'].includes(tipo) && pct == null) avisos.push('Si este ingreso paga impuestos, apártalos primero: la app no conoce tu situación fiscal.');
+  if (tipo === 'rendimiento' && C.blockOf(s, t.acc) === 'patrimonio') return rendimiento(s, t, base, put, order, left);
 
   // 1. Pagos: lo que ya tienes cubre primero; lo que falta se reparte entre los ingresos que llegan antes de cada fecha
-  const z = B.situation(s, dia), hasta = addDays(dia, VISTA), { list, av } = pagosPorVenir(s, dia, hasta), futuros = C.matchRecurring(s, addDays(dia, 1), hasta).pending.filter(p => p.r.kind === 'ingreso').map(p => ({ date: p.date, amt: p.amt, name: p.r.name })), sig = futuros[0] || null;
+  // Todo se mide SIN este ingreso: si no, parecería que ya cubre un compromiso, un fondo o un sobregiro, y se repartiría dos veces
+  const s1 = { ...s, tx: s.tx.filter(x => x.id !== t.id) }, z = B.situation(s1, dia), hasta = addDays(dia, VISTA), { list, av } = pagosPorVenir(s1, dia, hasta), futuros = C.matchRecurring(s, addDays(dia, 1), hasta).pending.filter(p => p.r.kind === 'ingreso').map(p => ({ date: p.date, amt: p.amt, name: p.r.name })), sig = futuros[0] || null;
   if (!sig) avisos.push('No hay otro ingreso fijo registrado: se supone que este tiene que durar un mes.');
-  const pl = B.plan(s, dia), ord = order || z.prefs.order, hechos = C.monthStats(s, ym), ap = aprobados(s, ym).filter(p => p.id !== t.id), planeado = {}; for (const p of ap) for (const [k, v] of Object.entries(p.rows)) if (B.GOALS[k]) planeado[k] = r2((planeado[k] || 0) + v);
+  const pl = B.plan(s1, dia), ord = order || z.prefs.order, hechos = C.monthStats(s, ym), pie = enPie(s, dia, t.id), enPieDe = {}; for (const p of pie) enPieDe[p.k] = r2((enPieDe[p.k] || 0) + p.amt);
   const porLlegar = sum(futuros.filter(f => f.date <= monthEnd(ym)), f => f.amt), once = C.extraIncome(s, dia), recibido = sum(C.liveTx(s).filter(x => x.kind === 'ingreso' && monthOf(x.date) === ym && x.date <= dia && (x.id === t.id || !once.has(x.id)) && (C.blockOf(s, x.acc) !== 'patrimonio' || x.id === t.id)), x => x.amt);
   const delMes = r2(recibido + porLlegar), mes = pl.need_ && ord ? B.allocate(z, pl.need_, delMes, ord) : null, gusto = pos(r2(hechos.expense - sum(Object.entries(hechos.byCat).filter(([c]) => s.catClass[c] === 'n'), x => x[1])));
   // Lo que aprobaste antes y todavía no mueves ya tiene destino, aunque siga en tu cuenta
-  const hecho = k => (k === 'disfrutar' ? gusto : mes?.rows.find(r => r.key === k)?.done || 0), enPie = Object.fromEntries(Object.keys(planeado).map(k => [k, pos(r2(planeado[k] - hecho(k)))]));
-  const enDiario = C.blockOf(s, t.acc) === 'cotidiano' && t.date <= dia, caja = pos(r2(av.liquid - av.aside.dailyTotal - (enDiario ? amt : 0) - sum(Object.values(enPie), x => x)));
+  const enDiario = C.blockOf(s, t.acc) === 'cotidiano', neta = r2(av.liquid - av.aside.dailyTotal - sum(pie.filter(p => C.blockOf(s, p.acc) === 'cotidiano'), p => p.amt)), caja = pos(neta);
+  if (neta < 0) list.unshift({ id: 'hueco', name: av.liquid < 0 ? 'Tu cuenta diaria está en negativo' : 'Dinero de tu cuenta diaria que ya tenía destino', date: dia, amt: -neta });
   if (!enDiario) avisos.push('Este ingreso llegó a una cuenta que no usas para tus gastos: pagar con él exige moverlo.');
   const diario = z.need == null ? null : pos(r2(z.need - fijosIndispensables(s))) / 30.4, dSig = sig ? diffDays(dia, sig.date) : 30, vivir = diario == null ? 0 : r2(diario * dSig);
   if (diario == null) avisos.push('No se sabe cuánto gastas en lo indispensable: solo se apartan tus pagos conocidos.');
@@ -77,11 +96,11 @@ export function propone(s0, ing, { asOf = null, order = null, impuestoPct = null
   }
   const apartar = r2(Math.min(left, left * frac)); usa('pagos', apartar, `Para ${detalle.filter(d => d.falta > 0).slice(0, 3).map(d => `${d.name} (${$(d.falta)})`).join(', ') || 'lo que vence antes de tu siguiente ingreso'}.${frac < 1 && futuros.length ? ' El resto lo cubren tus siguientes ingresos.' : ''}`, { detalle });
   if (corto) avisos.unshift(`Aun usando todo lo que llega faltarían ${$(corto.falta)} para ${corto.name} (${corto.date}). Lo que no se pague sigue siendo deuda: conviene decidir hoy qué recortar o de dónde saldrá.`);
-  const out = { ...base, sig, dias: dSig, pagos: detalle, caja, apartar, fraccion: Math.min(1, frac), manda, corto, mes: { recibido, porLlegar, total: delMes, cuenta: C.liveTx(s).filter(x => x.kind === 'ingreso' && monthOf(x.date) === ym && x.date <= dia && !once.has(x.id)).length + futuros.filter(f => f.date <= monthEnd(ym)).length }, enPie, estado: z.state, falta: z.missing, orden: ord };
+  const out = { ...base, sig, dias: dSig, pagos: detalle, caja, apartar, fraccion: Math.min(1, frac), manda, corto, mes: { recibido, porLlegar, total: delMes, cuenta: C.liveTx(s).filter(x => x.kind === 'ingreso' && monthOf(x.date) === ym && x.date <= dia && !once.has(x.id)).length + futuros.filter(f => f.date <= monthEnd(ym)).length }, enPie: enPieDe, estado: z.state, falta: z.missing, orden: ord };
 
   // 2. Objetivos: lo que falta del mes, repartido entre los ingresos que quedan. El último del mes completa; uno extraordinario no espera a nadie
   if (left > 0 && mes) {
-    const f = tipo === 'extraordinario' ? 1 : amt / (amt + porLlegar), pend = {}, porque = Object.fromEntries(mes.rows.map(r => [r.key, r.why])); for (const r of mes.rows) if (r.need != null) pend[r.key] = pos(r2(min(r.need, r.rest ? r.need : r.amt) - (r.key === 'disfrutar' ? gusto : r.done) - (enPie[r.key] || 0)));
+    const f = tipo === 'extraordinario' ? 1 : amt / (amt + porLlegar), pend = {}, porque = Object.fromEntries(mes.rows.map(r => [r.key, r.why])); for (const r of mes.rows) if (r.need != null) pend[r.key] = pos(r2(min(r.need, r.rest ? r.need : r.amt) - (r.key === 'disfrutar' ? gusto : r.done) - (enPieDe[r.key] || 0)));
     const toma = {}; const da = (k, x) => { const v = r2(min(pos(left), pos(x))); if (v > 0) { toma[k] = r2((toma[k] || 0) + v); left = r2(left - v); } };
     // Sin fondo de emergencia definido, lo que sobra espera ahí: no se propone invertir ni gastar de más
     const sinFondo = mes.rows.find(r => r.key === 'emergencias')?.need == null;
@@ -93,11 +112,12 @@ export function propone(s0, ing, { asOf = null, order = null, impuestoPct = null
   return cierra(out);
 }
 // Rendimientos: primero que tu capital no pierda valor; de lo demás, solo lo que de verdad está disponible
-function rendimiento(s, t, base, put, order) {
-  const d = R.distributable(s, base.asOf), n = R.reinvestNeed(s, base.asOf), ord = order || B.prefs(s).order; let left = base.amt; const usa = (k, x, why) => { left = r2(left - put(k, min(pos(left), pos(x)), why)); };
+function rendimiento(s, t, base, put, order, llega) {
+  const d = R.distributable(s, base.asOf), n = R.reinvestNeed(s, base.asOf), ord = order || B.prefs(s).order, pie = enPie(s, base.asOf, t.id), dado = sum(pie.filter(p => p.rinde), p => p.amt); let left = llega; const usa = (k, x, why) => { left = r2(left - put(k, min(pos(left), pos(x)), why)); };
   if (d.available == null || n.need == null) { usa('conservar', left, `${d.missing[0] || n.why} Mientras tanto se queda invertido.`); return cierra({ ...base, estado: 'provisional', falta: [d.missing[0] || n.why], orden: ord, pagos: [] }); }
-  const libre = min(left, pos(r2(d.available - n.need))); usa('conservar', r2(left - libre), n.included ? 'Compensa la inflación y lo que ya debías reponer.' : 'Para que tu capital compre lo mismo.');
-  const z = B.situation(s, base.asOf), y = ord && B.yieldsPlan(s, z, ord); if (y?.rows) for (const r of y.rows) usa(r.key, r.amt, 'Según el orden que elegiste.');
+  const libre = min(left, pos(r2(d.available - n.need - dado))); // lo que ya le asignaste a otro rendimiento no se ofrece dos veces
+  usa('conservar', r2(left - libre), n.included ? 'Compensa la inflación y lo que ya debías reponer.' : 'Para que tu capital compre lo mismo.');
+  const z = B.situation(s, base.asOf), y = ord && B.yieldsPlan(s, z, ord); if (y?.rows) for (const r of y.rows) usa(r.key, pos(r2(r.amt - sum(pie.filter(p => p.k === r.key), p => p.amt))), 'Según el orden que elegiste.');
   if (left > 0) usa('libre', left, ord ? y?.why || 'No tienes un objetivo pendiente para esto.' : 'Ordena tus objetivos para repartirlo.'); return cierra({ ...base, estado: z.state, falta: z.missing, orden: ord, pagos: [] });
 }
 const cierra = p => { const m = {}, l = []; for (const r of p.rows) { if (m[r.key]) m[r.key].amt = r2(m[r.key].amt + r.amt); else l.push(m[r.key] = r); } p.rows = l; const dif = r2(p.amt - sum(l, r => r.amt)); if (dif) throw new Error('La propuesta no suma el ingreso.'); return p; };

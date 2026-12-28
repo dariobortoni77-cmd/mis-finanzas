@@ -8,13 +8,13 @@ const fn = x => (typeof x === 'function' ? x : () => x);
 // start: con cuánto empiezas · rate: % anual neto (o m => %) · monthly: lo que sumas al final del mes m (o m => pesos; puede ser negativo)
 // once: [{ m, amt }] entradas o salidas de una sola vez · enjoyPct: % del rendimiento de cada mes que se gasta
 // infl: % anual o null. index: las aportaciones suben con la inflación.
-// v nunca baja de cero: lo que no alcanza se acumula en falta, porque sería deuda.
+// v nunca baja de cero: lo que no alcanza se acumula en falta, porque sería deuda. Lo que entra después paga primero esa deuda (sin intereses: no se inventa su tasa).
 export function proyecta({ start, months, rate, monthly = 0, infl = null, enjoyPct = 0, once = [], index = false }) {
   const tasa = fn(rate), aporta = fn(monthly), e = Math.min(100, pos(enjoyPct)) / 100, pm = infl == null ? null : mensual(infl), extra = {};
   for (const x of once) extra[x.m] = (extra[x.m] || 0) + x.amt;
-  let v = start, puesto = start, gen = 0, gozo = 0, falta = 0, defl = 1;
+  let v = pos(start), puesto = start, gen = 0, gozo = 0, falta = pos(-start), defl = 1;
   const pts = [], pon = m => pts.push({ m, v: r2(v), real: pm == null ? null : r2(v / defl), puesto: r2(puesto), generado: r2(gen), disfrutado: r2(gozo), falta: r2(falta) });
-  const paga = x => { v += x; puesto += x; if (v < 0) { falta -= v; puesto -= v; v = 0; } };
+  const paga = x => { const n = v - falta + x; puesto += x; v = pos(n); falta = pos(-n); };
   if (extra[0]) paga(extra[0]); pon(0);
   for (let m = 1; m <= months; m++) {
     const y = v * mensual(tasa(m)), usa = pos(y) * e; if (pm != null) defl *= 1 + pm;

@@ -26,21 +26,23 @@ export function desglose(s, asOf = todayStr()) {
 // ---------- Distribuciones no son rentabilidad ----------
 // Una inversión puede pagarte dividendos y aun así haberte hecho perder. Aquí se ven juntos
 export function distribuciones(s, asOf = todayStr()) {
-  const h = C.holdings(s, asOf); return [...new Set(Object.values(h).map(p => p.ticker))].filter(k => k !== C.CASH_USD).map(k => C.heldAll(h, k) || null).filter(Boolean).map(p => {
-    const rows = p.rows || [p], div = sum(rows, q => q.dividends), ventas = sum(rows, q => sum(q.sold || [], x => x.res)), papel = rows.some(q => q.unrealized == null) ? null : sum(rows, q => q.unrealized), total = papel == null ? null : r2(div + ventas + papel);
-    return { ticker: p.ticker, name: s.assets[p.ticker]?.name || p.ticker, distribuido: div, precio: papel == null ? null : r2(ventas + papel), total, alerta: total != null && div > 0 && total < div ? (total < 0 ? `Te pagó ${pesos(div)}, pero en total llevas ${pesos(total)}: lo que cobraste no es ganancia.` : `De los ${pesos(div)} que te pagó, ${pesos(r2(div - total))} se perdieron en el precio.`) : null };
+  const h = C.holdings(s, asOf); return [...new Set(Object.values(h).map(p => p.ticker))].filter(k => k !== C.CASH_USD).map(k => {
+    const rows = Object.values(h).filter(q => q.ticker === k), p = rows[0], abiertas = rows.filter(q => q.qty > 0), // incluye lo que ya vendiste: si no, una pérdida desaparecería
+      div = sum(rows, q => q.dividends), ventas = sum(rows, q => sum(q.sold || [], x => x.res)), papel = abiertas.some(q => q.unrealized == null) ? null : sum(abiertas, q => q.unrealized), total = papel == null ? null : r2(div + ventas + papel);
+    return { ticker: p.ticker, name: s.assets[p.ticker]?.name || p.ticker, distribuido: div, precio: papel == null ? null : r2(ventas + papel), total, cerrada: !abiertas.length, alerta: total != null && div > 0 && total < div ? (total < 0 ? `Te pagó ${pesos(div)}, pero en total llevas ${pesos(total)}: lo que cobraste no es ganancia.` : `De los ${pesos(div)} que te pagó, ${pesos(r2(div - total))} se perdieron en el precio.`) : null };
   }).filter(x => x.distribuido > 0 || x.total != null);
 }
 const pesos = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('es-MX', { maximumFractionDigits: 0 });
 
 // ---------- Cuánto recibes hoy al mes ----------
 // cobrado: lo que de verdad cobraste, promedio mensual de hasta un año (sin ventas, que no se repiten). esperado: con tus tasas de hoy, después de ISR si se sabe.
-// sostenible: lo esperado menos lo que tu capital pierde con la inflación. Es la única cifra que se puede gastar para siempre.
+// sostenible: lo que pagan tus cuentas con tasa menos lo que TODO tu capital pierde con la inflación. No cuenta lo que supones que subirán tus inversiones: eso no es un ingreso.
+// conSupuesto: la misma cuenta si se cumpliera tu supuesto de rendimiento.
 export function hoy(s, asOf = todayStr(), varPct = X.conf(s).varPct) {
   const infl = R.inflation(s), q = X.rendimientoHoy(s, 'patrimonio', varPct, asOf), desde = C.liveTx(s).filter(t => C.blockOf(s, t.acc) === 'patrimonio').map(t => t.date).sort()[0] || null;
   const dias = desde ? Math.min(365, diffDays(desde, asOf) + 1) : 0, c = dias ? R.confirmedBetween(s, addDays(asOf, 1 - dias), asOf) : null, poco = dias < 90;
   const fijo = r2(q.y1 - sum(q.rows.filter(r => r.tipo === 'variable'), r => r.y1)), esperado = r2(fijo / 12), erosion = infl == null ? null : r2(q.total * infl / 1200);
-  return { capital: q.total, cobrado: !c || poco ? null : r2((c.interest + c.dividends - c.costs) / dias * 365 / 12), dias, poco, esperado, supuesto: r2(q.y1 / 12), neto: q.neto, erosion, sostenible: erosion == null ? null : pos(r2(q.y2 / 12 - erosion)), tasa: q.tasa2, tasa1: q.tasa1, infl, falta: q.falta, rinde: q };
+  return { capital: q.total, cobrado: !c || poco ? null : r2((c.interest + c.dividends - c.costs) / dias * 365 / 12), dias, poco, esperado, supuesto: r2(q.y1 / 12), neto: q.neto, erosion, sostenible: erosion == null ? null : pos(r2(sum(q.rows.filter(r => r.tipo !== 'variable'), r => r.y2) / 12 - erosion)), conSupuesto: erosion == null ? null : pos(r2(q.y2 / 12 - erosion)), tasa: q.tasa2, tasa1: q.tasa1, infl, falta: q.falta, rinde: q };
 }
 
 // ---------- Capital necesario ----------
