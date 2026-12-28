@@ -19,7 +19,7 @@ export function tipoDe(s, t, once = C.extraIncome(s, t.date)) {
 }
 export const TIPOS = { recurrente: 'Se repite', negocio: 'De tu negocio', extraordinario: 'De una sola vez', rendimiento: 'Rendimiento' };
 // ---------- Pagos de cada mes: cuántos llegan de verdad ----------
-export function calendario(s, ym = monthOf(todayStr())) {
+export function pagosDelMes(s, ym = monthOf(todayStr())) {
   const de = (r, m) => C.occurrences(r, C.monthStart(m), monthEnd(m)), rows = s.recurring.filter(r => !r.del && r.active && r.kind === 'ingreso').map(r => { const f = de(r, ym), n = f.length, usual = r.freq === 'weekly' ? 4 : r.freq === 'biweekly' ? 2 : 1; return { id: r.id, name: r.name, freq: r.freq, amt: r.amt, fechas: f, n, total: r2(n * r.amt), extra: r2(pos(n - usual) * r.amt) }; }).filter(x => x.n);
   return { ym, rows, total: sum(rows, r => r.total), extra: sum(rows, r => r.extra), nota: rows.some(r => r.extra > 0) ? `Este mes trae ${rows.filter(r => r.extra > 0).map(r => `${r.n} pagos de ${r.name}`).join(' y ')}: ${$(sum(rows, r => r.extra))} más que un mes corto. No todos los meses son así.` : null };
 }
@@ -89,7 +89,7 @@ export function propone(s0, ing, { asOf = null, order = null, impuestoPct = null
     const abierto = left > 0 ? (sinFondo ? 'emergencias' : ord.find(k => k === 'crecimiento' && mes.rows.find(r => r.key === k).need == null)) : null; if (abierto) da(abierto, left);
     for (const k of ord) if (toma[k] > 0) put(k, toma[k], abierto === k && sinFondo ? 'Aún no defines tu fondo de emergencia: lo que sobra espera ahí.' : porque[k]);
   } else if (left > 0 && !ord) avisos.push('Ordena tus objetivos para repartir el resto. Mientras tanto queda sin asignar.');
-  usa('libre', left, 'Tus objetivos de este mes ya quedan cubiertos con esto.'); if (z.state !== 'completo') avisos.push('Propuesta provisional: faltan datos tuyos.');
+  usa('libre', left, mes ? 'Lo que pediste para este mes ya queda cubierto.' : 'Todavía no se sabe a qué destinarlo.'); if (z.state !== 'completo') avisos.push('Propuesta provisional: faltan datos tuyos.');
   return cierra(out);
 }
 // Rendimientos: primero que tu capital no pierda valor; de lo demás, solo lo que de verdad está disponible

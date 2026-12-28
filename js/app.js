@@ -9,6 +9,7 @@ import * as R from './rendimientos.js';
 import { wealthUI } from './patrimonio-ui.js';
 import { decisionsUI } from './decisiones-ui.js';
 import { guideUI } from './guia-ui.js';
+import { growthUI } from './crecimiento-ui.js';
 import { productsUI } from './productos-ui.js';
 import * as G from './riesgo.js';
 import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer } from './insights.js';
@@ -1450,6 +1451,7 @@ function reconSheet() {
 // ================= MOTOR DE RENDIMIENTOS =================
 const W3 = wealthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, txSheet, accSheet, acc, mark: (id, back) => DX.markSheet(id, back), mine: () => PX.mineSheet() });
 const DX = decisionsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, goPractice: () => GX.toleranceSheet() });
+const CX = growthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast });
 const GX = guideUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, goLimits: () => DX.wizard(0) });
 const PX = productsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, accSheet, compareSheet: () => W3.compareSheet(), ratesSheet: () => W3.paramSheet(), cats: expCats });
 
@@ -1459,10 +1461,6 @@ function vPlan() {
   const goals = S.goals.filter(g => !g.del);
   const assigned = goals.reduce((x, g) => x + (g.saved || 0), 0);
   const free = r2(tot.ahorro - assigned);
-  const pr = S.settings.proj || { monthly: 3000, ret: 8, infl: 4 };
-  const age = S.settings.age || 30;
-  const pts = C.project({ start: tot.patrimonio, monthly: pr.monthly, annualPct: pr.ret, inflPct: pr.infl, years: 40 - age });
-  const at = y => pts.find(p => p.y === y - age);
   return `<div class="top"><span></span>${privBtn()}</div><h1 class="title">Plan</h1>
   <div class="sec" style="margin-top:0"><h2>¿Me lo puedo comprar?</h2>
     <div class="row2" style="grid-template-columns:minmax(0,1fr) auto"><input id="buyP" inputmode="decimal" placeholder="Precio, ej. 4500" aria-label="Precio"><button class="btn" id="buyGo" style="width:auto">Evaluar</button></div>
@@ -1473,6 +1471,8 @@ function vPlan() {
     ${goals.length ? `<div class="bars">${goals.map(g => { const st = goalStatus(g); return `<button class="bar" data-goal="${esc(g.id)}" style="padding:6px 0"><div class="t"><span><b>${esc(g.name)}</b></span><span>${M(g.saved || 0)} de ${M(g.cost)}</span></div><div class="tr"><div class="f" style="width:${Math.min(100, (g.saved || 0) / g.cost * 100).toFixed(1)}%"></div><div class="mk" style="left:${(st.expected * 100).toFixed(1)}%"></div></div><div class="small">${esc(st.text)}</div></button>`; }).join('')}</div>`
       : `<p class="note" style="margin-top:0">Crea metas como un viaje, un equipo o un fondo de emergencia. Te digo cuánto separar al mes y si vas a tiempo.</p>`}
   </div>
+
+  ${CX.section()}
 
   ${GX.section()}
 
@@ -1491,13 +1491,6 @@ function vPlan() {
     ${tot.negocio ? `<details class="more"><summary>Vista consolidada con ${esc(bizName())}</summary><div class="kv"><span>${esc(bizName())} (lo que aportaste, a costo)</span>${M(tot.negocio)}</div><div class="kv total"><span>Total con ${esc(bizName())}</span>${M(tot.netoConNegocio)}</div></details>` : ''}
   </div>
 
-  <div class="sec"><h2>Proyección de tu capital</h2>
-    <div class="row2" style="grid-template-columns:repeat(3,minmax(0,1fr))"><label class="field"><span>Aportas al mes</span><input id="pjm" inputmode="decimal" value="${pr.monthly}"></label><label class="field"><span>Rendimiento anual %</span><input id="pjr" inputmode="decimal" value="${pr.ret}"></label><label class="field"><span>Inflación %</span><input id="pji" inputmode="decimal" value="${pr.infl}"></label></div>
-    <table class="t"><thead><tr><th>Edad</th><th>Aportado</th><th>Valor</th><th>En pesos de hoy</th></tr></thead><tbody>
-    ${[25, 30, 35, 40].filter(a => a > age).map(a => { const p = at(a); return p ? `<tr><td>${a} años</td><td>${M(p.contrib)}</td><td><b>${M(p.v)}</b></td><td>${M(p.real)}</td></tr>` : ''; }).join('')}</tbody></table>
-    <p class="edu">Parte de tu capital actual (${esc(fmt(tot.patrimonio))}) y supone el mismo rendimiento todos los años, antes de impuestos. Es un escenario, no una promesa: el rendimiento real cambia año con año. "En pesos de hoy" descuenta la inflación.</p>
-  </div>
-
   <div class="sec"><h2>Tus datos</h2>
     <button class="item" id="secB"><span class="tx"><b>Seguridad y bloqueo</b><span>${V.hasWrap(VAULT, 'prf') ? 'Face ID' : V.hasWrap(VAULT, 'pin') ? 'PIN' : 'Contraseña'} · se bloquea ${lockLabel(VAULT?.lockAfter)}</span></span><span class="chev"></span></button>
     ${(() => { const c = syncCfg(); return `<button class="item" id="syncB"><span class="tx"><b>Sincronización entre dispositivos</b><span>${c ? (c.err ? '<span class="neg">' + esc(c.err) + '</span>' : c.last ? 'Activa · ' + esc(ago(c.last)) : 'Activa') : 'Desactivada · usa la app también en tu compu'}</span></span><span class="chev"></span></button>`; })()}
@@ -1507,7 +1500,7 @@ function vPlan() {
     <button class="btn sec2" id="csv2">Exportar movimientos (CSV)</button></div>
     <p class="small" style="margin-top:10px">${S.settings.lastBackup ? `Último respaldo: ${esc(dShort(S.settings.lastBackup))}.` : 'Aún no haces ningún respaldo.'}</p>
     <details class="more"><summary>Más opciones</summary>
-      <label class="field"><span>Tu edad (para las proyecciones)</span><input id="age" inputmode="numeric" value="${age}"></label>
+      <label class="field"><span>Tu edad (para las proyecciones)</span><input id="age" inputmode="numeric" value="${S.settings.age ?? ''}"></label>
       <label class="field"><span>Cuenta con la que pagas normalmente</span><select id="defA">${accOptions(S.settings.defaultAcc)}</select></label>
       <label class="field"><span>Monto para considerar "gasto hormiga"</span><input id="small" inputmode="decimal" value="${S.settings.smallTicket || 200}"></label>
       <button class="btn sec2" id="snaps">Copias automáticas (${snapList().length})</button>
@@ -1528,7 +1521,7 @@ function goalStatus(g) {
   return { expected, text: `Faltan ${fmt(left)} · separa ${fmt(Math.ceil(monthly))} al mes hasta ${dShort(g.date)}${behind ? ' · vas atrasado' : ''}` };
 }
 function bPlan(v) {
-  W3.bind(v); DX.bind(v); GX.bind(v); PX.bind(v);
+  W3.bind(v); DX.bind(v); GX.bind(v); PX.bind(v); CX.bind(v);
   const go2 = () => {
     const n = num($('#buyP', v).value); if (!(n > 0)) return $('#buyP', v).focus();
     const r = canIBuy(S, n);
@@ -1537,8 +1530,6 @@ function bPlan(v) {
   $('#buyGo', v).onclick = go2; $('#buyP', v).onkeydown = e => e.key === 'Enter' && go2();
   $('#addG', v).onclick = () => goalSheet(null);
   $$('[data-goal]', v).forEach(b => b.onclick = () => goalSheet(S.goals.find(g => g.id === b.dataset.goal)));
-  const pj = () => { S.settings.proj = { monthly: num($('#pjm', v).value) || 0, ret: num($('#pjr', v).value) || 0, infl: num($('#pji', v).value) || 0 }; rerender(); };
-  ['#pjm', '#pjr', '#pji'].forEach(s => $(s, v).onchange = pj);
   $('#bk', v).onclick = backupSheet;
   $('#rs', v).onchange = pickBackup;
   $('#snaps', v).onclick = snapsSheet;
