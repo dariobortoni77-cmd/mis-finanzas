@@ -5,7 +5,7 @@ import * as C from '../core.js'; import { myMoney } from '../dinero.js';
 import { emptyStore, run } from '../mercado/consultas.js'; import { shift } from '../mercado/instrumentos.js'; import { ROUTES } from '../mercado/proveedores.js'; import { adjust } from '../mercado/rendimiento.js';
 import { Deposito, REMOTOS } from '../../servicio/dispositivo/deposito.js'; import { junta, recibe } from '../../servicio/dispositivo/centro.js'; import { componer, sinServicio } from '../../servicio/dispositivo/informe.js';
 import { pagos, delDia, paraReporte } from '../../servicio/dispositivo/personal.js'; import { actualiza, planea } from '../../servicio/dispositivo/sobres.js'; import { completa, revisa } from '../../servicio/src/preferencias.js'; import { pendientes, local } from '../../servicio/src/turnos.js';
-import { vacio, telefonos } from './estado.js'; import { deMejoras, deRadar } from './prioridad.js'; import { diagnostico, nivel, ruedasDe } from './diagnostico.js'; import { posiciones, instrumentos } from './inversiones.js';
+import { vacio, telefonos, sella } from './estado.js'; import { deMejoras, deRadar } from './prioridad.js'; import { diagnostico, nivel, ruedasDe } from './diagnostico.js'; import { posiciones, instrumentos } from './inversiones.js';
 const MIN = 6e4, H = 36e5, ESPERAS = [1, 5, 15, 60], enc = x => new TextEncoder().encode(JSON.stringify(x)), idNuevo = () => [...crypto.getRandomValues(new Uint8Array(10))].map(n => 'abcdefghjkmnpqrstuvwxyz23456789'[n % 31]).join('');
 const ult = o => Object.keys(o || {}).sort().at(-1) || null;
 
@@ -28,7 +28,7 @@ export class Norte {
     if (this.datos?.() && c.repo.toLowerCase() === this.datos().toLowerCase()) throw new Error('Usa un repositorio distinto al de tus finanzas.');
     const r = await this.fetch('https://api.github.com/repos/' + c.repo, { headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + c.token } }); if (r.status !== 200) throw new Error('No se pudo abrir ese repositorio. Revisa el nombre y el permiso.'); if (!(await r.json()).private) throw new Error('El repositorio debe ser privado.');
     try { await this.nuevo(c).estado(true); } catch (e) { if (e.tipo === 'alterado') throw new Error('El secreto no coincide con el del servicio.'); throw new Error('El servicio aún no publica datos ahí. Intenta más tarde.'); }
-    this.n().con = { x: c, upd: this.reloj() }; this.guarda(); return this.pulso({ forzar: true });
+    this.n().con = sella(this.n().con, c, this.reloj()); this.guarda(); return this.pulso({ forzar: true });
   }
 
   // ---------- Ciclo ----------
@@ -74,12 +74,12 @@ export class Norte {
       const ruta = `buzon/${q.id}.json`, rec = this.E?.recibido?.[ruta] || 0, m = q.marca, ajeno = m && rec > m.sello, perdido = m && rec < m.sello && this.E?.hecho > m.sello + 35 * MIN && t - m.sello > 35 * MIN, mal = m && this.E?.rechazos?.[q.id] && this.E.hecho > m.sello; // otro lo cambió, o el servicio no lo tiene: se envía de nuevo
       const nuevo = this.planeados();
       const r = await actualiza({ deposito: D, id: q.id, sus: q.sus, ruta: this.ruta, marca: !m || ajeno || perdido || mal ? {} : m, pagos: l, prefs: this.prefs(), ahora: t, discreto: !n.nombres?.x });
-      if (r.cambio && this.n()?.tel[q.id]?.sus?.endpoint === q.sus.endpoint) { this.n().tel[q.id].marca = { ...r.marca, ids: nuevo }; this.guarda(); } if (q.id === this.K?.id) { await this.almacen.borra('anulados'); this.anulados = false; }
+      if (r.cambio && this.n()?.tel[q.id]?.sus?.endpoint === q.sus.endpoint) { this.n().tel[q.id].marca = { ...r.marca, v: Math.max(r.marca.sello, (q.marca?.v || q.marca?.sello || 0) + 1), ids: nuevo }; this.guarda(); } if (q.id === this.K?.id) { await this.almacen.borra('anulados'); this.anulados = false; }
     } } catch (e) { this.editado ||= editado; throw e; }
   }
   async mandaPrefs() { const p = this.n().prefs; if (!p.x) return; const rec = this.E?.recibido?.['config.json'] || 0; if (p.env && !(this.E?.rechazos?.config && this.E.hecho > p.env) && !(rec > p.env)) return; p.env = await this.D.preferencias(completa(p.x)); this.guarda(); }
-  ponPrefs(x) { const e = revisa(x); if (e) throw new Error(e); this.n().prefs = { x, upd: this.reloj() }; this.editado = true; this.guarda(); return this.pulso({ forzar: true }); }
-  ponNombres(x) { this.n().nombres = { x: !!x, upd: this.reloj() }; this.editado = true; this.guarda(); return this.pulso({ forzar: true }); }
+  ponPrefs(x) { const e = revisa(x); if (e) throw new Error(e); this.n().prefs = sella(this.n().prefs, x, this.reloj()); this.editado = true; this.guarda(); return this.pulso({ forzar: true }); }
+  ponNombres(x) { this.n().nombres = sella(this.n().nombres, !!x, this.reloj()); this.editado = true; this.guarda(); return this.pulso({ forzar: true }); }
 
   // ---------- Este teléfono ----------
   async activa(nombre = 'iPhone') { if (!this.E?.llave) return { ok: false, why: 'El servicio aún no está listo para enviar avisos.' }; const r = await this.avisos.activa({ llave: this.E.llave, manda: async sus => this.alta(sus, nombre) }); if (r.ok) { this.editado = true; await this.pulso({ forzar: true }); } return r; }
@@ -113,6 +113,6 @@ export class Norte {
   diagnostico() {
     const n = this.n(), E = this.E, st = this.K?.st, p = this.turno(), tel = telefonos(n), mx = st && Object.entries(st.px.eodhd || {}).map(([, x]) => ult(x)).filter(Boolean).sort()[0];
     return diagnostico({ ahora: this.reloj(), enLinea: this.enLinea(), sync: this.sync(), con: !!n.con.x, E, alterado: this.D?.alterado, err: this.esp.servicio?.err, macro: st && { fix: ult(st.macro.fix), cetes28: ult(st.macro.cetes28), inflacion: ult(st.macro.inflacion) }, mx,
-      reporte: !p ? (Object.values(this.prefs().reportes).some(r => r.activo) ? { fecha: this.inf?.informes[0]?.fecha || null, recibido: true } : null) : { fecha: p.fecha, recibido: !!this.inf?.informes.some(i => i.id === p.id) || this.reloj() - p.t < H }, avisos: { pausa: this.prefs().pausa, permiso: this.avisos.permiso(), aqui: tel.some(t => t.id === this.K?.id), anulados: this.anulados, telefonos: tel.map(t => ({ id: t.id, nombre: t.nombre, sello: t.marca?.sello, hasta: t.marca?.hasta, recibido: E?.recibido?.[`buzon/${t.id}.json`], rechazo: E?.hecho > (t.marca?.sello || 0) ? E?.rechazos?.[t.id] : null, baja: E?.bajas?.includes(t.id) && E.hecho > t.upd })) } });
+      reporte: !p ? (Object.values(this.prefs().reportes).some(r => r.activo) ? { fecha: this.inf?.informes[0]?.fecha || null, recibido: true } : null) : { fecha: p.fecha, recibido: !!this.inf?.informes.some(i => i.id === p.id) || this.reloj() - p.t < H }, avisos: { pausa: this.prefs().pausa, permiso: this.avisos.permiso(), aqui: tel.some(t => t.id === this.K?.id), anulados: this.anulados, atorado: this.esp.recordatorios?.fallas > 1 && this.esp.recordatorios.err !== 'espera sincronización' ? this.esp.recordatorios.err : null, telefonos: tel.map(t => ({ id: t.id, nombre: t.nombre, sello: t.marca?.sello, hasta: t.marca?.hasta, recibido: E?.recibido?.[`buzon/${t.id}.json`], rechazo: E?.hecho > (t.marca?.sello || 0) ? E?.rechazos?.[t.id] : null, baja: E?.bajas?.includes(t.id) && E.hecho > t.upd })) } });
   }
 }

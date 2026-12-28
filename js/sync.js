@@ -24,16 +24,20 @@ export async function deriveKey(pass, saltB64) {
 const aes = keyB64 => subtle.importKey('raw', unb64(keyB64), 'AES-GCM', false, ['encrypt', 'decrypt']);
 export const newSalt = () => b64(crypto.getRandomValues(new Uint8Array(16)));
 
-export async function seal(state, keyB64, salt) {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv }, await aes(keyB64), enc.encode(JSON.stringify(state))));
-  return JSON.stringify({ app: 'mis-finanzas', v: 1, salt, iv: b64(iv), ct: b64(ct) });
+// z: comprimir antes de cifrar ocupa unas 8 veces menos en GitHub y en datos móviles. Una versión que no sepa leerlo diría que la
+// contraseña no coincide, así que por ahora solo se LEE. Se activa cuando todos los dispositivos tengan una versión que lo lea.
+export async function seal(state, keyB64, salt, z = false) {
+  const iv = crypto.getRandomValues(new Uint8Array(12)); let pt = enc.encode(JSON.stringify(state));
+  if (z) pt = new Uint8Array(await new Response(new Blob([pt]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+  const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv }, await aes(keyB64), pt));
+  return JSON.stringify({ app: 'mis-finanzas', v: 1, ...(z ? { z: 'gzip' } : {}), salt, iv: b64(iv), ct: b64(ct) });
 }
 export async function open(text, keyB64) {
   const f = JSON.parse(text);
   if (f.app !== 'mis-finanzas') throw new Error('formato');
   try {
-    const pt = await subtle.decrypt({ name: 'AES-GCM', iv: unb64(f.iv) }, await aes(keyB64), unb64(f.ct));
+    let pt = await subtle.decrypt({ name: 'AES-GCM', iv: unb64(f.iv) }, await aes(keyB64), unb64(f.ct));
+    if (f.z === 'gzip') pt = await new Response(new Blob([pt]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
     return JSON.parse(dec.decode(pt));
   } catch (e) { const err = new Error('contraseña'); err.code = 'pass'; throw err; }
 }
@@ -183,6 +187,8 @@ export function merge(local, remote) {
 export const sig = s => JSON.stringify([s.tx.length, s.tx.reduce((x, t) => x + stamp(t), 0), s.savedAt || 0, s.resetAt || 0]);
 
 // ---------- GitHub ----------
+// Último archivo visto en esta sesión, tal cual está en GitHub (cifrado). Si su huella no cambió, no se vuelve a descargar.
+const VISTO = new Map();
 const WAIT = 45000, WAIT_PUT = 180000; // subir puede tardar más con señal débil
 export class GitHubStore {
   constructor({ owner, repo, token, path = 'finanzas.cifrado.json' }, fetchFn = guardedFetch) {
@@ -196,6 +202,7 @@ export class GitHubStore {
     const red = () => { throw Object.assign(new Error('Sin conexión con GitHub.'), { code: 'red' }); };
     const r = await this.f(this.url(p), { cache: 'no-store', signal: stop.signal, ...opts, headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${this.token}`, 'X-GitHub-Api-Version': '2022-11-28', ...(opts.headers || {}) } }).catch(red);
     if (r.status === 401) throw Object.assign(new Error('GitHub no reconoce tu llave. Puede que se haya copiado incompleta: genera una nueva y cópiala completa.'), { code: 'auth' });
+    if (r.status === 429 || (r.status === 403 && (r.headers?.get?.('x-ratelimit-remaining') === '0' || r.headers?.get?.('retry-after')))) throw new Error('GitHub pidió una pausa por muchas solicitudes. Se reintenta solo.');
     if (r.status === 403) throw Object.assign(new Error('Tu llave no tiene permiso de escritura en el repositorio.'), { code: 'auth' });
     return r;
   }
@@ -206,7 +213,13 @@ export class GitHubStore {
     if (!j.private) throw Object.assign(new Error('El repositorio debe ser privado.'), { code: 'public' });
     return j;
   }
-  async get() { return this.read(this.path); }
+  id() { return [this.owner, this.repo, this.path].join('/').toLowerCase(); }
+  async get() {
+    const v = VISTO.get(this.id());
+    if (v) { const l = await this.list(this.path.split('/').slice(0, -1).join('/')).catch(e => { if (e.code) throw e; return []; }); if (l.find(f => f.path === this.path)?.sha === v.sha) return { ...v }; }
+    const x = await this.read(this.path); if (x) VISTO.set(this.id(), { ...x }); else VISTO.delete(this.id());
+    return x;
+  }
   async read(path) {
     const r = await this.req('contents/' + path);
     if (r.status === 404) return null;
@@ -250,9 +263,9 @@ export class GitHubStore {
   }
   async put(text, sha) {
     const r = await this.req('contents/' + this.path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Actualizar datos cifrados', content: b64(enc.encode(text)), ...(sha ? { sha } : {}) }) });
-    if (r.status === 409 || r.status === 422) return { conflict: true };
+    if (r.status === 409 || r.status === 422) { VISTO.delete(this.id()); return { conflict: true }; }
     if (!r.ok) throw new Error('GitHub respondió ' + r.status);
-    return { sha: (await r.json()).content.sha };
+    const nuevo = (await r.json()).content.sha; VISTO.set(this.id(), { sha: nuevo, text }); return { sha: nuevo };
   }
 }
 

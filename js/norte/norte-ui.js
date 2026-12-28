@@ -1,6 +1,6 @@
 // Pantallas mínimas de avisos, reportes y diagnóstico. El diseño definitivo llegará después: aquí solo se usan estilos y hojas que ya existen.
 // Une norte.js (lógica) con la app. Lo que recibe de app.js entra por el constructor; app.js solo tiene unas cuantas líneas de enlace.
-import { Norte } from './norte.js'; import { vacio } from './estado.js'; import { vista, sugerencia } from './prioridad.js'; import { almacen } from './almacen.js';
+import { Norte } from './norte.js'; import { vacio, sella } from './estado.js'; import { vista, sugerencia } from './prioridad.js'; import { almacen } from './almacen.js';
 import * as AV from '../../servicio/dispositivo/avisos.js'; import { centro as pintaCentro, preferencias } from '../../servicio/dispositivo/centro-ui.js'; import { local, aUTC } from '../../servicio/src/turnos.js';
 const manana = t => aUTC(local(t + 864e5).fecha, 8 * 60); // «Mañana» vuelve a las 8:00
 const PUNTO = { falla: 'alerta', atencion: 'aviso', bien: '', apagado: '' }, NOMBRE = { falla: 'No funciona', atencion: 'Con detalles', bien: 'Funciona', apagado: 'Apagado' };
@@ -31,7 +31,7 @@ export function norteUI({ S, guarda, caja, fetch, sync, sincroniza, llega = () =
   function notificaciones() {
     const n = N.n(), tel = Object.entries(n.tel).filter(([, t]) => t.sus), aqui = tel.some(([id]) => id === N.K.id);
     hoja('Notificaciones', `${n.con.x ? (aqui ? '' : '<div class="btns" style="margin-bottom:16px"><button class="btn" id="na">Activar en este dispositivo</button></div>') : '<p class="note">Para recibir avisos primero conecta el servicio de datos.</p>'}<p class="err" role="alert"></p><div id="np"></div>${tel.length ? `<div class="sec"><h2>Teléfonos</h2>${tel.map(([id, t]) => `<div class="kv"><span>${esc(t.nombre)}${id === N.K.id ? ' (este)' : ''}</span><button class="link" data-q="${esc(id)}">Quitar</button></div>`).join('')}</div><label class="toggle"><span>Mostrar el nombre del pago en el aviso</span><input type="checkbox" class="sw" id="nn"${n.nombres?.x ? ' checked' : ''}></label><p class="small">Apagado, el aviso solo dice que hay un pago. Los montos nunca aparecen.</p>` : ''}`, sh => {
-      preferencias($('#np', sh), { lee: () => N.n().prefs.x, pon: p => { N.n().prefs = { x: p, upd: Date.now() }; guarda(); N.edita(); } }); const h = $('#np h1', sh); if (h) h.hidden = true; const a = $('#na', sh); if (a) a.onclick = () => ocupa(a, activar, sh); $$('[data-q]', sh).forEach(b => { b.onclick = () => ocupa(b, async () => { await N.quita(b.dataset.q); notificaciones(); }, sh); }); const x = $('#nn', sh); if (x) x.onchange = () => N.ponNombres(x.checked);
+      preferencias($('#np', sh), { lee: () => N.n().prefs.x, pon: p => { N.n().prefs = sella(N.n().prefs, p, Date.now()); guarda(); N.edita(); } }); const h = $('#np h1', sh); if (h) h.hidden = true; const a = $('#na', sh); if (a) a.onclick = () => ocupa(a, activar, sh); $$('[data-q]', sh).forEach(b => { b.onclick = () => ocupa(b, async () => { await N.quita(b.dataset.q); notificaciones(); }, sh); }); const x = $('#nn', sh); if (x) x.onchange = () => N.ponNombres(x.checked);
     }, () => {});
   }
   function conexion() {
