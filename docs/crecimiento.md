@@ -46,3 +46,11 @@ Mira los pagos y gastos indispensables de los próximos 35 días y los ingresos 
 - El ISR sobre ganancias de bolsa y negocios solo se descuenta si escribes tu tasa.
 - El motor no conoce promociones ni productos que no estén registrados.
 - Probado en Chromium; falta Safari en iPhone.
+
+## Revisión independiente
+Otro agente repitió los cálculos con su propia implementación y encontró 11 errores comprobados, 3 decisiones discutibles y 6 fallas menores. Quedaron corregidos, con pruebas en `tests/revision-crece.test.mjs`, salvo el punto siguiente.
+
+- **Decisión que se conserva:** si pagas tus gastos indispensables con tarjeta, el reparto aparta a la vez la deuda de hoy y lo que gastarás hasta tu siguiente ingreso. Es prudente, pero puede avisar que "faltaría" dinero aunque una parte se pague hasta el siguiente corte.
+- **Dinero con destino:** `distribucion.enPie()` es la única fuente de lo aprobado y todavía sin mover. La usan el reparto, el motor y "¿Me lo puedo permitir?". Los planes vencen a los tres meses, lo de disfrutar a los 31 días y los impuestos solo al registrar su pago en una categoría que diga "impuesto", "SAT" o "ISR".
+- **Deudas en la proyección:** se pagan con lo que entra después, sin intereses, porque la app no conoce esa tasa.
+- **Aportar según tu estrategia:** sin saber qué instrumento comprarás se supone que podría valer cero. Por eso el monto puede ser menor que el del simulador para un ETF amplio.

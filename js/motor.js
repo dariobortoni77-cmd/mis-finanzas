@@ -14,6 +14,7 @@ import * as B from './reparto.js';
 import * as D from './decisiones.js';
 import * as M from './dinero.js';
 import * as X from './camino.js';
+import { conDestino } from './distribucion.js';
 const { r2, todayStr, addDays, monthOf } = C, pos = n => Math.max(0, n), sum = (l, f) => r2(l.reduce((t, x) => t + (f(x) || 0), 0)), uniq = l => [...new Set(l.filter(Boolean))];
 const $ = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('es-MX', { maximumFractionDigits: 0 });
 
@@ -45,15 +46,17 @@ export function panorama(s, asOf = todayStr()) {
 // ---------- Cuánto dinero hay de verdad en cada lugar ----------
 // Efectivo sin otro destino por cuenta; en el flujo del mes, lo que queda de tus ingresos después de vivir y pagar. Nunca se suman entre sí
 export function fuentes(s, p = panorama(s)) {
-  const f = {}; for (const a of s.accounts) { const v = K.freeIn(p.lay, a.id, a.block === 'cotidiano' ? ['cotidiano'] : K.FREE); if (v > 0) f[saldo(a.id)] = r2(v); }
-  const mes = pos(p.by.capacidad ?? 0); return { de: k => (k.startsWith('flujo:') ? (k.slice(6) >= monthOf(p.asOf) ? mes : 0) : f[k] || 0), saldos: f, mes };
+  const f = {}, plan = conDestino(s, p.asOf, ['crecimiento']); /* lo aprobado para crecer sí puede ir a una opción que lo haga crecer */ for (const a of s.accounts) { const v = K.freeIn(p.lay, a.id, a.block === 'cotidiano' ? ['cotidiano'] : K.FREE) - (plan[a.id] || 0); if (v > 0) f[saldo(a.id)] = r2(v); }
+  // De lo que ahorras al mes ya están comprometidas tus mensualidades. Del mes en curso solo cuenta lo que falta por llegar: lo recibido ya está en tus saldos
+  const mes = pos(r2((p.by.capacidad ?? 0) - p.z.duties.monthly)), ym = monthOf(p.asOf), once = C.extraIncome(s, p.asOf), llego = sum(C.liveTx(s).filter(t => t.kind === 'ingreso' && monthOf(t.date) === ym && t.date <= p.asOf && !once.has(t.id)), t => t.amt), esteMes = Math.min(mes, pos(r2((p.z.income?.mid || 0) - llego)));
+  return { de: k => (k.startsWith('flujo:') ? (k.slice(6) > ym ? mes : k.slice(6) === ym ? esteMes : 0) : f[k] || 0), saldos: f, mes, esteMes };
 }
 
 // ---------- De dónde salen ----------
 const NAT = { ocioso: 'rendimiento_extra', mejora: 'rendimiento_extra', vence: 'rendimiento_extra', comision: 'gasto_evitado', riesgo: 'proteccion', dato: 'proteccion' };
 export function deMiDinero(s, asOf = todayStr(), r = M.myMoney(s, { asOf })) {
   const toOp = (x, listo) => { const prot = x.area === 'riesgo' || x.first && !x.benefit, b = x.benefit, dias = Math.max(0, ...(x.moves || []).map(v => s.accounts.find(a => a.id === v.to)?.termDays || (s.wealth?.products || []).find(q => q.id === v.to)?.termDays || 0));
-    return oportunidad({ id: 'dinero:' + x.id, ref: x.id, source: 'Mi dinero', title: x.title, kind: x.area, nature: prot ? 'proteccion' : NAT[x.area] || 'rendimiento_extra', days: dias, uses: (x.moves || []).map(v => ({ pool: saldo(v.from), amt: v.amt })), now: { text: x.keepIt || 'Todo sigue igual.' }, benefit: { gross: b?.gross ?? null, tax: b?.tax ?? null, cost: b?.cost ?? 0, net: b ? b.yearly : null, certainty: x.grade === 'confirmada' ? 'hecho' : 'estimado' }, risk: { loss: null, why: x.risks?.[0] || null }, needs: [], pendiente: x.needs || [], conds: [...(x.guess || []), ...(x.risks || [])], todo: x.todo || [], due: x.due, lista: listo, soloDato: x.area === 'dato' || !b && !prot, urgente: !!x.first || x.id === 'limite:emergencia', antesIsr: !!b && !b.afterTax, desde: x.due && x.moves?.length ? addDays(x.due, 1) : null }); };
+    return oportunidad({ id: 'dinero:' + x.id, ref: x.id, source: 'Mi dinero', title: x.title, kind: x.area, nature: prot ? 'proteccion' : NAT[x.area] || 'rendimiento_extra', days: dias, uses: (x.moves || []).map(v => ({ pool: saldo(v.from), amt: v.amt })), now: { text: x.keepIt || 'Todo sigue igual.' }, benefit: { gross: b?.gross ?? null, tax: b?.tax ?? null, cost: b?.cost ?? 0, net: b ? b.yearly : null, certainty: x.grade === 'confirmada' ? 'hecho' : 'estimado' }, risk: { loss: null, why: x.risks?.[0] || null }, needs: uniq((x.moves || []).flatMap(v => [saldo(v.from), 'tasa:' + v.from, 'tasa:' + v.to])), hecho: x.moves?.length === 1 ? { from: x.moves[0].from, to: x.moves[0].to, amt: x.moves[0].amt } : null, pendiente: x.needs || [], conds: [...(x.guess || []), ...(x.risks || [])], todo: x.todo || [], due: x.due, lista: listo, soloDato: x.area === 'dato' || !b && !prot, urgente: !!x.first || x.id === 'limite:emergencia', antesIsr: !!b && !b.afterTax, desde: x.due && x.moves?.length ? addDays(x.due, 1) : null }); };
   return [...r.hoy.map(x => toOp(x, true)), ...r.vigilar.map(x => toOp(x, false))];
 }
 // Pagar lo que vence y juntar tu fondo no "ganan" pesos: evitan un problema. Van antes que cualquier rendimiento
@@ -140,7 +143,7 @@ export function medir(s, prop, desde, hasta = todayStr()) {
   const no = why => ({ net: null, cost: null, tax: null, how: 'estimado', why }), dias = C.diffDays(desde, hasta); if (!(dias > 0)) return no('Todavía no pasa tiempo suficiente.');
   if (prop.nature === 'rendimiento_extra' && prop.hecho?.to && prop.hecho.amt > 0) {
     const { to, from, amt } = prop.hecho, tx = C.liveTx(s).filter(t => t.date > desde && t.date <= hasta), int = sum(tx.filter(t => t.kind === 'rendimiento' && t.acc === to), t => t.amt), isr = -sum(tx.filter(t => t.kind === 'ajuste' && t.sub === 'isr' && t.acc === to), t => t.amt); if (!(int > 0)) return no('No has registrado intereses en esa cuenta.');
-    let saldoDia = 0, n = 0; for (let d = desde; d < hasta; d = addDays(d, 7)) { saldoDia += pos((C.balances(s, d)[to] || 0) - sum(tx.filter(t => t.acc === to && t.date <= d && (t.kind === 'rendimiento' || (t.kind === 'ajuste' && t.sub === 'isr'))), t => t.amt)); n++; } const medio = saldoDia / n, parte = medio > 0 ? Math.min(1, amt / medio) : 0, a = s.accounts.find(x => x.id === from), tasa = a ? C.rateAt(a, desde) || 0 : 0, antes = r2(amt * tasa / 100 * dias / 365);
+    let saldoDia = 0, n = 0; for (let d = desde; d < hasta; d = addDays(d, 7)) { saldoDia += pos((C.balances(s, d)[to] || 0) - sum(tx.filter(t => t.acc === to && t.date <= d && (t.kind === 'rendimiento' || (t.kind === 'ajuste' && t.sub === 'isr'))), t => t.amt)); n++; } const medio = saldoDia / n, parte = medio > 0 ? Math.min(1, amt / medio) : 0, a = s.accounts.find(x => x.id === from); if (from && (!a || a.type === 'ahorro' && C.rateAt(a, desde) == null)) return no('No se sabe cuánto ganaba ese dinero donde estaba.'); const tasa = a ? C.rateAt(a, desde) || 0 : 0, antes = r2(amt * tasa / 100 * dias / 365);
     return { net: r2((int - isr) * parte - antes), gross: r2(int * parte), tax: r2(isr * parte), cost: 0, how: parte > .999 && !tasa ? 'comprobado' : 'estimado', why: parte < .999 ? `Tu movimiento es ${Math.round(parte * 100)}% del saldo de esa cuenta: se le asigna esa parte de los intereses.` : 'Intereses registrados menos lo que ganaba donde estaba.' };
   }
   if (prop.nature === 'gasto_evitado' && prop.hecho?.acc) { const paga = (a, b) => -sum(C.liveTx(s).filter(t => t.kind === 'ajuste' && t.sub === 'comision_cta' && t.acc === prop.hecho.acc && t.date > a && t.date <= b), t => t.amt), antes = paga(addDays(desde, -dias), desde), ya = paga(desde, hasta); return antes > 0 ? { net: r2(antes - ya), cost: 0, tax: 0, how: 'comprobado', why: `Pagaste ${$(antes)} en el periodo anterior y ${$(ya)} en este.` } : no('No hay comisiones registradas antes para comparar.'); }

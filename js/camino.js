@@ -40,9 +40,12 @@ export function rendimientoHoy(s, base = 'neto', varPct = null, asOf = todayStr(
     if (inv > 0) rows.push({ id: a.id, name: `Inversiones en ${a.name}`, amt: inv, y1: r2(inv * (varPct || 0) / 100), y2: r2(inv * (varPct || 0) / 100), tipo: 'variable' });
     if (r2(usd + pos(otro)) > 0.01) rows.push({ id: a.id, name: `Otros en ${a.name}`, amt: r2(usd + pos(otro)), y1: 0, y2: 0, tipo: 'quieto' });
   }
+  // Año por año hasta que se acaba la última promoción o plazo; de ahí en adelante, la tasa que queda. Una promoción de 18 meses no se proyecta a 20 años
+  const fines = s.accounts.filter(a => rows.some(r => r.id === a.id && r.tipo === 'tasa') && a.promoEnd > asOf).map(a => C.diffDays(asOf, a.promoEnd)), años = Math.min(10, Math.max(1, Math.ceil(Math.max(0, ...fines) / 365))) + 1;
+  for (const q of rows) { q.y = [q.y1]; const a = q.tipo === 'tasa' && s.accounts.find(x => x.id === q.id); for (let i = 1; i < años; i++) { const g = a && O.earn(O.fromAccount(s, a), q.amt, 365, m, addDays(asOf, 365 * i)); q.y.push(g ? g.net ?? g.gross : q.y1); } q.y2 = q.y.at(-1); }
   const total = sum(rows, r => r.amt), variable = sum(rows.filter(r => r.tipo === 'variable'), r => r.amt), pct = k => (total > 0 ? sum(rows, r => r[k]) / total * 100 : 0);
   if (variable > 0 && varPct == null) falta.push('Cuánto supones que rendirán tus inversiones: mientras tanto se cuentan en 0%.');
-  return { total, variable, y1: sum(rows, r => r.y1), y2: sum(rows, r => r.y2), tasa1: pct('y1'), tasa2: pct('y2'), neto, rows, falta, notas: [...notas] };
+  return { total, variable, y1: sum(rows, r => r.y1), y2: sum(rows, r => r.y2), tasa1: pct('y1'), tasa2: pct('y2'), tasas: Array.from({ length: años }, (_, i) => (total > 0 ? sum(rows, r => r.y[i]) / total * 100 : 0)), neto, rows, falta, notas: [...notas] };
 }
 
 // ---------- Supuestos completos ----------
@@ -54,7 +57,7 @@ export function supuestos(s, { asOf = todayStr(), base = conf(s).base } = {}) {
   for (const k of Object.keys(ESCENARIOS)) {
     const u = c.esc[k] || {}, q = rinde[k], tuyo = [];
     for (const [f, n] of [['aporte', 'aportación'], ['tasa', 'rendimiento'], ['infl', 'inflación']]) if (u[f] != null) tuyo.push(n);
-    esc[k] = { name: ESCENARIOS[k], monthly: u.aporte ?? r2((ah[k] ?? 0) + dA), tasa1: u.tasa ?? q.tasa1 + dT[0], tasa2: u.tasa ?? q.tasa2 + dT[1], infl: u.infl ?? ub.infl ?? infl, tuyo };
+    esc[k] = { tasas: q.tasas.map((t, i) => u.tasa ?? (ub.tasa == null ? t : t + ub.tasa - rinde.base.tasas[i])), name: ESCENARIOS[k], monthly: u.aporte ?? r2((ah[k] ?? 0) + dA), tasa1: u.tasa ?? q.tasa1 + dT[0], tasa2: u.tasa ?? q.tasa2 + dT[1], infl: u.infl ?? ub.infl ?? infl, tuyo };
   }
   if (!ah.n && Object.values(c.esc).every(u => u?.aporte == null)) falta.push(ah.why); else if (ah.poco) falta.push(`Solo hay ${ah.n} ${ah.n === 1 ? 'mes completo' : 'meses completos'}: tu ahorro mensual todavía no es confiable.`);
   if (infl == null) falta.push('La inflación anual: sin ella no se puede decir cuánto compraría ese dinero.');
@@ -67,7 +70,7 @@ export function supuestos(s, { asOf = todayStr(), base = conf(s).base } = {}) {
 // Entrada del proyector para un escenario. cambio: { monthly, once, rate, desde, enjoyPct, monthlyFn } se SUMA a lo que ya hay
 export function entrada(z, k = 'base', cambio = {}) {
   const e = z.esc[k], d = cambio.desde || 1, dr = cambio.rate || 0;
-  return { start: z.ini, rate: m => (m <= 12 ? e.tasa1 : e.tasa2) + (m >= d ? dr : 0), monthly: m => e.monthly + (m >= d ? cambio.monthly || 0 : 0) + (cambio.monthlyFn ? cambio.monthlyFn(m) : 0), infl: cambio.infl ?? e.infl, once: cambio.once || [], enjoyPct: cambio.enjoyPct ?? z.disfruta };
+  return { start: z.ini, rate: m => e.tasas[Math.min(e.tasas.length - 1, Math.floor((m - 1) / 12))] + (m >= d ? dr : 0), monthly: m => e.monthly + (m >= d ? cambio.monthly || 0 : 0) + (cambio.monthlyFn ? cambio.monthlyFn(m) : 0), infl: cambio.infl ?? e.infl, once: cambio.once || [], enjoyPct: cambio.enjoyPct ?? z.disfruta };
 }
 
 // ---------- Edad ----------
