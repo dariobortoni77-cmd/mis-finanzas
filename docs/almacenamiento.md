@@ -25,7 +25,7 @@ Las versiones 2.1, 2.2 y 2.2.1 no pueden leer este formato. Se comprobó que se 
 1. Publicar una versión que lo sepa leer, apagado.
 2. Confirmar que el iPhone y la Mac tienen esa versión, y crear un respaldo.
 3. Activarlo en un dispositivo. El otro lo sigue solo.
-Hoy no hay botón para activarlo ni para volver al formato anterior; el regreso debe hacerse antes del paso 1.
+Todavía no hay botón para activarlo ni para volver al formato anterior. Ambos deben existir y probarse antes del paso 1.
 
 El historial ya acumulado no se reduce con esto. La opción segura es conectar un repositorio privado nuevo y conservar el anterior como archivo. Reescribir el historial no se recomienda: es irreversible.
 
