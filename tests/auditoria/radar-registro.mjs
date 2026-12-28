@@ -1,0 +1,5 @@
+const b=new URL('../../js/lab/',import.meta.url).href;const {world}=await import(b+'mundo.js'),{index,shift}=await import(b+'datos.js'),G=await import(b+'vigilancia.js'),Re=await import(b+'registro.js');
+const N=+process.argv[2],W=world({n:N,seed:7,from:'2022-01-03',to:'2025-03-31',crash:null}),D=W.dates.filter(d=>d>'2024-01-31'),ix=index(W);let hoy=D[0];Re.setClock(()=>hoy);const lab=Re.create(D[0]),st=G.start(D[0]);let peor=0;const lim=Math.min(D.length,+process.argv[3]||60);
+for(let i=1;i<lim;i++){hoy=D[i];const u=performance.now();G.runDay(ix,lab,st,hoy);peor=Math.max(peor,performance.now()-u);}
+console.log(N,'empresas,',lim,'ruedas: registro',(JSON.stringify(lab).length/1e6).toFixed(2),'MB → al año',(JSON.stringify(lab).length/1e6*252/lim).toFixed(1),'MB; peor día',peor|0,'ms');
+const n=lab.log.filter(e=>e.type==='revision').length;try{G.runDay(ix,lab,st,shift(hoy,-10));}catch(e){console.log('  atrás:',e.message);}G.runDay(ix,lab,st,hoy);console.log('  revisiones tras un reloj atrasado y corregido: antes',n,'después',lab.log.filter(e=>e.type==='revision').length,'íntegro',Re.verify(lab).ok);
