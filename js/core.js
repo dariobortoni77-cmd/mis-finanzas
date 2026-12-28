@@ -141,11 +141,21 @@ export const CASH_USD = 'USD';
 const r6 = n => +(+n).toFixed(6);
 const USD_KINDS = ['compra', 'venta', 'dividendo', 'comision'];
 const touchesUsd = t => (t.cur === 'USD' && (USD_KINDS.includes(t.kind) || t.kind === 'posicion')) || t.kind === 'cambio' || (t.kind === 'transfer' && t.usd > 0);
+// Dólares en efectivo que mueve un registro, y en qué cuenta
+export function usdDelta(t) {
+  const fee = t.feeUSD || 0, at = (usd, acc = t.acc) => ({ acc, usd });
+  if (t.kind === 'cambio') return at(t.dir === 'mxn2usd' ? t.usd : -t.usd);
+  if (t.kind === 'transfer') return t.usd > 0 ? (t.usdAt === 'to' ? at(t.usd, t.to) : at(-t.usd)) : null;
+  if (t.cur !== 'USD') return null;
+  return t.kind === 'compra' ? at(-(t.usd + fee)) : t.kind === 'comision' ? at(-t.usd) : t.kind === 'venta' || t.kind === 'dividendo' ? at(t.usd - fee) : null;
+}
 export function holdings(s, upTo = null) {
   const h = {};
   const txs = liveTx(s).filter(t => (['compra', 'venta', 'dividendo', 'posicion'].includes(t.kind) || touchesUsd(t)) && (!upTo || t.date <= upTo))
     .sort((a, b) => a.date.localeCompare(b.date) || (a.kind === 'posicion' ? -1 : 0) - (b.kind === 'posicion' ? -1 : 0) || a.ts - b.ts);
-  const get = (k, acc) => h[k] ||= { ticker: k, acc, qty: 0, cost: 0, realized: 0, dividends: 0, fees: 0, buys: 0, sells: 0, history: [], sold: [],
+  // Una fila por inversión Y casa de bolsa. La primera conserva la clave de siempre (VOO); las demás llevan su cuenta (VOO@cuenta)
+  const rowAt = {}, id = (k, acc) => k + '|' + acc;
+  const get = (k, acc) => rowAt[id(k, acc)] ||= h[h[k] ? k + '@' + acc : k] = { key: h[k] ? k + '@' + acc : k, ticker: k, acc, qty: 0, cost: 0, realized: 0, dividends: 0, fees: 0, buys: 0, sells: 0, history: [], sold: [],
     usd: { any: false, cost: 0, costKnown: true, base: 0, baseMxn: 0, baseKnown: true, realized: 0, realizedKnown: true, dividends: 0, fees: 0, rsAsset: 0, rsFx: 0, rsKnown: true } };
   // Quita la fracción f de una posición en USD y devuelve su costo y su base
   const take = (p, f) => {
@@ -169,8 +179,25 @@ export function holdings(s, upTo = null) {
     p.usd.rsFx = r2(p.usd.rsFx + part.base * fx - part.baseMxn);
     p.usd.rsAsset = r2(p.usd.rsAsset + mxnIn - part.base * fx);
   };
+  // Registros viejos: antes se podía vender (o gastar dólares) desde una casa lo que estaba en otra. Lo que a una cuenta
+  // le falta al final se toma de las demás, para que el total no cambie. Un simple desorden de fechas no mueve nada.
+  const lack = {}, plus = (k, acc, n) => { lack[id(k, acc)] = (lack[id(k, acc)] || 0) + n; };
+  for (const t of txs) {
+    if (['compra', 'venta', 'posicion'].includes(t.kind)) plus(t.ticker || CASH_USD, t.acc, t.kind === 'venta' ? -t.qty : t.qty);
+    const d = usdDelta(t); if (d) plus(CASH_USD, d.acc, d.usd);
+  }
+  const bring = (p, want) => {
+    let x = Math.min(want - p.qty, -(lack[id(p.ticker, p.acc)] || 0)); if (!(x > 1e-6)) return;
+    for (const o of Object.values(h)) {
+      if (x <= 1e-9) break; if (o === p || o.ticker !== p.ticker || !(o.qty > 0)) continue;
+      const q = Math.min(o.qty, x), f = q / o.qty, a = o.usd, b = p.usd, mv = (from, to, k, r) => { const v = r(from[k] * f); from[k] = r(from[k] - v); to[k] = r(to[k] + v); };
+      mv(o, p, 'cost', r2); mv(a, b, 'cost', r6); mv(a, b, 'base', r6); mv(a, b, 'baseMxn', r2);
+      b.any ||= a.any; b.costKnown &&= a.costKnown; b.baseKnown &&= a.baseKnown; if (o.costPending) p.costPending = true;
+      o.qty = +(o.qty - q).toFixed(8); p.qty = +(p.qty + q).toFixed(8); x -= q; lack[id(p.ticker, p.acc)] += q;
+    }
+  };
   const cashOf = acc => { const c = get(CASH_USD, acc); c.usd.any = true; return c; };
-  const spend = (acc, usd) => { const c = cashOf(acc); const part = take(c, c.qty > 0 ? usd / c.qty : 1); c.qty = r6(c.qty - usd); return { c, part }; };
+  const spend = (acc, usd) => { const c = cashOf(acc); bring(c, usd); const part = take(c, c.qty > 0 ? usd / c.qty : 1); c.qty = r6(c.qty - usd); return { c, part }; };
   for (const t of txs) {
     const fx = t.fx > 0 ? t.fx : null;
     if (t.kind === 'cambio' || t.kind === 'transfer') {
@@ -186,8 +213,10 @@ export function holdings(s, upTo = null) {
       }
       continue;
     }
-    const p = get(t.ticker || CASH_USD, t.acc);
-    p.history.push(t);
+    const k = t.ticker || CASH_USD;
+    // Un dividendo cobrado en otra cuenta es de la inversión que lo pagó
+    const p = (t.kind === 'dividendo' && !rowAt[id(k, t.acc)] && Object.values(h).find(x => x.ticker === k)) || get(k, t.acc);
+    p.history.push(t); if (t.kind === 'venta') bring(p, t.qty);
     if (t.cur === 'USD') {
       const u = p.usd; u.any = true;
       const fee = t.feeUSD || 0;
@@ -276,8 +305,16 @@ export function holdings(s, upTo = null) {
   }
   return h;
 }
+// La fila de una inversión en una casa de bolsa
+export const heldAt = (h, tk, accId) => Object.values(h).find(p => p.ticker === tk && p.acc === accId) || null;
+// Una inversión sumando todas las casas donde la tienes; la cuenta es la que más títulos tiene
+export function heldAll(h, tk) {
+  const l = Object.values(h).filter(p => p.ticker === tk && p.qty > 0).sort((a, b) => b.qty - a.qty); if (l.length < 2) return l[0] || null;
+  const add = f => l.reduce((x, p) => x + f(p), 0), pend = l.some(p => p.costPending), value = l.some(p => p.value == null) ? null : r2(add(p => p.value)), cost = r2(add(p => p.cost)), qty = r6(add(p => p.qty));
+  return { ...l[0], qty, cost, value, costPending: pend, avg: cost / qty, unrealized: value == null || pend ? null : r2(value - cost), usd: { ...l[0].usd, any: l.some(p => p.usd.any) }, rows: l };
+}
 // Efectivo en dólares de una cuenta
-export const usdCash = (s, accId) => { const c = holdings(s)[CASH_USD]; return c && c.acc === accId ? c.qty : 0; };
+export const usdCash = (s, accId) => heldAt(holdings(s), CASH_USD, accId)?.qty || 0;
 
 // Valor de una cuenta = efectivo + posiciones a precio de mercado (si hay precio).
 // Si falta un precio, se usa el costo y se marca como estimado.
@@ -388,42 +425,79 @@ export function occurrences(r, from, to) {
 // (recur = id); sin liga, solo si coinciden tipo, categoría, monto (±20%) y fecha, y
 // ningún otro fijo activo comparte esa categoría salvo que el nombre del fijo aparezca
 // en la descripción. Devuelve pendientes y los ids de movimientos usados.
+//
+// Un GASTO fijo que venció sin registrarse sigue pendiente (late) hasta que lo registras, lo resuelves o quitas el fijo,
+// aunque pasen semanas. Para eso, desde FIJOS_DESDE un pago cubre: 1) la fecha para la que lo registraste (t.due);
+// 2) la que acaba de vencer; 3) la vencida más antigua; 4) la que está por vencer. Lo que decides por fecha vive en
+// wealth.cfg (fijos.js): "fijo:<id>:<fecha>" = 'no' (resuelta) o { debe: monto }, y "fijo:<id>:desde" = desde cuándo
+// aplica el día actual. FIJOS_DESDE es igual en todos los dispositivos: nada anterior aparece como vencido.
+export const FIJOS_DESDE = '2026-12-01';
+const winOf = r => (r.freq === 'weekly' ? 3 : 6);
+function fijoOcc(s, r, from, to) {
+  const near = addDays(from, -winOf(r)), old = occurrences(r, near, to); if (r.kind !== 'gasto' || to < FIJOS_DESDE) return { occ: old.map(date => ({ date, amt: r.amt })), since: '' };
+  const pre = `fijo:${r.id}:`, set = {}; for (const [k, x] of Object.entries(s.wealth?.cfg || {})) if (k.startsWith(pre) && x?.v != null) set[k.slice(pre.length)] = x.v;
+  const since = set.desde || '', lo = addDays(FIJOS_DESDE, -winOf(r)), by = {};
+  for (const d of occurrences(r, near < lo ? near : lo, to)) if (d >= since) by[d] = r.amt;
+  for (const [d, v] of Object.entries(set)) if (v === 'no') delete by[d]; else if (v.debe > 0 && d <= to) by[d] = v.debe;
+  return { occ: Object.keys(by).sort().map(date => ({ date, amt: by[date] })), since };
+}
 export const normTxt = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 export function matchRecurring(s, from, to) {
   const txs = liveTx(s);
-  const pending = [], used = new Set();
-  const active = s.recurring.filter(r => r.active);
+  const pending = [], late = [], used = new Set();
+  const active = s.recurring.filter(r => r.active && !r.del), plan = new Map(active.map(r => [r.id, fijoOcc(s, r, from, to)]));
+  const isNew = (r, o) => r.kind === 'gasto' && o.date >= addDays(FIJOS_DESDE, -winOf(r));
+  // Reparte pagos entre las fechas de un gasto fijo, en el orden explicado arriba
+  const cover = (r, pays, open, fits) => {
+    const win = winOf(r), { since } = plan.get(r.id), sameMonth = (o, d) => r.freq === 'monthly' && monthOf(o.date) === monthOf(d) && o.date > d;
+    for (const t of pays.sort((a, b) => (a.due || a.date).localeCompare(b.due || b.date))) {
+      if (used.has(t.id)) continue;
+      const d = t.due || t.date, l = open.filter(o => fits(t, o)), gap = o => Math.abs(diffDays(o.date, d)), near = f => l.filter(o => gap(o) <= win && f(o)).sort((a, b) => gap(a) - gap(b))[0];
+      const o = t.due ? near(() => true) || l.find(o => sameMonth(o, d))
+        : near(o => o.date <= d) || l.find(o => o.date < d && o.date >= FIJOS_DESDE) || near(o => o.date > d && (d >= since || r.freq === 'weekly' || sameMonth(o, d))) || l.find(o => sameMonth(o, d));
+      if (o) { used.add(t.id); open.splice(open.indexOf(o), 1); }
+    }
+    return open;
+  };
   const leftOf = new Map();
   // Fijos con movimientos ligados primero, para que no les "roben" el movimiento
   for (const pass of ['linked', 'loose']) {
     for (const r of active) {
-      const win = r.freq === 'weekly' ? 3 : 6;
-      const occ = occurrences(r, addDays(from, -win), to);
+      const win = winOf(r), occ = plan.get(r.id).occ;
       const shared = active.filter(x => x.kind === r.kind && x.cat === r.cat).length > 1;
       const words = normTxt(r.name).split(/\s+/).filter(w => w.length > 3);
+      const close = (t, o) => Math.abs(t.amt - o.amt) <= Math.max(1, o.amt * 0.2);
       const cands = txs.filter(t => {
         if (used.has(t.id) || t.kind !== r.kind) return false;
         if (pass === 'linked') return t.recur === r.id;
         if (t.recur) return false;
         if (t.cat !== r.cat) return false;
-        if (Math.abs(t.amt - r.amt) > Math.max(1, r.amt * 0.2)) return false;
+        if (!occ.some(o => close(t, o))) return false;
         if (shared && !words.some(w => normTxt(t.desc).includes(w))) return false;
         return true;
       }).sort((a, b) => a.date.localeCompare(b.date));
-      const left = pass === 'linked' ? occ : leftOf.get(r.id);
+      const all = pass === 'linked' ? occ : leftOf.get(r.id), fits = (t, o) => pass === 'linked' || close(t, o);
+      // Sin liga, solo un pago con el nombre completo del fijo puede cubrir una fecha lejana
+      let left = all.filter(o => !isNew(r, o)), open = all.filter(o => isNew(r, o));
+      if (open.length) open = cover(r, pass === 'linked' ? cands.slice() : cands.filter(t => words.length && words.every(w => normTxt(t.desc).includes(w))), open, fits);
+      left = left.concat(open);
       const still = [];
       for (const o of left) {
+        if (pass === 'linked' && isNew(r, o)) { still.push(o); continue; }
         let best = null, bd = 99;
-        for (const t of cands) { if (used.has(t.id)) continue; const dd = Math.abs(diffDays(o, t.date)); if (dd <= win && dd < bd) { bd = dd; best = t; } }
+        for (const t of cands) { if (used.has(t.id) || !fits(t, o)) continue; const dd = Math.abs(diffDays(o.date, t.date)); if (dd <= win && dd < bd) { bd = dd; best = t; } }
         if (best) used.add(best.id); else still.push(o);
       }
       leftOf.set(r.id, still);
     }
   }
-  for (const r of active) for (const o of leftOf.get(r.id)) if (o >= from) pending.push({ r, date: o, amt: r.amt });
-  return { pending: pending.sort((a, b) => a.date.localeCompare(b.date)), used };
+  for (const r of active) for (const o of leftOf.get(r.id)) if (o.date >= from) pending.push({ r, ...o }); else if (r.kind === 'gasto' && o.date >= FIJOS_DESDE) late.push({ r, ...o, late: true });
+  const byDate = (a, b) => a.date.localeCompare(b.date);
+  return { pending: pending.sort(byDate), late: late.sort(byDate), used };
 }
 export const pendingRecurring = (s, from, to) => matchRecurring(s, from, to).pending;
+// Gastos fijos que vencieron antes de esa fecha y siguen sin registrarse ni resolverse
+export const overdueRecurring = (s, date = todayStr()) => matchRecurring(s, date, monthEnd(monthOf(date))).late;
 
 // ---------- Mes ----------
 // Ingresos que no se repiten (bono, regalo, venta de algo, préstamo que te devuelven). Manda lo que tú marques (t.once).
@@ -500,7 +574,7 @@ export function setAside(s, date = todayStr(), first = null) {
 // Fórmula:
 //   líquido cotidiano (débito + efectivo del bloque cotidiano)
 // − deuda de tarjetas (las compras ya se registraron como gasto; se restan UNA vez)
-// − gastos recurrentes pendientes del mes
+// − gastos recurrentes pendientes del mes y los que vencieron sin registrarse (de este mes o de anteriores)
 // − ahorro planeado del mes que falta separar
 // − lo que asignaste a compromisos, emergencia u oportunidades dentro de esas cuentas
 // = disponible ahora
@@ -522,7 +596,7 @@ export function available(s, date = todayStr()) {
     if (a.block !== 'cotidiano') continue;
     if (a.type === 'debito' || a.type === 'efectivo' || a.type === 'ahorro') liquid += b[a.id];
   }
-  const pend = pendingRecurring(s, date, end);
+  const { pending, late } = matchRecurring(s, date, end), pend = [...late, ...pending], lateExp = r2(late.reduce((x, p) => x + p.amt, 0));
   const pendExp = r2(pend.filter(p => p.r.kind === 'gasto').reduce((x, p) => x + p.amt, 0));
   const pendInc = r2(pend.filter(p => p.r.kind === 'ingreso').reduce((x, p) => x + p.amt, 0));
   const st = monthStats(s, ym);
@@ -538,12 +612,13 @@ export function available(s, date = todayStr()) {
   const week = Math.max(0, r2(Math.min(projected, projected / daysLeft * Math.min(daysToSunday, daysLeft))));
   lines.push(['Dinero cotidiano en cuentas', r2(liquid)]);
   if (cardDebt) lines.push(['Por pagar de tarjetas', -r2(cardDebt)]);
-  if (pendExp) lines.push(['Gastos fijos que faltan este mes', -pendExp]);
+  if (lateExp) lines.push(['Gastos fijos vencidos sin registrar', -lateExp]);
+  if (r2(pendExp - lateExp)) lines.push(['Gastos fijos que faltan este mes', -r2(pendExp - lateExp)]);
   if (savePend) lines.push(['Ahorro del mes por separar', -savePend]);
   if (aside.daily.compromiso) lines.push(['Apartado para compromisos', -aside.daily.compromiso]);
   if (aside.daily.emergencia) lines.push(['Apartado para emergencias', -aside.daily.emergencia]);
   if (aside.daily.oportunidad) lines.push(['Apartado para oportunidades', -aside.daily.oportunidad]);
-  return { aside, dueNow, liquid: r2(liquid), cardDebt: r2(cardDebt), msiLater: r2(msiLater), pendExp, pendInc, savePend, now, projected, week, daysLeft, lines, pend };
+  return { aside, dueNow, liquid: r2(liquid), cardDebt: r2(cardDebt), msiLater: r2(msiLater), pendExp, lateExp, pendInc, savePend, now, projected, week, daysLeft, lines, pend };
 }
 
 // ---------- Tarjetas de crédito ----------
@@ -617,7 +692,7 @@ export function monthProjection(s, date = todayStr()) {
   const st = monthStats(s, ym, day);
   const fixedUsed = matchRecurring(s, monthStart(ym), date).used;
   const variable = st.txs.filter(t => !t.recur && !fixedUsed.has(t.id) && !(t.msi > 1)).reduce((x, t) => x + t.amt, 0);
-  const pend = pendingRecurring(s, addDays(date, 1), monthEnd(ym));
+  const m = matchRecurring(s, addDays(date, 1), monthEnd(ym)), pend = [...m.late, ...m.pending]; // lo vencido también está por salir
   const pendExp = pend.filter(p => p.r.kind === 'gasto').reduce((x, p) => x + p.amt, 0);
   const pendInc = pend.filter(p => p.r.kind === 'ingreso').reduce((x, p) => x + p.amt, 0);
   const daily = day > 0 ? variable / day : 0;
@@ -645,7 +720,7 @@ export function patrimonySeries(s, months = 12, date = todayStr()) {
 export function exposure(s) {
   const h = holdings(s);
   let total = 0; const direct = {};
-  for (const p of Object.values(h)) { if (!p.qty || p.ticker === CASH_USD || s.assets[p.ticker]?.cls === 'efectivo') continue; const v = p.value ?? p.cost; total += v; direct[p.ticker] = v; }
+  for (const p of Object.values(h)) { if (!p.qty || p.ticker === CASH_USD || s.assets[p.ticker]?.cls === 'efectivo') continue; const v = p.value ?? p.cost; total += v; direct[p.ticker] = (direct[p.ticker] || 0) + v; }
   const real = { ...direct };
   for (const [etf, w] of Object.entries(s.etfWeights)) {
     if (!direct[etf]) continue;
@@ -682,18 +757,23 @@ export function project({ start, monthly, annualPct, inflPct = 0, years }) {
 // ---------- Validación de movimientos ----------
 // Operaciones en dólares: un solo registro mueve efectivo en USD, títulos y costos
 export const isUsdOp = t => (t.cur === 'USD' && USD_KINDS.includes(t.kind)) || t.kind === 'cambio' || (t.kind === 'transfer' && t.usd > 0);
+// Se vende desde la casa donde están los títulos
+function tooMany(h, t) {
+  const have = heldAt(h, t.ticker, t.acc)?.qty || 0; if (!(t.qty > have + 1e-8)) return [];
+  return [`Solo tienes ${have} títulos de ${t.ticker}${(heldAll(h, t.ticker)?.qty || 0) > have ? ' en esa cuenta. Elige la casa de bolsa donde los tienes' : ''}.`];
+}
 function validateUsd(s, t) {
   const e = [], s2 = t.id ? { ...s, tx: s.tx.filter(x => x.id !== t.id) } : s; // al editar, sin el propio registro
   const h = holdings(s2), money = n => 'US$' + (+n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   if (!t.date || !/^\d{4}-\d\d-\d\d$/.test(t.date)) e.push('Falta la fecha.');
   const usdAcc = t.kind === 'transfer' ? (t.usdAt === 'to' ? t.to : t.acc) : t.acc;
   if (accById(s, usdAcc)?.type !== 'inversion') e.push('Elige la cuenta de casa de bolsa.');
-  const cash = h[CASH_USD]?.acc === usdAcc ? h[CASH_USD].qty : 0;
+  const cash = heldAt(h, CASH_USD, usdAcc)?.qty || 0;
   const need = n => { if (n > cash + 1e-6) e.push(`Solo tienes ${money(cash)} en efectivo en dólares. Registra primero el depósito o la conversión.`); };
   if (!(t.usd > 0)) e.push('Escribe el monto en dólares.');
   if (t.feeUSD < 0) e.push('La comisión no puede ser negativa.');
   if (t.kind === 'compra') { if (!t.ticker || !(t.qty > 0)) e.push('Indica el ticker y cuántos títulos.'); else need(t.usd + (t.feeUSD || 0)); }
-  if (t.kind === 'venta') { if (!t.ticker || !(t.qty > 0)) e.push('Indica el ticker y cuántos títulos.'); else { const have = h[t.ticker]?.qty || 0; if (t.qty > have + 1e-8) e.push(`Solo tienes ${have} títulos de ${t.ticker}.`); } if ((t.feeUSD || 0) > t.usd) e.push('La comisión es mayor que la venta.'); }
+  if (t.kind === 'venta') { if (!t.ticker || !(t.qty > 0)) e.push('Indica el ticker y cuántos títulos.'); else e.push(...tooMany(h, t)); if ((t.feeUSD || 0) > t.usd) e.push('La comisión es mayor que la venta.'); }
   if (t.kind === 'dividendo' && (t.feeUSD || 0) >= t.usd) e.push('La retención no puede ser mayor que el dividendo.');
   if (t.kind === 'comision') need(t.usd);
   if (t.kind === 'cambio' || t.kind === 'transfer') {
@@ -729,7 +809,7 @@ export function validateTx(s, t) {
   if (!accById(s, t.acc)) e.push('Elige una cuenta.');
   if (t.kind === 'transfer') { if (!accById(s, t.to)) e.push('Elige la cuenta destino.'); if (t.to === t.acc) e.push('Origen y destino son la misma cuenta.'); }
   if ((t.kind === 'compra' || t.kind === 'venta') && (!t.ticker || !(t.qty > 0))) e.push('Indica el ticker y cuántos títulos.');
-  if (t.kind === 'venta') { const p = holdings(s)[t.ticker]; const have = (p?.qty || 0) + (t.id && s.tx.find(x => x.id === t.id)?.kind === 'venta' ? s.tx.find(x => x.id === t.id).qty : 0); if (t.qty > have + 1e-8) e.push(`Solo tienes ${have} títulos de ${t.ticker}.`); }
+  if (t.kind === 'venta') e.push(...tooMany(holdings(t.id ? { ...s, tx: s.tx.filter(x => x.id !== t.id) } : s), t));
   if ((t.kind === 'gasto' || t.kind === 'reembolso' || t.kind === 'ingreso') && !t.cat) e.push('Elige una categoría.');
   if (t.msi != null && t.msi !== 0) {
     if (t.kind !== 'gasto' || accById(s, t.acc)?.type !== 'credito') e.push('Los meses sin intereses solo aplican a compras con tarjeta de crédito.');

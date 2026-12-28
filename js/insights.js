@@ -91,7 +91,7 @@ export function recommendations(s, date = todayStr()) {
   for (const a of s.accounts.filter(a => a.type === 'credito' && !a.archived && a.payDay)) {
     const c = cardStatus(s, a.id, date);
     let amt, due;
-    if (c.known) { amt = c.toPay; due = c.payDate; if (due < date) continue; }
+    if (c.known) { amt = c.toPay; due = c.payDate; }
     else {
       amt = -Math.min(0, b[a.id] || 0);
       due = ym + '-' + pad(Math.min(a.payDay, daysInMonth(ym)));
@@ -99,8 +99,11 @@ export function recommendations(s, date = todayStr()) {
     }
     if (amt <= 0) continue;
     const dd = diffDays(date, due);
-    if (dd <= 6) recs.push({ score: 100 - dd, kind: dd <= 2 ? 'alerta' : 'aviso', title: dd === 0 ? `Hoy vence el pago de ${a.name}` : `El pago de ${a.name} vence en ${dd} día${dd > 1 ? 's' : ''}`, why: `${c.known ? 'Para no generar intereses te faltan' : 'Debes'} ${fmt(amt)} según lo registrado.`, action: `Paga ${fmt(amt)} antes del ${parseD(due).getDate()} y regístralo como "pagué mi tarjeta".`, quick: 'pagué mi tarjeta' });
+    if (dd <= 6) recs.push({ score: 100 - dd, kind: dd <= 2 ? 'alerta' : 'aviso', title: dd < 0 ? `El pago de ${a.name} venció hace ${-dd} día${dd < -1 ? 's' : ''}` : dd === 0 ? `Hoy vence el pago de ${a.name}` : `El pago de ${a.name} vence en ${dd} día${dd > 1 ? 's' : ''}`, why: dd < 0 ? `Te faltan ${fmt(amt)} de ese estado de cuenta según lo registrado.` : `${c.known ? 'Para no generar intereses te faltan' : 'Debes'} ${fmt(amt)} según lo registrado.`, action: dd < 0 ? 'Si ya pagaste, registra el pago. Si no, paga cuanto antes: puede generar intereses y comisiones.' : `Paga ${fmt(amt)} antes del ${parseD(due).getDate()} y regístralo como "pagué mi tarjeta".`, quick: 'pagué mi tarjeta' });
   }
+  // Gastos fijos vencidos sin registrar
+  const late = av.pend.filter(p => p.late);
+  if (late.length) recs.push({ score: 96, kind: 'alerta', title: late.length === 1 ? `${late[0].r.name}: venció sin registrarse` : `${late.length} gastos fijos vencidos sin registrar`, why: `${fmt(av.lateExp)} se siguen descontando de tu disponible.`, action: 'Registra el pago o indica que ya no aplica, en Movimientos.', to: 'mov' });
   // Déficit / proyección negativa
   if (st.income > 0 && st.expense > st.income) {
     recs.push({ score: 90, kind: 'alerta', title: 'Este mes llevas más gastos que ingresos', why: `Gastos ${fmt(st.expense)} contra ingresos ${fmt(st.income)}.`, action: 'Revisa tus gastos discrecionales de los últimos días y frena lo que no sea necesario hasta tu siguiente ingreso.', to: 'mov' });

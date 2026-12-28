@@ -118,13 +118,19 @@ const firstDate = s => liveTx(s).filter(t => isPat(accById(s, t.acc)) || isPat(a
 export const refHistory = s => (s.wealth?.refs || []).filter(r => !r.del).slice().sort((a, b) => a.at - b.at);
 export const activeRef = s => { const r = refHistory(s).at(-1); return r && !r.off ? r : null; };
 
+// La referencia se compara por inversión, sumando las casas de bolsa donde la tengas
+const soldIn = (h, tk) => sum(Object.values(h).filter(p => p.ticker === tk).flatMap(p => p.sold), x => x.res);
+function perTicker(gains) {
+  const m = new Map(); for (const g of gains) { const o = m.get(g.ticker); m.set(g.ticker, !o ? g : { ...o, qty: o.qty + g.qty, value: r2(o.value + g.value), priced: o.priced && g.priced, gain: o.gain == null || g.gain == null ? null : r2(o.gain + g.gain), basis: o.basis === g.basis ? o.basis : o.gain == null || g.gain == null ? null : 'registro' }); }
+  return [...m.values()];
+}
 // Foto del patrimonio en la fecha elegida. Solo hay precios actuales: en una fecha pasada con
 // posiciones no se conoce el valor real y no se inventa.
 function snapshot(s, date) {
-  const bd = C.patrimonyBreakdown(s, date), g = positionGains(s, date);
+  const bd = C.patrimonyBreakdown(s, date), g = perTicker(positionGains(s, date));
   const today = date === todayStr();
   const known = today ? !bd.estimated : !g.length, h = C.holdings(s, date);
-  const soldOf = tk => sum(h[tk]?.sold || [], x => x.res);
+  const soldOf = tk => soldIn(h, tk);
   return {
     // Posiciones cuya ganancia de ese día no se conoce: lo que se venda después no se puede separar
     unknown: Object.fromEntries(g.filter(x => !today || !x.priced || x.gain == null).map(x => [x.ticker, soldOf(x.ticker)])),
@@ -198,8 +204,9 @@ function datedFlows(s, after, asOf, atCost) {
 // Fracción de lo que tenías en la referencia que sigue sin venderse (0 a 1). Lo comprado después
 // se mezcla a costo promedio; una vez vendido, volver a comprar no lo revive.
 function heldSince(s, ref, p) {
-  const h = C.holdings(s)[p.ticker]; if (!h) return 0;
-  const txs = isCashUsd(p) ? liveTx(s).filter(t => (t.cur === 'USD' && t.acc === p.acc) || t.kind === 'cambio' && t.acc === p.acc || (t.kind === 'transfer' && t.usd > 0 && [t.acc, t.to].includes(p.acc))).sort((a, b) => a.date.localeCompare(b.date) || a.ts - b.ts) : h.history;
+  const rows = Object.values(C.holdings(s)).filter(x => x.ticker === p.ticker); if (!rows.length) return 0;
+  const byDate = (a, b) => a.date.localeCompare(b.date) || a.ts - b.ts, mine = new Set(rows.map(x => x.acc));
+  const txs = isCashUsd(p) ? liveTx(s).filter(t => (t.cur === 'USD' && mine.has(t.acc)) || t.kind === 'cambio' && mine.has(t.acc) || (t.kind === 'transfer' && t.usd > 0 && mine.has(t.usdAt === 'to' ? t.to : t.acc))).sort(byDate) : rows.length > 1 ? rows.flatMap(x => x.history).sort(byDate) : rows[0].history;
   const delta = t => {
     if (!isCashUsd(p)) return t.kind === 'venta' ? -t.qty : t.kind === 'compra' || t.kind === 'posicion' ? t.qty : 0;
     const fee = t.feeUSD || 0;
@@ -214,7 +221,8 @@ function heldSince(s, ref, p) {
 }
 // Ganancia no realizada desde la referencia. La que ya formaba parte de la referencia es capital y no se
 // descuenta otra vez; si una posición iba perdiendo, recuperarse sin vender tampoco es efectivo.
-function unrealizedSince(s, ref, gains) {
+function unrealizedSince(s, ref, gains0) {
+  const gains = perTicker(gains0);
   const v0 = ref.snap.value, all = Object.values(ref.snap.pos), RC = refStart(ref);
   if (v0 == null) return sum(gains, p => pos(p.gain || 0));
   const P = sum(all, p => pos(p.gain)), N = sum(all, p => pos(-p.gain)), part = (x, t) => (t > 0 ? Math.min(1, pos(x) / t) : 0);
@@ -226,8 +234,8 @@ function unrealizedSince(s, ref, gains) {
 }
 // Al vender algo que ya tenías en la referencia, separa lo que ya habías ganado (o perdido) de lo nuevo.
 // prior: parte de lo realizado que es anterior · recovered: pérdida anterior que ya se recuperó
-function sinceSplit(s, ref, gains) {
-  const h = C.holdings(s), soldNow = tk => sum(h[tk]?.sold || [], x => x.res);
+function sinceSplit(s, ref, gains0) {
+  const gains = perTicker(gains0), h = C.holdings(s), soldNow = tk => soldIn(h, tk);
   let prior = 0, recovered = 0;
   for (const [tk, o] of Object.entries(ref.snap.pos)) {
     prior += o.gain * (1 - heldSince(s, ref, { ticker: tk, acc: o.acc }));
@@ -285,7 +293,7 @@ export function yields(s, asOf = todayStr()) {
     value: bd.value, estimated: bd.estimated,
     interest: f.intereses, dividends: f.dividendos,
     realizedGain: sum(sold, x => pos(x.res)), realizedLoss: sum(sold, x => Math.min(0, x.res)), realizedPending: h.some(p => p.realizedPending),
-    unrealizedGain: sum(gains, x => pos(x.gain || 0)), unrealizedLoss: sum(gains, x => Math.min(0, x.gain || 0)), unrealizedPending: gains.filter(x => x.basis !== 'costo').map(x => x.ticker),
+    unrealizedGain: sum(gains, x => pos(x.gain || 0)), unrealizedLoss: sum(gains, x => Math.min(0, x.gain || 0)), unrealizedPending: [...new Set(gains.filter(x => x.basis !== 'costo').map(x => x.ticker))],
     fx: bd.splitUnknown ? null : bd.fxEffect,
     fees: r2(sum(h, p => p.fees) + k.comision_cta), feesUSD: sum(h, p => p.usd.fees), taxes: k.isr, accFees: k.comision_cta, adj,
     generated: bd.generated, before: bd.histKnown, beforeUnknown: bd.capUnknown,
@@ -359,7 +367,7 @@ export function distributable(s, asOf = todayStr(), as = null) {
     return out;
   }
   if (mode === 'real' && infl == null) { missing.push('Elegiste proteger tu poder adquisitivo: falta la inflación anual.'); return out; }
-  const noGain = gains.filter(p => p.priced && p.gain == null).map(p => p.ticker);
+  const noGain = [...new Set(gains.filter(p => p.priced && p.gain == null).map(p => p.ticker))];
   if (noGain.length) { out.status = 'falta_dato'; missing.push(`No se puede separar la ganancia no realizada de ${noGain.join(', ')}: falta su costo o el tipo de cambio de una operación en dólares.`); return out; }
   const blocks = {}; for (const t of liveTx(s)) if (['compra', 'posicion'].includes(t.kind) && t.ticker) (blocks[t.ticker] ||= new Set()).add(isPat(accById(s, t.acc)));
   const mixed = Object.keys(blocks).filter(k => blocks[k].size > 1);

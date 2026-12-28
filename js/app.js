@@ -1,4 +1,5 @@
 import * as C from './core.js';
+import * as F from './fijos.js';
 import { parse, learn } from './parser.js';
 import * as Sync from './sync.js';
 import * as Inbox from './inbox.js';
@@ -15,7 +16,7 @@ import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer }
 const { todayStr, monthOf, parseD, r2, uid, BLOCKS, ACC_TYPES, TRANSFER_SUBS, KIND_LABEL, INCOME_CATS } = C;
 
 // ================= Almacenamiento =================
-export const VERSION = '2.2';
+export const VERSION = '2.2.1';
 // Datos SIN cifrar de versiones anteriores: solo se leen una vez para migrarlos
 const KEY = 'mf-state-v1', SNAP = 'mf-snaps-v1', SKEY = 'mf-sync-v1';
 // Bóveda: metadatos (llaves envueltas, sin datos) y bloques cifrados con AES-GCM
@@ -557,7 +558,7 @@ function dispSheet() {
     <div style="margin-top:10px">${av.pendInc ? `<div class="kv"><span>Ingresos que faltan este mes</span>${SM(av.pendInc)}</div>` : ''}
     <div class="kv total"><span>Resto del mes</span>${M(av.projected)}</div>
     <div class="kv"><span>Recomendado esta semana</span>${M(av.week)}</div></div>
-    ${av.pend.length ? `<div class="sec" style="margin-top:20px"><h2 style="font-size:17px">Pendientes de este mes</h2>${av.pend.map(p => `<div class="kv"><span>${esc(p.r.name)} · ${esc(dShort(p.date))}</span>${p.r.kind === 'ingreso' ? SM(p.amt) : M(-p.amt)}</div>`).join('')}</div>` : ''}
+    ${av.pend.length ? `<div class="sec" style="margin-top:20px"><h2 style="font-size:17px">Pendientes de este mes</h2>${av.pend.map(p => `<div class="kv"><span>${esc(p.r.name)} · ${p.late ? 'venció el ' : ''}${esc(dShort(p.date))}</span>${p.r.kind === 'ingreso' ? SM(p.amt) : M(-p.amt)}</div>`).join('')}</div>` : ''}
     ${av.msiLater ? `<p class="small" style="margin-top:8px">No se restan hoy ${M(av.msiLater)} de mensualidades a meses sin intereses que se cobran después del próximo corte.</p>` : ''}
     <p class="edu">Las compras con tarjeta ya se cuentan como gasto al hacerlas, por eso la deuda se resta una sola vez. Pagar la tarjeta no cambia tu disponible. Tu capital patrimonial y tu negocio nunca se suman aquí. "Esta semana" reparte lo del resto del mes entre los días que faltan.</p>
     ${S.settings.savingsTarget ? '' : '<p class="note">Aún no defines cuánto ahorrar al mes. Puedes hacerlo en Movimientos → Presupuesto.</p>'}`);
@@ -605,11 +606,12 @@ function txLine(t) {
   const sub = isT ? `${accName(t.acc)} → ${accName(t.to)}` : [t.kind === 'gasto' || t.kind === 'ingreso' ? (title === t.cat ? '' : t.cat) : KIND_LABEL[t.kind], accName(t.acc), t.msi > 1 ? `${t.msi} MSI` : ''].filter(Boolean).join(' · ');
   return `<button class="item" data-tx="${esc(t.id)}"><span class="ic">${esc(initials(t.cat || t.ticker || KIND_LABEL[t.kind]))}</span><span class="tx"><b>${esc(title)}</b><span>${esc(sub)}</span></span><span class="amt">${isT ? M(t.amt, 'mut') : out ? M(amt) : SM(amt)}</span></button>`;
 }
+const upcoming = () => { const t = todayStr(), m = C.matchRecurring(S, t, C.addDays(t, 14)); return [...m.late, ...m.pending]; };
 function movList() {
   const list = filtered(), f = ui.filter;
   const today = todayStr();
   const isCur = ui.ym === monthOf(today);
-  const pend = isCur ? C.pendingRecurring(S, today, C.addDays(today, 14)) : [];
+  const pend = isCur ? upcoming() : [], nLate = pend.filter(p => p.late).length, pendRow = (p, i) => `<div class="item"><span class="ic">${esc(initials(p.r.name))}</span><span class="tx"><b>${esc(p.r.name)}</b><span${p.late ? ' class="neg"' : ''}>${p.late ? 'Venció el ' + esc(dShort(p.date)) : esc(dLong(p.date)) + ' · estimado'}</span></span><span class="amt">${p.r.kind === 'ingreso' ? SM(p.amt) : M(-p.amt)}<small><button class="link" style="min-height:32px;padding:0" data-pend="${i}">${p.late ? 'Resolver' : 'Registrar'}</button></small></span></div>`;
   const groups = {};
   for (const t of list) (groups[t.date] ||= []).push(t);
   const active = Object.keys(f).filter(k => f[k]).length;
@@ -619,7 +621,8 @@ function movList() {
   <div class="chips" style="margin-bottom:6px">${chips.map(([k, l]) => `<button class="chip" data-k="${k}" aria-pressed="${(f.kind || '') === k}">${l}</button>`).join('')}
   <select id="fcat" style="width:auto;min-height:36px;padding:6px 34px 6px 12px;border-radius:18px;font-size:15px" aria-label="Categoría"><option value="">Categoría</option>${expCats().concat(INCOME_CATS).map(c => `<option ${f.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
   ${active > (f.kind ? 1 : 0) + (f.q ? 1 : 0) + (f.cat ? 1 : 0) ? `<p class="small">Filtro desde Análisis activo. <button class="link" id="clearF">Quitar filtros</button></p>` : ''}
-  ${pend.length ? `<div class="sec" style="margin-top:18px"><h2 style="font-size:17px">Próximos 14 días</h2><div class="list">${pend.map((p, i) => `<div class="item"><span class="ic">${esc(initials(p.r.name))}</span><span class="tx"><b>${esc(p.r.name)}</b><span>${esc(dLong(p.date))} · estimado</span></span><span class="amt">${p.r.kind === 'ingreso' ? SM(p.amt) : M(-p.amt)}<small><button class="link" style="min-height:32px;padding:0" data-pend="${i}">Registrar</button></small></span></div>`).join('')}</div></div>` : ''}
+  ${nLate ? `<div class="sec" style="margin-top:18px"><h2 style="font-size:17px">Vencidos sin registrar</h2><div class="list">${pend.slice(0, nLate).map(pendRow).join('')}</div></div>` : ''}
+  ${pend.length > nLate ? `<div class="sec" style="margin-top:18px"><h2 style="font-size:17px">Próximos 14 días</h2><div class="list">${pend.map((p, i) => (p.late ? '' : pendRow(p, i))).join('')}</div></div>` : ''}
   ${list.length ? Object.entries(groups).map(([d, ts]) => `<div class="day">${esc(dLong(d))}</div><div class="list">${ts.map(txLine).join('')}</div>`).join('')
     : `<div class="empty"><b>${active ? 'Nada coincide' : 'Sin movimientos'}</b>${active ? 'Prueba con otra búsqueda o quita los filtros.' : 'Toca + para registrar tu primer movimiento.'}</div>`}
   <details class="more"><summary>Importar o exportar</summary>
@@ -627,6 +630,16 @@ function movList() {
     <button class="btn sec2" id="csvOut">Exportar movimientos (CSV)</button></div>
     <p class="small" style="margin-top:8px">El CSV debe tener columnas de fecha, descripción y monto (o cargo y abono). Los duplicados se omiten.</p>
   </details>`;
+}
+// El pago guarda para qué fecha es (due): registrarlo tarde no cubre el del mes siguiente
+const payFixed = p => txSheet(null, null, { kind: p.r.kind, amt: p.amt, acc: p.r.acc, cat: p.r.cat, date: todayStr(), desc: p.r.name, recur: p.r.id, ...(p.r.kind === 'gasto' ? { due: p.date } : {}) });
+function lateSheet(p) {
+  openSheet(p.r.name, `<div class="kv"><span>Venció el</span><span>${esc(dLong(p.date))}</span></div><div class="kv"><span>Monto</span>${M(p.amt)}</div>
+    <p class="small" style="margin-top:12px">No encontramos este pago. Se descuenta de tu disponible hasta que lo resuelvas.</p>
+    <div class="btns"><button class="btn" id="lp">Registrar pago</button><button class="btn sec2" id="ln">Ya lo registré o ya no aplica</button></div>`, sh => {
+    $('#lp', sh).onclick = () => { closeSheet(); payFixed(p); };
+    $('#ln', sh).onclick = () => { const undo = F.resuelve(S, p); closeSheet(); rerender(); toast('Ya no se descuenta', () => { undo(S); rerender(); }); };
+  });
 }
 function bMov(v) {
   $$('[data-sub]', v).forEach(b => b.onclick = () => { ui.movSub = b.dataset.sub; render(); });
@@ -637,8 +650,8 @@ function bMov(v) {
     $$('.chip[data-k]', v).forEach(b => b.onclick = () => { ui.filter.kind = b.dataset.k; render(); });
     $('#fcat', v).onchange = e => { ui.filter.cat = e.target.value; render(); };
     const cl = $('#clearF', v); if (cl) cl.onclick = () => { ui.filter = {}; render(); };
-    const pend = C.pendingRecurring(S, todayStr(), C.addDays(todayStr(), 14));
-    $$('[data-pend]', v).forEach(b => b.onclick = () => { const p = pend[+b.dataset.pend]; txSheet(null, null, { kind: p.r.kind, amt: p.r.amt, acc: p.r.acc, cat: p.r.cat, date: p.date > todayStr() ? todayStr() : p.date, desc: p.r.name, recur: p.r.id }); });
+    const pend = upcoming();
+    $$('[data-pend]', v).forEach(b => b.onclick = () => { const p = pend[+b.dataset.pend]; p.late ? lateSheet(p) : payFixed(p); });
     $('#csvIn', v).onchange = e => e.target.files[0] && importCSV(e.target.files[0]);
     $('#csvOut', v).onclick = exportCSV;
   }
@@ -741,7 +754,7 @@ function recurSheet(r) {
     $('#rs', sh).onclick = () => {
       const x = { ...r, name: $('#rn', sh).value.trim(), amt: num($('#ra', sh).value), freq: $('#rf', sh).value, day: $('#rf', sh).value === 'biweekly' ? 15 : +$('#rd', sh).value, cat: $('#rc', sh).value, acc: $('#racc', sh).value };
       if (!x.name || !(x.amt > 0)) return $('#re', sh).textContent = 'Escribe un nombre y un monto.';
-      if (isNew) S.recurring.push({ ...x, id: uid(), start: todayStr() }); else Object.assign(S.recurring.find(y => y.id === r.id), x);
+      if (isNew) S.recurring.push({ ...x, id: uid(), start: todayStr() }); else F.cambia(S, r.id, x);
       closeSheet(); rerender(); toast('Guardado');
     };
     const del = $('#rx', sh); if (del) del.onclick = () => { S.recurring.find(y => y.id === r.id).active = false; closeSheet(); rerender(); toast('Eliminado'); };
@@ -972,6 +985,7 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
       if (x.kind === 'compra' || x.kind === 'venta') { if (x.qty > 0 && x.amt > 0) x.price = r2(x.amt / x.qty); }
       if (!['gasto', 'ingreso', 'reembolso'].includes(x.kind)) delete x.cat;
       if (x.kind !== 'ingreso') delete x.once;
+      if (x.kind !== 'gasto' || !x.recur) delete x.due;
       if (x.kind === 'transfer' && !x.sub) x.sub = suggestSub(x.acc, x.to);
       const errs = C.validateTx(S, x);
       if (errs.length) return $('#te', sh).textContent = errs[0];
@@ -1099,6 +1113,7 @@ function vInv() {
   const ff = fuel ? C.liveTx(S).filter(t => t.kind === 'transfer' && (t.to === fuel.id || t.acc === fuel.id)) : [];
   const fsum = k => r2(ff.filter(t => t.sub === k).reduce((x, t) => x + t.amt, 0));
   const infl = S.settings.infl;
+  const twin = x => h.some(y => y !== x && y.ticker === x.ticker); // la misma inversión en otra casa
   const totalPos = h.reduce((x, y) => x + (y.qty ? (y.value ?? y.cost) : 0), 0);
   const retPct = p.netContrib > 0 ? p.returns / p.netContrib : null;
   const bd = C.patrimonyBreakdown(S, d);
@@ -1135,7 +1150,7 @@ function vInv() {
     <button class="link" id="infl">${infl ? `Inflación anual usada: ${infl.pct}% (${esc(dShort(infl.date))}) · cambiar` : 'Agregar inflación anual para ver tu rendimiento real'}</button></div>` : ''}
 
   <div class="sec"><h2>Portafolio <button id="prices">Actualizar precios</button></h2>
-    ${h.length ? `<div class="list">${h.map(x => `<button class="item" data-pos="${esc(x.ticker)}"><span class="ic">${esc(x.ticker.slice(0, 4))}</span><span class="tx"><b>${esc(S.assets[x.ticker]?.name || x.ticker)}</b><span>${x.qty ? `${(x.ticker === 'USD' || S.assets[x.ticker]?.cls === 'efectivo') ? 'Efectivo · ' + U(x.qty) : `${+x.qty.toFixed(8)} títulos`} · ${totalPos ? Math.round((x.value ?? x.cost) / totalPos * 100) : 0}% del portafolio` : 'Posición cerrada'}</span>${x.usd.value != null && !(x.ticker === 'USD' || S.assets[x.ticker]?.cls === 'efectivo') ? `<span>${U(x.usd.value)}${x.usd.pnl != null ? ` · ${SU(x.usd.pnl)} ${pctS(x.usd.pnlPct)} en dólares` : ' · costo en USD pendiente'}</span>` : ''}</span><span class="amt">${x.qty ? (x.value != null ? M(x.value) : M(x.cost) + '<small>sin precio</small>') : SM(x.realized)}${x.qty && x.unrealized != null ? `<small class="${x.unrealized >= 0 ? 'pos' : 'neg'}"><span class="m">${esc(fmt(x.unrealized))}</span> · ${pctS(x.pct)}</small>` : ''}</span></button>`).join('')}</div>
+    ${h.length ? `<div class="list">${h.map(x => `<button class="item" data-pos="${esc(x.key)}"><span class="ic">${esc(x.ticker.slice(0, 4))}</span><span class="tx"><b>${esc(S.assets[x.ticker]?.name || x.ticker)}</b><span>${x.qty ? `${(x.ticker === 'USD' || S.assets[x.ticker]?.cls === 'efectivo') ? 'Efectivo · ' + U(x.qty) : `${+x.qty.toFixed(8)} títulos`} · ${totalPos ? Math.round((x.value ?? x.cost) / totalPos * 100) : 0}% del portafolio` : 'Posición cerrada'}${twin(x) ? ' · ' + esc(accName(x.acc)) : ''}</span>${x.usd.value != null && !(x.ticker === 'USD' || S.assets[x.ticker]?.cls === 'efectivo') ? `<span>${U(x.usd.value)}${x.usd.pnl != null ? ` · ${SU(x.usd.pnl)} ${pctS(x.usd.pnlPct)} en dólares` : ' · costo en USD pendiente'}</span>` : ''}</span><span class="amt">${x.qty ? (x.value != null ? M(x.value) : M(x.cost) + '<small>sin precio</small>') : SM(x.realized)}${x.qty && x.unrealized != null ? `<small class="${x.unrealized >= 0 ? 'pos' : 'neg'}"><span class="m">${esc(fmt(x.unrealized))}</span> · ${pctS(x.pct)}</small>` : ''}</span></button>`).join('')}</div>
     <p class="small" style="margin-top:8px">${h.some(x => x.qty && x.priceDate) ? `Precios manuales. Último: ${esc(dShort(h.filter(x => x.priceDate).map(x => x.priceDate).sort().at(-1)))}.` : 'Agrega precios para ver ganancias y pérdidas.'} Aún no hay precios automáticos.</p>`
       : `<div class="empty"><b>Sin posiciones</b>Agrega las inversiones que ya tienes. Para compras nuevas usa "Registrar compra o venta".</div>`}
     <div class="btns"><button class="btn sec2" id="posIni">Agregar posición que ya tengo</button><button class="btn sec2" id="buy">Registrar compra o venta</button><button class="btn sec2" id="usdop">Operación en dólares</button></div>
@@ -1178,8 +1193,9 @@ function rateSheet(a) {
     $('#rint', sh).onclick = () => { closeSheet(); txSheet(null, null, { kind: 'rendimiento', acc: a.id, desc: 'Intereses' }); };
   });
 }
+const once = l => [...new Map(l.map(x => [x.ticker, x])).values()]; // un renglón por inversión
 function priceSheet() {
-  const h = Object.values(C.holdings(S)).filter(x => x.qty > 0 && x.ticker !== 'USD' && S.assets[x.ticker]?.cls !== 'efectivo');
+  const h = once(Object.values(C.holdings(S)).filter(x => x.qty > 0)).filter(x => x.ticker !== 'USD' && S.assets[x.ticker]?.cls !== 'efectivo');
   const needFx = h.some(x => (S.prices[x.ticker]?.cur || S.assets[x.ticker]?.cur || 'MXN') === 'USD');
   openSheet('Actualizar precios', `
     <p class="small" style="margin-bottom:14px">Copia el precio por título que ves en tu casa de bolsa. En el SIC los precios suelen aparecer en pesos.</p>
@@ -1242,12 +1258,13 @@ function posInitSheet(t) {
     const d = $('#idel', sh); if (d) d.onclick = () => { C.deleteTx(S, t.id); closeSheet(); rerender(); toast('Posición eliminada', () => { C.restoreTx(S, t.id); rerender(); }); };
   });
 }
-function posSheet(tk) {
-  const x = C.holdings(S)[tk];
+function posSheet(key) {
+  const h = C.holdings(S), x = h[key], tk = x.ticker, many = Object.values(h).some(y => y !== x && y.ticker === tk);
   const info = S.assets[tk] || {};
   openSheet(tk, `
     <label class="field"><span>Nombre</span><input id="pn" value="${esc(info.name || '')}" placeholder="Ej. NVIDIA, Vanguard S&P 500 ETF"></label>
     <label class="field"><span>Tipo</span><select id="pc"><option value="accion" ${info.cls !== 'etf' ? 'selected' : ''}>Acción</option><option value="etf" ${info.cls === 'etf' ? 'selected' : ''}>ETF</option></select></label>
+    ${many ? `<div class="kv"><span>Casa de bolsa</span><span>${esc(accName(x.acc))}</span></div>` : ''}
     <div class="kv"><span>Títulos</span><span>${+x.qty.toFixed(8)}</span></div>
     <div class="kv"><span>Costo total</span>${x.costPending ? '<span class="mut">pendiente de determinar</span>' : M(x.cost)}</div>
     <div class="kv"><span>Precio promedio</span>${x.costPending ? '—' : M(x.avg)}</div>
@@ -1279,7 +1296,7 @@ function posSheet(tk) {
   });
 }
 function etfSheet() {
-  const h = Object.values(C.holdings(S)).filter(x => x.qty > 0);
+  const h = once(Object.values(C.holdings(S)).filter(x => x.qty > 0));
   const etfs = h.filter(x => S.assets[x.ticker]?.cls === 'etf');
   const stocks = h.filter(x => S.assets[x.ticker]?.cls !== 'etf');
   openSheet('Pesos dentro de tus ETFs', etfs.length && stocks.length ? `
@@ -1326,7 +1343,7 @@ function usdSheet(t, preset = null) {
         if (trade && x.qty > 0 && x.usd > 0) parts.push(`Precio por título: ${U(x.usd / x.qty)}`);
         if (op === 'compra' && x.usd > 0) parts.push(`Quedarían ${U(cash - x.usd - (x.feeUSD || 0))}`);
         if (fxOp && x.usd > 0 && x.amt > 0) parts.push(`Tipo de cambio efectivo: ${(x.amt / x.usd).toFixed(4)}`);
-        if (op === 'venta' && x.ticker) { const p = C.holdings(S)[x.ticker]; if (p?.usd?.avg != null && x.qty > 0 && x.usd > 0) parts.push(`Resultado contra tu costo promedio: ${SU(r2(x.usd - (x.feeUSD || 0) - p.usd.avg * x.qty))} (solo esto es ganancia o pérdida)`); }
+        if (op === 'venta' && x.ticker) { const p = C.heldAt(C.holdings(S), x.ticker, f.acc); if (p?.usd?.avg != null && x.qty > 0 && x.usd > 0) parts.push(`Resultado contra tu costo promedio: ${SU(r2(x.usd - (x.feeUSD || 0) - p.usd.avg * x.qty))} (solo esto es ganancia o pérdida)`); }
         el.innerHTML = parts.join(' · ');
       };
       uf.addEventListener('input', prev); prev();

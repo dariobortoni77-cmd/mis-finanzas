@@ -1,6 +1,6 @@
 // Interpreta frases en español de México y propone un movimiento.
 // Funciona con reglas (sin IA). Aprende de las correcciones del usuario.
-import { todayStr, addDays, parseD, ymd, holdings, cardStatus } from './core.js';
+import { todayStr, addDays, parseD, ymd, holdings, heldAt, heldAll, cardStatus } from './core.js';
 
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 
@@ -149,10 +149,11 @@ export function parse(s, raw, base) {
     return { ...out, kind: 'compra', ticker, amt: qtyM ? null : amt, qty: qtyM ? +qtyM[1] : null, acc: a?.id };
   }
   if (ticker && /vendi|venta/.test(text)) {
-    const a = accs.find(a => a.type === 'inversion');
+    // La casa que mencionas; si no, donde más títulos tienes
+    const said = findAccount(s, text), all = holdings(s), most = heldAll(all, ticker), h = said?.type === 'inversion' ? heldAt(all, ticker, said.id) : most;
+    const a = said?.type === 'inversion' ? said : h ? accs.find(a => a.id === h.acc) : accs.find(a => a.type === 'inversion');
     const qtyM = text.match(/(\d+(?:\.\d+)?)\s*(acciones|titulos|acc)/);
-    const h = holdings(s)[ticker];
-    return { ...out, kind: 'venta', ticker, amt: qtyM ? null : amt, qty: qtyM ? +qtyM[1] : h?.qty || null, acc: a?.id || h?.acc };
+    return { ...out, kind: 'venta', ticker, amt: qtyM ? null : amt, qty: qtyM ? +qtyM[1] : (h?.rows?.[0] || h)?.qty || null, acc: a?.id || h?.acc };
   }
 
   // --- Transferencias entre cuentas propias ---
