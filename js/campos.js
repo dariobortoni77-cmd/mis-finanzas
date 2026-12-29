@@ -19,7 +19,7 @@ export const MAX = 12; // valores anteriores que se recuerdan por dato
 
 // ---------- Qué viaja junto ----------
 const JUNTOS = {
-  accounts: { fechas: ['cutDay', 'payDay', 'debido'], tasa: ['rate', 'rateDate', 'rateHist', 'rateAfter', 'promo', 'promoEnd'], limite: ['limit', 'rateOver'], clase: ['type', 'block'], capital: ['capKnown', 'capUnknown'], requisito: ['req', 'reqMonth', 'rateNoReq'], plazo: ['liq', 'maturity'] },
+  accounts: { fechas: ['cutDay', 'payDay', 'ciclos'], tasa: ['rate', 'rateDate', 'rateHist', 'rateAfter', 'promo', 'promoEnd'], limite: ['limit', 'rateOver'], clase: ['type', 'block'], capital: ['capKnown', 'capUnknown'], requisito: ['req', 'reqMonth', 'rateNoReq'], plazo: ['liq', 'maturity'] },
   recurring: { cobro: ['amt', 'freq', 'day'], clase: ['kind', 'cat'] },
   goals: {},
   products: { tasa: ['rate', 'rateAfter', 'promo', 'promoEnd'], limite: ['limit', 'rateOver'], requisito: ['req', 'reqOk', 'rateNoReq'] },

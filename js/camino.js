@@ -7,6 +7,7 @@ import * as K from './capas.js';
 import * as G from './riesgo.js';
 import * as B from './reparto.js';
 import * as T from './tarjetas.js';
+import { facts } from './confianza.js';
 import { proyecta, mesesA, aporteExtra, tasaNecesaria, enTexto, MAX } from './tiempo.js';
 const { r2, todayStr, addDays, monthOf } = C, pos = n => Math.max(0, n), sum = (l, f = x => x) => r2(l.reduce((t, x) => t + (f(x) || 0), 0));
 export const HORIZONTES = [3, 6, 12, 36, 60, 120, 240];           // meses
@@ -17,8 +18,9 @@ export const conf = s => { const c = R.cfg(s, 'camino') || {}; return { base: c.
 export const guarda = (s, x) => R.setCfg(s, 'camino', { ...(R.cfg(s, 'camino') || {}), ...x });
 
 // ---------- Cuánto sumas al mes ----------
-// Mitad más floja, mes típico y mitad más fuerte de TUS meses completos. Lo de una sola vez no cuenta: no se puede proyectar
-const mitades = l => { const a = l.slice().sort((x, y) => x - y), n = a.length, h = Math.max(1, Math.floor(n / 2)), m = n >> 1, prom = z => r2(sum(z) / z.length); return { cons: prom(a.slice(0, h)), base: r2(n % 2 ? a[m] : (a[m - 1] + a[m]) / 2), fav: prom(a.slice(-h)) }; };
+// Mitad más floja, mes típico y mitad más fuerte de TUS meses completos. Lo de una sola vez no cuenta: no se puede proyectar.
+// Lo que se junta en años es el promedio, no el mes típico: con meses malos o un gasto anual, el típico promete de más. Se usa el menor de los dos
+const mitades = l => { const a = l.slice().sort((x, y) => x - y), n = a.length, h = Math.max(1, Math.floor(n / 2)), m = n >> 1, prom = z => r2(sum(z) / z.length), tipico = r2(n % 2 ? a[m] : (a[m - 1] + a[m]) / 2), promedio = prom(a); return { cons: prom(a.slice(0, h)), base: Math.min(tipico, promedio), fav: prom(a.slice(-h)), tipico, promedio, irregular: tipico - promedio > Math.abs(tipico) * .1 }; };
 export function ahorroMensual(s, base = 'neto', asOf = todayStr(), h = B.record(s, asOf)) {
   if (!h.months) return { n: 0, why: 'No hay un mes completo registrado: escribe cuánto sumas al mes.' };
   const l = h.rows.map(r => (base === 'patrimonio' ? (m => r2(m.invested + m.direct - m.capOut - sum(m.txs.filter(t => C.blockOf(s, t.acc) === 'patrimonio'), t => t.amt)))(C.monthStats(s, r.ym)) : r2(r.income - r.expense)));
@@ -74,6 +76,8 @@ export function supuestos(s, { asOf = todayStr(), base = conf(s).base } = {}) {
     esc[k] = { tasas: q.tasas.map((t, i) => u.tasa ?? (ub.tasa == null ? t : t + ub.tasa - rinde.base.tasas[i])), name: ESCENARIOS[k], monthly: u.aporte ?? r2((ah[k] ?? 0) + dA + (ub.aporte == null ? cara.ya : 0)), tasa1: u.tasa ?? q.tasa1 + dT[0], tasa2: u.tasa ?? q.tasa2 + dT[1], infl: u.infl ?? ub.infl ?? infl, tuyo };
   }
   if (!ah.n && Object.values(c.esc).every(u => u?.aporte == null)) falta.push(ah.why); else if (ah.poco) falta.push(`Solo hay ${ah.n} ${ah.n === 1 ? 'mes completo' : 'meses completos'}: tu ahorro mensual todavía no es confiable.`);
+  if (ah.irregular && c.esc.base?.aporte == null) falta.push(`Tus meses cambian mucho: en uno típico te quedan ${T.pesos(ah.tipico)}, pero el promedio es ${T.pesos(ah.promedio)}. Se usa el promedio.`);
+  const viejos = facts(s, { asOf }).filter(x => ['inflacion', 'precio', 'saldo'].includes(x.area) && ['desactualizado', 'contradictorio'].includes(x.state) && (x.area === 'inflacion' || x.weight > 0)); if (viejos.length) falta.push(`Datos por actualizar: ${viejos.slice(0, 3).map(x => x.what).join(', ')}${viejos.length > 3 ? ` y ${viejos.length - 3} más` : ''}.`);
   if (infl == null) falta.push('La inflación anual: sin ella no se puede decir cuánto compraría ese dinero.');
   falta.push(...rinde.base.falta); if (lay.estimated) falta.push('El precio de alguna inversión: se usó su costo.');
   falta.push(...cara.falta); if (rinde.base.variable > 0 && c.varPct > 0) falta.push('El impuesto al vender tus inversiones: depende de tu caso y no se descuenta.');
