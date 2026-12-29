@@ -14,7 +14,7 @@ Al confirmar se guarda la hora. Lo que registras después ese mismo día no crea
 ## `js/uso.js`
 Medición de 30 días, apagada hasta encenderla. Tiempos y avisos quedan **solo en el dispositivo**, sin montos ni nombres. No sale nada a internet ni se sincroniza.
 - `const u = medidor()`; `u.enciende()`, `u.inicio('registro')`, `u.fin('registro', { n })`, `u.oculta(document.hidden)`, `u.aviso(id, 'visto' | 'hecho' | 'cerrado')`, `u.borra()`.
-- `resumen(s, u.lee(), { conservado })`: las nueve medidas. Sin datos dice por qué, no cero.
+- `resumen(s, u.lee(), { conservado: conservado(s) })`: las nueve medidas. Sin datos dice por qué, no cero.
 - "Borrar todo" de la app debe llamar también a `u.borra()`.
 
 ## Límites
@@ -25,4 +25,7 @@ Medición de 30 días, apagada hasta encenderla. Tiempos y avisos quedan **solo 
 - Cada dispositivo mide sus propios tiempos: el resumen del iPhone no incluye los de la Mac.
 - Un mes no alcanza para afirmar un beneficio anual.
 
-Pruebas: `tests/cierre-datos.test.mjs` (17) y `tests/uso.test.mjs` (8).
+## Coherencia con la candidata
+`tests/coherencia.test.mjs` compara saldos, conciliación, confianza, recomendaciones, impacto, cierre y medición con dos dispositivos. Un ajuste que tapa algo ahora también baja la confianza del saldo: las recomendaciones que dependen de él salen con reserva.
+
+Pruebas: `cierre-datos` (17), `uso` (8), `coherencia` (6) y `importacion` (14).

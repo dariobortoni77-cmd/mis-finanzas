@@ -8,10 +8,8 @@ import * as I from './impacto.js';
 import { medir } from './motor.js';
 import { merchant } from './detector.js';
 import { pesos } from './tarjetas.js';
-const { r2, todayStr, addDays, diffDays } = C, sum = (l, f = x => x) => r2(l.reduce((a, x) => a + f(x), 0)), cents = v => Math.round(v * 100), same = (a, b) => cents(a) === cents(b), median = l => { const q = [...l].sort((a, b) => a - b); return q[q.length >> 1]; };
+const { ajustes, esAjuste: patch } = K, { r2, todayStr, addDays, diffDays } = C, sum = (l, f = x => x) => r2(l.reduce((a, x) => a + f(x), 0)), cents = v => Math.round(v * 100), same = (a, b) => cents(a) === cents(b), median = l => { const q = [...l].sort((a, b) => a - b); return q[q.length >> 1]; };
 const effect = (t, acc) => { try { return sum(C.txEffects(t).filter(e => e[0] === acc), e => e[1]); } catch (e) { return 0; } }, name = t => t.desc || t.cat || 'sin descripción';
-// Ajustes que se hicieron para que el saldo cuadrara
-const patch = t => (t.kind === 'ajuste' && t.sub === 'conciliacion') || (t.kind !== 'ajuste' && /\(cuadre con saldo real\)/.test(t.desc || ''));
 const unbilled = (s, a, d) => (a.type === 'credito' ? C.cardStatus(s, a.id, d).msiPending || 0 : 0);
 const HIST = 12, OLD = K.LIFE.saldo, WINDOW = 45, SMALL = 200; // SMALL: por debajo, una cuenta nunca comparada no te quita tiempo
 
@@ -66,14 +64,11 @@ function silencio(s, a, asOf) {
   if (!['debito', 'credito', 'efectivo'].includes(a.type)) return null; const d = [...new Set(C.liveTx(s).filter(t => (t.acc === a.id || t.to === a.id) && t.date > addDays(asOf, -90) && t.date <= asOf && !patch(t) && t.sub !== 'inicial').map(t => t.date))].sort(); if (d.length < 8) return null;
   const steps = d.slice(1).map((x, i) => diffDays(d[i], x)), max = Math.max(7, 2 * Math.max(...steps)), n = diffDays(d.at(-1), asOf); return n > max ? n : null;
 }
-// Ajustes recientes que siguen sin explicación: cuadraron la cifra, pero el movimiento perdido sigue perdido
-export function ajustes(s, acc, { asOf = todayStr(), dias = 90 } = {}) { const ok = R.cfg(s, 'ajustesVistos') || {}; return C.liveTx(s).filter(t => patch(t) && t.date > addDays(asOf, -dias) && t.date <= asOf && !ok[t.id] && effect(t, acc) && (t.acc === acc || t.kind !== 'transfer')).map(t => ({ tx: t.id, date: t.date, amt: effect(t, acc), rendimiento: t.kind === 'rendimiento', aclarado: t.kind === 'transfer' })).filter(x => !x.aclarado && !(x.rendimiento && creible(s, acc, x))); }
-// "Rendimiento" para cuadrar es creíble si la tasa de la cuenta lo alcanza
-function creible(s, acc, x) { const a = s.accounts.find(q => q.id === acc), rate = C.rateAt(a, x.date); if (!(rate > 0)) return false; const prev = C.liveTx(s).filter(t => t.kind === 'rendimiento' && t.acc === acc && t.date < x.date).map(t => t.date).sort().at(-1) || C.liveTx(s).filter(t => effect(t, acc)).map(t => t.date).sort()[0], base = Math.max(0, C.balances(s, prev)[acc] || 0, (C.balances(s, x.date)[acc] || 0) - x.amt); return x.amt <= base * rate / 100 * Math.max(1, diffDays(prev, x.date)) / 365 * 1.3 + 1; }
 // "Ya lo revisé, no sé qué fue": deja de preguntar por ese ajuste. Devuelve cómo deshacerlo
 export function ajusteVisto(s, tx, asOf = todayStr()) { const l = R.cfg(s, 'ajustesVistos') || {}, was = R.cfgDate(s, 'ajustesVistos'), live = new Set(s.tx.map(t => t.id)); R.setCfg(s, 'ajustesVistos', { ...Object.fromEntries(Object.entries(l).filter(([k]) => live.has(k))), [tx]: asOf }, asOf); return () => R.setCfg(s, 'ajustesVistos', l, was || asOf); }
 
 // ---------- Para la pantalla ----------
+export { ajustes };
 export function datos(s, { asOf = todayStr(), desde = addDays(asOf, -7) } = {}) {
   const list = K.facts(s, { asOf }), by = new Map(list.map(f => [f.id, f])), luego = R.cfg(s, 'revisionLuego') || {}, bal = C.balances(s, asOf), cuentas = [];
   for (const a of s.accounts.filter(a => !a.archived)) {

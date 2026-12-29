@@ -27,7 +27,7 @@ for (const [cual, vp, movil] of [['iphone', { width: 390, height: 844 }, true], 
   await ir('inversiones'); t = await txt('#view'); assert.match(t, /Casa Uno.*\$2200.*Casa Dos.*\$3300/); assert.match(t, /Casa Uno · 2 títulos/); assert.match(t, /Casa Dos · 3 títulos/); await p.evaluate(() => document.querySelector('[data-pos]').closest('.sec').scrollIntoView({ block: 'center' })); await foto('5-dos-casas');
   await toca('[data-pos="VOO@b2"]'); t = await txt('#sheet'); assert.match(t, /Casa de bolsaCasa Dos\s*Títulos3/); await foto('6-ficha'); await toca('#psell'); assert.equal(await p.inputValue('#facc'), 'b2'); assert.equal(await p.inputValue('#fq'), '3');
   await p.evaluate(() => document.querySelector('#scrim').click()); await w(300); await toca('#prices'); assert.equal(await p.locator('[data-p]').count(), 1);
-  await p.evaluate(() => document.querySelector('#scrim').click()); await ir('plan'); assert.match(await txt('#view'), /Versión 2\.2\.1/);
+  await p.evaluate(() => document.querySelector('#scrim').click()); await ir('plan'); assert.match(await txt('#view'), /Versión 2\.3/);
   console.log('✓', cual); await c.close();
 }
 await b.close(); srv.close(); assert.deepEqual(errs, []); assert.deepEqual(fuera, []); console.log('BIEN: correcciones de la 2.2.1 en pantalla');
