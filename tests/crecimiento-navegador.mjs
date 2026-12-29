@@ -29,7 +29,8 @@ for (const [cual, vp, movil] of [['iphone', { width: 390, height: 844 }, true], 
   assert.match(await abre('ingresos'), /Depende de/); await toca('#ac'); await limpio('ingresos-acelerar');
   await abre('graduarme'); await toca('#gg'); assert.match(await txt('#ge'), /AAAA-MM/); await pon('#gf', '2028-06'); await pon('#gd', 18000); await pon('#gn', 3000); await toca('#gg'); assert.match(await limpio('graduarme-resultado'), /Si tardas en encontrar empleo/);
   await abre('estrategia'); await pon('#z_liquidez', 60); await toca('#zg'); assert.match(await txt('#sheet'), /debe sumar 100/); await pon('#z_eu', 40); await toca('#zg'); await pon('#za', 5000); await toca('#zc'); await limpio('estrategia-aportar');
-  await abre('permitir'); await pon('#pp', 9000); await pon('#pm', 6); await toca('#pg'); assert.match(await limpio('permitir-resultado'), /No comprarlo/);
+  await abre('permitir'); await pon('#pp', 9000); await pon('#pm', 6); await toca('#pg'); assert.match(await limpio('permitir-resultado'), /No comprarlo/); await cierra(); await p.fill('#buyP', '4500'); await p.click('#buyGo'); await p.click('#buyM'); await w(300); assert.equal(await p.inputValue('#pp'), '4500'); // Plan no repite el simulador: lo abre con tu precio
+ 
   await abre('negocio'); for (const [k, v] of [['ni', 20000], ['nc', 5000], ['np', 300], ['nv', 180], ['nx', 1000], ['u1', 15], ['u2', 40], ['nh', 20], ['nt', 30]]) await pon('#' + k, v); await toca('#nb'); assert.match(await limpio('negocio-resultado'), /Contra dejar el dinero/);
   await abre('futuro'); await pon('#fm', -3000); await pon('#fd', '2028-06'); await toca('#fg'); assert.match(await limpio('futuro-resultado'), /En 10 años/);
   assert.match(await abre('paso'), /Primero van los pagos/); await foto('paso'); await toca('#sheet [data-ps="0"]'); await limpio('paso-detalle'); await foto('paso-detalle');

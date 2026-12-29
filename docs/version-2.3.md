@@ -49,7 +49,7 @@ Empieza donde terminó el anterior. Al terminar guarda una foto de totales (`cie
 ## Límites conocidos
 - Apartar 35 días protege poco más de un pago mensual atrasado: con retrasos de 15 días o más hay que usar el fondo o el ahorro. La app lo dice antes.
 - Un plan aprobado y movido no marca solo tu fondo de emergencia; hay que decir qué cuenta lo guarda.
-- Cada cuenta se sincroniza completa (igual que en la 2.2.1). Si cambias su nombre, tasa o fechas en un dispositivo y, antes de sincronizar, confirmas su saldo en otro, gana lo último y el primer cambio se pierde sin aviso. Mientras se corrige: sincroniza antes de cambiar de dispositivo.
+- Dos dispositivos pueden cambiar datos distintos de lo mismo sin pisarse (detalle en `docs/sincronizacion-campos.md`). Si los dos cambian el mismo dato, queda el más reciente y el otro se conserva para elegirlo. **Protege del todo cuando los dos dispositivos tengan esta versión**: actualiza el iPhone y la Mac el mismo día.
 - Probado en Chromium con medidas de iPhone y Mac. Falta Safari en un iPhone real.
 
 ## Pruebas
