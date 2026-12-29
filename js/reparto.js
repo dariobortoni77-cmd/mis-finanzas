@@ -19,16 +19,16 @@ export const MIN_MONTHS = 3, GOOD_MONTHS = 6;
 // Compras a meses: mientras las pagas cuentan por mensualidad (duties); las ya terminadas, repartidas en sus meses.
 export function record(s, asOf = todayStr(), n = 12) {
   const live = C.liveTx(s), own = live.filter(t => ['gasto', 'ingreso'].includes(t.kind) && t.date <= asOf), first = own.map(t => t.date).sort()[0], rows = [], once = C.extraIncome(s, asOf), ended = {};
-  for (const t of own) if (t.kind === 'gasto' && t.msi > 1) { const a = s.accounts.find(x => x.id === t.acc), l = a ? C.msiSchedule(a, t) : []; if (l.length && l.at(-1).cut <= C.nextCut(a, asOf)) for (const x of l) { const m = monthOf(x.cut); (ended[m] ||= []).push({ cat: t.cat, amt: x.amt }); } }
+  for (const t of own) if (t.kind === 'gasto' && t.msi > 1) { const a = s.accounts.find(x => x.id === t.acc), l = a ? C.msiSchedule(a, t) : []; if (l.length && l.at(-1).cut <= C.nextCut(a, asOf)) for (const x of l) { const m = monthOf(x.cut); (ended[m] ||= []).push({ cat: t.cat, amt: x.amt, n: C.esNec(s, t) }); } }
   if (first) {
     // El primer mes solo cuenta si se registró desde el principio
     const from = +first.slice(8) <= 3 ? monthOf(first) : nextMonth(monthOf(first));
     for (let ym = prevMonth(monthOf(asOf)), i = 0; i < n && ym >= from; i++, ym = prevMonth(ym)) {
-      const m = C.monthStats(s, ym), by = { ...m.byCat }, inc = { ...m.incByCat }; let extra = 0;
-      for (const t of m.txs) if (t.msi > 1) by[t.cat] -= t.amt;
-      for (const x of ended[ym] || []) by[x.cat] = (by[x.cat] || 0) + x.amt;
+      const m = C.monthStats(s, ym), by = { ...m.byCat }, inc = { ...m.incByCat }; let extra = 0, nec = m.need;
+      for (const t of m.txs) if (t.msi > 1) { by[t.cat] -= t.amt; if (C.esNec(s, t)) nec -= t.amt; }
+      for (const x of ended[ym] || []) { by[x.cat] = (by[x.cat] || 0) + x.amt; if (x.n) nec += x.amt; }
       for (const t of own) if (once.has(t.id) && monthOf(t.date) === ym && inc[t.cat] > 0 && (C.blockOf(s, t.acc) !== 'patrimonio' || /^Negocio|Sueldo|Apoyo/.test(t.cat || ''))) { inc[t.cat] = r2(inc[t.cat] - t.amt); extra = r2(extra + t.amt); }
-      const all = sum(Object.values(by)), need = sum(Object.entries(by).filter(([c]) => s.catClass[c] === 'n'), x => x[1]);
+      const all = sum(Object.values(by)), need = r2(nec);
       rows.unshift({ ym, income: r2(m.income - extra), extra, direct: m.direct, need, fun: r2(all - need), expense: all, by: inc, empty: !m.income && !m.expense });
     }
   }

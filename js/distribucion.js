@@ -31,7 +31,7 @@ const alDia = (s, a, asOf) => a?.type === 'credito' && !a.archived && a.cutDay &
 const hayMas = s => s.recurring.some(r => !r.del && r.active && r.kind === 'ingreso');
 // Qué parte de lo indispensable del día a día pagas con cada tarjeta, según tus últimos 90 días. Sin registros: ninguna, que es lo prudente
 export function conTarjeta(s, asOf) {
-  if (!hayMas(s)) return []; const desde = addDays(asOf, -90), fijo = C.matchRecurring(s, desde, asOf).used, l = C.liveTx(s).filter(t => t.kind === 'gasto' && s.catClass[t.cat] === 'n' && !(t.msi > 1) && !t.recur && !fijo.has(t.id) && t.date > desde && t.date <= asOf), todo = sum(l, t => t.amt); if (!(todo > 0)) return [];
+  if (!hayMas(s)) return []; const desde = addDays(asOf, -90), fijo = C.matchRecurring(s, desde, asOf).used, l = C.liveTx(s).filter(t => t.kind === 'gasto' && C.esNec(s, t) && !(t.msi > 1) && !t.recur && !fijo.has(t.id) && t.date > desde && t.date <= asOf), todo = sum(l, t => t.amt); if (!(todo > 0)) return [];
   return s.accounts.filter(a => alDia(s, a, asOf)).map(a => ({ a, parte: sum(l.filter(t => t.acc === a.id), t => t.amt) / todo })).filter(x => x.parte > 0);
 }
 // ---------- Lo que hay que pagar pronto ----------
@@ -65,7 +65,7 @@ export function enPie(s, asOf = todayStr(), menos = null) {
       l.push({ id: t.id, acc: t.acc, date: t.date, k: q, amt, ahi: ({ ahorro: ['emergencias', 'metas', 'oportunidades'], patrimonio: ['crecimiento', 'oportunidades', 'emergencias'] }[C.blockOf(s, t.acc)] || []).includes(q), rinde: ['rendimiento', 'dividendo'].includes(t.kind) }); } }
   l.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)); const gasta = (amt, ks, d, f = () => true) => { for (const k of ks) for (const p of l) if (amt > 0 && p.k === k && p.amt > 0 && p.date <= d && f(p)) { const x = min(amt, p.amt); p.amt = r2(p.amt - x); amt = r2(amt - x); } };
   if (l.length) for (const t of [...vivos.values()].filter(t => t.date >= l[0].date && t.date <= asOf).sort((a, b) => a.date.localeCompare(b.date))) {
-    if (t.kind === 'gasto') gasta(t.amt, ESTE.test(t.cat || '') ? ['impuestos'] : s.catClass[t.cat] === 'n' ? [] : ['disfrutar'], t.date);
+    if (t.kind === 'gasto') gasta(t.amt, ESTE.test(t.cat || '') ? ['impuestos'] : C.esNec(s, t) ? [] : ['disfrutar'], t.date);
     else if (t.kind === 'transfer' && t.sub !== 'pago_tarjeta') { const a = C.blockOf(s, t.acc), b = C.blockOf(s, t.to); if (a === b) continue; if (b === 'ahorro') gasta(t.amt, ['emergencias', 'metas', 'oportunidades'], t.date); else if (b === 'patrimonio') gasta(t.amt, ['crecimiento', 'oportunidades', 'emergencias'], t.date); else if (a === 'patrimonio') gasta(t.amt, ['disfrutar', 'metas', 'oportunidades', 'emergencias', 'crecimiento'], t.date, p => p.acc === t.acc); }
   }
   return l.filter(p => p.amt > 0);
@@ -100,7 +100,7 @@ export function propone(s0, ing, { asOf = null, order = null, impuestoPct = null
   const r = ruta(s, { asOf: dia, dias: DIAS, l: liq }), corto = r.deficit > .01 ? { date: r.min.date, desde: r.rojo, falta: r.deficit, name: r.causa.map(c => c.name).join(', ') || 'tus pagos', sinCubrir: r.falta, causa: r.causa } : null;
   if (corto) avisos.unshift(`Aun si todo llega a tiempo faltarían ${$(corto.falta)} el ${corto.date} para ${corto.name}. Lo que no se pague sigue siendo deuda: conviene decidir hoy qué recortar o de dónde saldrá.`);
   const pl = B.plan(s1, dia), ord = order || z.prefs.order, hechos = C.monthStats(s, ym), pie = enPie(s, dia, t.id), enPieDe = {}; for (const p of pie) enPieDe[p.k] = r2((enPieDe[p.k] || 0) + p.amt);
-  const once = C.extraIncome(s, dia), porLlegar = sum(liq.previsto.filter(f => f.date <= monthEnd(ym)), f => f.amt), recibido = sum(C.liveTx(s).filter(x => x.kind === 'ingreso' && monthOf(x.date) === ym && x.date <= dia && (x.id === t.id || !once.has(x.id)) && (C.blockOf(s, x.acc) !== 'patrimonio' || x.id === t.id)), x => x.amt), gusto = pos(r2(hechos.expense - sum(Object.entries(hechos.byCat).filter(([c]) => s.catClass[c] === 'n'), x => x[1])));
+  const once = C.extraIncome(s, dia), porLlegar = sum(liq.previsto.filter(f => f.date <= monthEnd(ym)), f => f.amt), recibido = sum(C.liveTx(s).filter(x => x.kind === 'ingreso' && monthOf(x.date) === ym && x.date <= dia && (x.id === t.id || !once.has(x.id)) && (C.blockOf(s, x.acc) !== 'patrimonio' || x.id === t.id)), x => x.amt), gusto = pos(r2(hechos.expense - hechos.need));
   // Lo que se puede destinar a objetivos es lo que queda de este ingreso, más lo que este mes ya destinaste: tus pagos ya están cubiertos aparte
   const ya = r2(['emergencias', 'oportunidades', 'saved', 'invested'].reduce((x, k) => x + (z.done?.[k] || 0), 0) + sum(Object.values(enPieDe), v => v) + gusto), mes = pl.need_ && ord ? B.allocate({ ...z, need: 0, duties: { ...z.duties, total: 0 } }, pl.need_, r2(left + ya), ord) : null;
   const out = { ...base, sig, pagos: detalle, caja: previo.caja, apartar, liquidez: liq, corto, sinReserva: liq.falta, mes: { recibido, porLlegar, total: r2(recibido + porLlegar), cuenta: C.liveTx(s).filter(x => x.kind === 'ingreso' && monthOf(x.date) === ym && x.date <= dia && !once.has(x.id)).length + liq.previsto.filter(f => f.date <= monthEnd(ym)).length }, enPie: enPieDe, estado: z.state, falta: z.missing, orden: ord };
@@ -150,6 +150,6 @@ export const descarta = (s, id) => R.setCfg(s, key(id), null);
 // Lo planeado contra lo que ya hiciste este mes. Solo recuerda; no mueve nada
 export function seguimiento(s, asOf = todayStr()) {
   const ym = monthOf(asOf), l = aprobados(s, ym), plan = {}, z = B.situation(s, asOf), d = z.done, hechos = C.monthStats(s, ym); for (const p of l) for (const [k, v] of Object.entries(p.rows)) plan[k] = r2((plan[k] || 0) + v);
-  let ahorro = d.saved; const real = { emergencias: d.emergencias, oportunidades: d.oportunidades, crecimiento: d.invested, disfrutar: pos(r2(hechos.expense - sum(Object.entries(hechos.byCat).filter(([c]) => s.catClass[c] === 'n'), x => x[1]))) }; const e = min(ahorro, pos(r2((plan.emergencias || 0) - real.emergencias))); real.emergencias = r2(real.emergencias + e); real.metas = r2(ahorro - e);
+  let ahorro = d.saved; const real = { emergencias: d.emergencias, oportunidades: d.oportunidades, crecimiento: d.invested, disfrutar: pos(r2(hechos.expense - hechos.need)) }; const e = min(ahorro, pos(r2((plan.emergencias || 0) - real.emergencias))); real.emergencias = r2(real.emergencias + e); real.metas = r2(ahorro - e);
   return { ym, n: l.length, rows: Object.keys(B.GOALS).filter(k => plan[k] > 0).map(k => ({ key: k, label: B.GOALS[k], plan: plan[k], hecho: k === 'disfrutar' ? real[k] : min(plan[k], real[k]), falta: k === 'disfrutar' ? null : pos(r2(plan[k] - real[k])), pasado: k === 'disfrutar' ? pos(r2(real[k] - plan[k])) : 0 })) };
 }

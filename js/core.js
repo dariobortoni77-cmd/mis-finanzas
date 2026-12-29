@@ -45,7 +45,8 @@ export const EXPENSE_CATS = [
   ['Transporte', 'n'], ['Gimnasio', 'n'], ['Entrenamiento', 'n'], ['Suplementos', 'n'],
   ['Competencias', 'd'], ['Equipo deportivo', 'd'], ['Cuidado personal', 'n'], ['Ropa', 'd'],
   ['Viajes', 'd'], ['Suscripciones', 'd'], ['Celular', 'n'], ['Compras personales', 'd'],
-  ['Entretenimiento', 'd'], ['Salud', 'n'], ['Educación', 'n'], ['Regalos', 'd'], ['Otros gastos', 'd']
+  ['Entretenimiento', 'd'], ['Salud', 'n'], ['Educación', 'n'], ['Regalos', 'd'], ['Otros gastos', 'd'],
+  ['Deporte', 'n'], ['Hogar', 'n']
 ];
 export const INCOME_CATS = ['Sueldo', 'Apoyo familiar', 'Negocio – sueldo', 'Negocio – utilidades', 'Otros ingresos'];
 
@@ -98,6 +99,8 @@ export function emptyState() {
   };
 }
 
+// ¿Este gasto es indispensable? Manda lo que marcaste en él; si no, la clase de su categoría
+export const esNec = (s, t) => (t.ess ? t.ess === 'n' : s.catClass[t.cat] === 'n');
 export const liveTx = s => s.tx.filter(t => !t.del);
 const accById = (s, id) => s.accounts.find(a => a.id === id);
 export const blockOf = (s, id) => accById(s, id)?.block;
@@ -546,14 +549,14 @@ export function extraIncome(s, asOf = todayStr()) {
 export const monthStats = (s, ym, uptoDay = null) => rangeStats(s, monthStart(ym), uptoDay ? ym + '-' + pad(Math.min(uptoDay, daysInMonth(ym))) : monthEnd(ym));
 // Las mismas reglas para cualquier periodo: el mes, la semana y los meses completos siempre cuadran entre sí
 export function rangeStats(s, from, to) {
-  const st = { income: 0, expense: 0, refunds: 0, saved: 0, invested: 0, capOut: 0, direct: 0, fromSavings: 0, fromPatrimony: 0, byCat: {}, incByCat: {}, txs: [] };
+  const st = { need: 0, income: 0, expense: 0, refunds: 0, saved: 0, invested: 0, capOut: 0, direct: 0, fromSavings: 0, fromPatrimony: 0, byCat: {}, incByCat: {}, txs: [] };
   for (const t of liveTx(s)) {
     if (t.date < from || t.date > to) continue;
     const bA = blockOf(s, t.acc), bT = t.to ? blockOf(s, t.to) : null;
     if (t.kind === 'ingreso' && bA !== 'patrimonio') { st.income += t.amt; st.incByCat[t.cat] = (st.incByCat[t.cat] || 0) + t.amt; }
     if (t.kind === 'ingreso' && bA === 'patrimonio' && /^Negocio|Sueldo|Apoyo/.test(t.cat || '')) { st.income += t.amt; st.direct += t.amt; st.incByCat[t.cat] = (st.incByCat[t.cat] || 0) + t.amt; }
-    if (t.kind === 'gasto') { st.expense += t.amt; st.byCat[t.cat] = (st.byCat[t.cat] || 0) + t.amt; st.txs.push(t); if (bA === 'patrimonio') st.fromPatrimony += t.amt; if (bA === 'ahorro') st.fromSavings += t.amt; }
-    if (t.kind === 'reembolso') { st.expense -= t.amt; st.refunds += t.amt; st.byCat[t.cat] = (st.byCat[t.cat] || 0) - t.amt; }
+    if (t.kind === 'gasto') { st.expense += t.amt; if (esNec(s, t)) st.need += t.amt; st.byCat[t.cat] = (st.byCat[t.cat] || 0) + t.amt; st.txs.push(t); if (bA === 'patrimonio') st.fromPatrimony += t.amt; if (bA === 'ahorro') st.fromSavings += t.amt; }
+    if (t.kind === 'reembolso') { st.expense -= t.amt; if (esNec(s, t)) st.need -= t.amt; st.refunds += t.amt; st.byCat[t.cat] = (st.byCat[t.cat] || 0) - t.amt; }
     if (t.kind === 'transfer') {
       if (bA === 'cotidiano' && bT === 'ahorro') st.saved += t.amt;
       if (bA === 'ahorro' && bT === 'cotidiano') { st.saved -= t.amt; st.fromSavings += t.amt; }
@@ -561,7 +564,7 @@ export function rangeStats(s, from, to) {
       if (bA === 'patrimonio' && bT !== 'patrimonio') { st.fromPatrimony += t.amt; if (t.sub !== 'retiro_rend') st.capOut += t.amt; }
     }
   }
-  for (const k of ['income', 'expense', 'refunds', 'saved', 'invested', 'capOut', 'direct', 'fromSavings', 'fromPatrimony']) st[k] = r2(st[k]);
+  for (const k of ['need', 'income', 'expense', 'refunds', 'saved', 'invested', 'capOut', 'direct', 'fromSavings', 'fromPatrimony']) st[k] = r2(st[k]);
   // Lo que de verdad se sumó a tu patrimonio: sacar capital y regresarlo no es inversión nueva
   st.investedNet = Math.max(0, r2(st.invested + st.direct - st.capOut));
   st.net = r2(st.income - st.expense);

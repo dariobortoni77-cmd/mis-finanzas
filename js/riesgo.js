@@ -229,7 +229,7 @@ export function activeLimits(s, at = null) {
 // Gastos indispensables: promedio de los últimos 3 meses completos con gastos (solo como referencia)
 export function essentialsHint(s, asOf = todayStr()) {
   const l = []; let ym = monthOf(asOf);
-  for (let i = 0; i < 3; i++) { ym = prevMonth(ym); const m = C.monthStats(s, ym); if (m.expense > 0) l.push({ need: sum(Object.entries(m.byCat).filter(([c]) => s.catClass[c] === 'n'), x => x[1]), net: m.net }); }
+  for (let i = 0; i < 3; i++) { ym = prevMonth(ym); const m = C.monthStats(s, ym); if (m.expense > 0) l.push({ need: m.need, net: m.net }); }
   return l.length ? { months: l.length, essential: r2(sum(l, x => x.need) / l.length), net: r2(sum(l, x => x.net) / l.length) } : null;
 }
 export function emergency(s, L, lay = layers(s)) {

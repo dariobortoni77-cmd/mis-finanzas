@@ -4,7 +4,7 @@ import {
   monthStats, available, monthProjection, liveTx, blockOf, patrimony, exposure, holdings,
   balances, pendingRecurring, monthEnd
 } from './core.js';
-import { cardStatus, cardOverdue, extraIncome } from './core.js';
+import { cardStatus, cardOverdue, extraIncome, esNec } from './core.js';
 import { distributable } from './rendimientos.js';
 import { layers } from './capas.js';
 import { fundNote } from './riesgo.js';
@@ -21,7 +21,6 @@ export function spendingInsights(s, ym = monthOf(todayStr()), date = todayStr())
   const prev = monthStats(s, prevMonth(ym), day);
   const txs = st.txs;
   if (!txs.length) return out;
-  const disc = c => (s.catClass[c] || 'd') === 'd';
 
   // Déficit
   if (st.income > 0 && st.expense > st.income) {
@@ -42,7 +41,7 @@ export function spendingInsights(s, ym = monthOf(todayStr()), date = todayStr())
     }
   }
   // Fin de semana vs entre semana (discrecional)
-  const dTx = txs.filter(t => disc(t.cat));
+  const dTx = txs.filter(t => !esNec(s, t));
   const dSum = dTx.reduce((x, t) => x + t.amt, 0);
   if (dTx.length >= 6 && dSum >= 1000) {
     const we = dTx.filter(t => [0, 5, 6].includes(parseD(t.date).getDay())).reduce((x, t) => x + t.amt, 0);
