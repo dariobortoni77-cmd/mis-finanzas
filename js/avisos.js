@@ -7,6 +7,7 @@ import * as P from './pendientes.js';
 import * as Cap from './captura.js';
 import * as H from './choques.js';
 import * as CI from './cierre.js';
+import { pagosPorVenir } from './distribucion.js';
 import { learned } from './preferencias.js';
 import { recommendations, fmt } from './insights.js';
 const { todayStr, addDays, diffDays, r2 } = C;
@@ -14,17 +15,19 @@ export const PRIO = { 3: 'Importante', 2: 'Por revisar', 1: 'Cuando puedas' }, D
 const K = id => 'aviso:' + id, plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
 
 // ---------- Pagos con fecha ----------
-// Fijos y tarjetas. Un fijo cargado a la tarjeta no se paga ese día: sale con su estado de cuenta
+// La lista es la de distribucion.js (fijos, tarjetas, mensualidades y compromisos), sin lo vencido, que ya es un aviso.
+// Un fijo cargado a la tarjeta no se paga ese día: sale con su estado de cuenta. Sin monto: ese estado de cuenta aún no cierra
 export function pagos(s, asOf = todayStr(), dias = DIAS) {
-  const fin = addDays(asOf, dias), tipo = id => s.accounts.find(a => a.id === id)?.type, l = C.pendingRecurring(s, asOf, fin).filter(p => p.r.kind === 'gasto').map(p => ({ id: `${p.r.id}-${p.date}`, nombre: p.r.name, fecha: p.date, monto: p.amt, enTarjeta: tipo(p.r.acc) === 'credito' }));
+  const fin = addDays(asOf, dias), cta = new Map(s.accounts.map(a => [a.id, a])), fijo = new Map(s.recurring.map(r => [r.id, r])), con = a => a?.type === 'credito', l = [], ya = new Set(), nombre = a => `Pago de ${a.name}`;
+  for (const p of pagosPorVenir(s, asOf, fin, { directo: true }).list) {
+    const [de, que] = p.id.split('|'), a = cta.get(de), fecha = p.fecha || p.date; if (p.vencido || fecha < asOf || fecha > fin || (con(a) && !(a.cutDay && a.payDay))) continue; const abierto = con(a) && ['sig', 'msi'].includes(que);
+    if (con(a)) { if (abierto && ya.has(de + fecha)) continue; ya.add(de + fecha); } l.push({ id: `${p.id}|${fecha}`, nombre: con(a) ? nombre(a) : p.name, fecha, monto: abierto ? null : p.amt, enTarjeta: con(cta.get(fijo.get(de)?.acc)) });
+  }
   for (const a of s.accounts) {
-    if (a.type !== 'credito' || a.archived || !a.payDay) continue;
-    if (!a.cutDay) { const d = r2(-(C.balances(s, asOf)[a.id] || 0)), dia = m => `${m}-${String(Math.min(a.payDay, C.daysInMonth(m))).padStart(2, '0')}`; let f = dia(C.monthOf(asOf)); if (f < asOf) f = dia(C.nextMonth(C.monthOf(asOf))); if (d > 0 && f <= fin) l.push({ id: `${a.id}-${f}`, nombre: a.name, fecha: f, monto: d, enTarjeta: false }); continue; } // sin corte solo se conoce la siguiente fecha
-    const c = C.cardStatus(s, a.id, asOf), q = C.debido(s, a.id, asOf), ya = new Set(), pon = (fecha, monto) => { if (fecha >= asOf && fecha <= fin && !ya.has(fecha)) { ya.add(fecha); l.push({ id: `${a.id}-${fecha}`, nombre: a.name, fecha, monto, enTarjeta: false }); } };
-    // Si cambiaste sus fechas, lo ya cobrado conserva la suya y no se suma dos veces
-    const mas = q ? r2(c.toPay - q.amt) : c.toPay; if (q) pon(q.payDate, q.payDate === c.payDate ? Math.max(q.amt, c.toPay) : q.amt); if (mas > 0) pon(c.payDate, mas); if (c.nextStatement > 0) pon(c.nextPayDate, null); for (const u of c.upcoming) if (u.amt > 0) pon(u.payDate, null); // sin monto: ese estado de cuenta aún no cierra
+    if (!con(a) || a.archived || !a.payDay) continue; const pon = (fecha, monto) => { if (fecha <= fin && !ya.has(a.id + fecha)) { ya.add(a.id + fecha); l.push({ id: `${a.id}|${fecha}`, nombre: nombre(a), fecha, monto, enTarjeta: false }); } };
+    if (!a.cutDay) { const d = r2(-(C.balances(s, asOf)[a.id] || 0)), dia = m => `${m}-${String(Math.min(a.payDay, C.daysInMonth(m))).padStart(2, '0')}`, m = C.monthOf(asOf); if (d > 0) pon(dia(m) < asOf ? dia(C.nextMonth(m)) : dia(m), d); continue; } // sin corte solo se conoce la siguiente fecha
     // Una tarjeta en uso tendrá más estados de cuenta; una guardada en el cajón no genera recordatorios
-    if (C.liveTx(s).some(t => t.acc === a.id && t.kind === 'gasto' && t.date > addDays(asOf, -90) && t.date <= asOf)) for (let k = c.nextCut, f; (f = C.payDateFor(a, k)) <= fin; k = C.nextCut(a, k)) pon(f, null);
+    if (C.liveTx(s).some(t => t.acc === a.id && t.kind === 'gasto' && t.date > addDays(asOf, -90) && t.date <= asOf)) for (let k = C.nextCut(a, asOf), f; (f = C.payDateFor(a, k)) <= fin; k = C.nextCut(a, k)) pon(f, null);
   }
   return l.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.nombre.localeCompare(b.nombre));
 }

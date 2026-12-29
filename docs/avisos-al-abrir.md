@@ -6,7 +6,7 @@ Rama `avisos-al-abrir`, desde `registro-rapido`. **Sin publicar.** No usa servid
 | Pieza | Dónde | Reutiliza |
 |---|---|---|
 | Avisos en Inicio (hasta 3) y **Resumen de hoy** | `avisos.js`, `avisos-ui.js` | `paso.js`, `recommendations()`, la bandeja, choques de sincronización y cierre de la semana |
-| Próximos siete días | `pagos()` | Fijos y tarjetas de `core.js` |
+| Próximos siete días | `pagos()` | `pagosPorVenir()` de `distribucion.js` |
 | Dejar para después | `pospon()` | Lo del paso usa `paso.pospon`; lo demás, `aviso:<id>` en la configuración |
 | Menos avisos | `avisos()` | La preferencia "Frecuencia de avisos" que ya existía |
 | Calendario | `calendario()` | `pagos()` a 180 días |
@@ -32,4 +32,4 @@ Un evento por día de pago, con aviso un día antes y el mismo día. Nunca lleva
 Solo los da el Calendario, o un atajo a una hora fija que muestre "Abre Norte". Una app web no puede programar avisos por sí misma; hacerlo desde un servidor espera a N2.
 
 ## Pruebas
-`tests/avisos.test.mjs` (15 grupos, uno con 150 situaciones al azar) y `tests/avisos-navegador.mjs` (Chromium).
+`tests/avisos.test.mjs` (16 grupos, uno con 150 situaciones al azar) y `tests/avisos-navegador.mjs` (Chromium).
