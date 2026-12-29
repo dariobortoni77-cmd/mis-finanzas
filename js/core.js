@@ -722,11 +722,11 @@ export function cambiaFechas(s, accId, cutDay, payDay, date = todayStr(), corrig
   else if (a.cutDay && a.payDay && a.ciclos?.at(-1)?.hasta !== date) a.ciclos = [...(a.ciclos || []), { hasta: date, cutDay: a.cutDay, payDay: a.payDay }];
   a.cutDay = cutDay; a.payDay = payDay;
 }
-const pagado = (s, accId, desde, hasta) => r2(liveTx(s).filter(t => t.date > desde && t.date <= hasta && ((t.kind === 'transfer' && t.to === accId) || (['reembolso', 'ajuste'].includes(t.kind) && t.acc === accId && t.amt > 0))).reduce((a, t) => a + t.amt, 0));
+const pagado = (s, accId, desde, hasta, ajustes = true) => r2(liveTx(s).filter(t => t.date > desde && t.date <= hasta && ((t.kind === 'transfer' && t.to === accId) || ((t.kind === 'reembolso' || (ajustes && t.kind === 'ajuste')) && t.acc === accId && t.amt > 0))).reduce((a, t) => a + t.amt, 0));
 // Estados de cuenta ya cerrados que siguen sin cubrirse, del más viejo al más nuevo, cada uno con lo suyo: lo que pagas cubre primero el más viejo
-function sinCubrir(s, a, date) {
+function sinCubrir(s, a, date, ajustes) {
   const l = [], hoy = cardStatus(s, a.id, date); let c = hoy, tope = r2(Math.max(0, hoy.debt - hoy.msiPending)); // nunca más de lo que hoy debes
-  const debe = c => Math.min(tope, Math.max(0, r2(c.atCut - pagado(s, a.id, c.cut, date)))); let left = debe(c);
+  const debe = c => Math.min(tope, Math.max(0, r2(c.atCut - pagado(s, a.id, c.cut, date, ajustes)))); let left = debe(c);
   for (let i = 0; i < 24 && left > 0; i++) {
     const previo = a.stmt?.cut === c.cut ? null : cardStatus(s, a.id, addDays(c.cut, -1)), antes = previo ? Math.min(left, debe(previo)) : 0; // antes de lo que escribiste no se sabe
     if (r2(left - antes) > 0) l.unshift({ cut: c.cut, payDate: c.payDate, amt: r2(left - antes) }); if (!previo) break; c = previo; left = antes;
@@ -737,7 +737,11 @@ function sinCubrir(s, a, date) {
 // vencido: { amt, since } · partes: lo que ya cortó y no vence, de lo más próximo a lo más lejano · amt y fecha: lo primero que hay que atender
 export function pagoTarjeta(s, accId, date = todayStr()) {
   const a = accById(s, accId); if (!a?.cutDay || !a.payDay) return { conocida: false, vencido: null, partes: [], amt: 0, fecha: null };
-  const l = sinCubrir(s, a, date).sort((x, y) => x.payDate.localeCompare(y.payDate)), v = l.filter(x => x.payDate < date), partes = l.filter(x => x.payDate >= date), vencido = v.length ? { amt: r2(v.reduce((t, x) => t + x.amt, 0)), since: v[0].payDate } : null;
+  // Un ajuste de saldo puede quitar un vencido, pero no reduce lo que Norte te pide pagar: no se sabe si fue un pago
+  const orden = q => sinCubrir(s, a, date, q).sort((x, y) => x.payDate.localeCompare(y.payDate)), v = orden(true).filter(x => x.payDate < date), partes = orden(false).filter(x => x.payDate >= date), vencido = v.length ? { amt: r2(v.reduce((t, x) => t + x.amt, 0)), since: v[0].payDate } : null;
+  // El total por vencer es el de cardStatus (respeta lo que escribiste de tu estado de cuenta); aquí solo se reparte por fecha
+  const c = cardStatus(s, accId, date), total = r2(c.toPay - (vencido?.amt || 0)); if (total > 0 && !partes.length && c.payDate >= date) partes.push({ cut: c.cut, payDate: c.payDate, amt: 0 });
+  let falta = r2(total - partes.reduce((t, x) => t + x.amt, 0)); for (const x of partes) { const y = Math.max(0, r2(x.amt + falta)); falta = r2(falta + x.amt - y); x.amt = y; } while (partes.length && !partes[0].amt) partes.shift(); for (let i = partes.length - 1; i > 0; i--) if (partes[i].payDate === partes[i - 1].payDate) { partes[i - 1].amt = r2(partes[i - 1].amt + partes[i].amt); partes.splice(i, 1); }
   return { conocida: true, vencido, partes, amt: vencido ? vencido.amt : partes[0]?.amt || 0, fecha: vencido ? vencido.since : partes[0]?.payDate || null };
 }
 // Lo que falta de un estado de cuenta cuya fecha límite ya pasó, aunque ya haya otro corte. since: la fecha límite más antigua sin cubrir
