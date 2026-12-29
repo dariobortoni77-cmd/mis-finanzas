@@ -49,6 +49,7 @@ Empieza donde terminó el anterior. Al terminar guarda una foto de totales (`cie
 ## Límites conocidos
 - El reparto da por hecho que tus ingresos fijos llegan. Si uno falta, la cuenta de gastos puede quedar corta: el plan lo dice.
 - Un plan aprobado y movido no marca solo tu fondo de emergencia; hay que decir qué cuenta lo guarda.
+- Cada cuenta se sincroniza completa (igual que en la 2.2.1). Si cambias su nombre, tasa o fechas en un dispositivo y, antes de sincronizar, confirmas su saldo en otro, gana lo último y el primer cambio se pierde sin aviso. Mientras se corrige: sincroniza antes de cambiar de dispositivo.
 - Probado en Chromium con medidas de iPhone y Mac. Falta Safari en un iPhone real.
 
 ## Pruebas
