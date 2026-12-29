@@ -26,7 +26,7 @@
 | Movimientos | Gana el más reciente y el otro queda en su historial | Igual |
 | Precios y tipo de cambio | Gana la fecha del precio | Igual |
 
-Viajan juntos: corte, día de pago y lo que debías con esas fechas; tasa y promoción; monto, frecuencia y día de un fijo; requisito, si lo cumples y qué paga sin él; las recompensas de una tarjeta; monto, cuenta y meta de un apartado. La fecha de verificación acompaña a lo que se verificó; si se mezclan datos de los dos lados, queda la más antigua.
+Viajan juntos: corte, día de pago y las fechas anteriores de la tarjeta; tasa y promoción; monto, frecuencia y día de un fijo; requisito, si lo cumples y qué paga sin él; las recompensas de una tarjeta; monto, cuenta y meta de un apartado. La fecha de verificación acompaña a lo que se verificó; si se mezclan datos de los dos lados, queda la más antigua.
 
 ## Con la 2.2.1
 Los datos nuevos se conservan y se puede volver. Mientras un dispositivo siga en la 2.2.1, ese dispositivo todavía une elementos completos: en 300 historias al azar, 549 pérdidas calladas con uno en 2.2.1, 1,243 con todos en 2.2.1 y ninguna con todos al día.
@@ -40,7 +40,7 @@ Los datos nuevos se conservan y se puede volver. Mientras un dispositivo siga en
 - Probado en Chromium, no en un iPhone real.
 
 ## Revisión independiente
-Encontró doce grupos de fallas en la primera versión; cuatro eran peores que la 2.2.1 (una respuesta "No" se borraba, subidas sin fin, un apartado sin monto, datos borrados que volvían tras 180 días). Cada una quedó con su prueba. Los cambios posteriores a esa revisión no tuvieron una segunda revisión independiente.
+Encontró doce grupos de fallas en la primera versión; cuatro eran peores que la 2.2.1 (una respuesta "No" se borraba, subidas sin fin, un apartado sin monto, datos borrados que volvían tras 180 días). Cada una quedó con su prueba. Los cambios posteriores se revisaron con la 2.3 (`docs/version-2.3.md`).
 
 ## Pruebas
-`campos.test.mjs [historias] [carpeta 2.2.1]`, `sincronizacion-azar.test.mjs` y `sincronizacion-navegador.mjs` (17 casos).
+`campos.test.mjs [historias] [carpeta 2.2.1]`, `sincronizacion-azar.test.mjs` y `sincronizacion-navegador.mjs` (21 casos).
