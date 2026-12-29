@@ -1076,21 +1076,23 @@ function importCSV(file) {
       <label class="field" id="ipfw"><span>Los pagos a esta tarjeta los haces desde</span><select id="ipf"><option value="">Preguntarme cada uno</option>${debits.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label>
       <label class="toggle"><span>Los cargos aparecen como positivos</span><input type="checkbox" class="sw" id="ipos"></label>
       <p class="small" style="margin:10px 0">Los pagos de tarjeta y traspasos no se cuentan como ingreso ni gasto. Lo que no sea claro (por ejemplo, un depósito que puede ser una transferencia tuya) queda en Inicio → Por revisar. Lo que ya registraste no se duplica.</p>
-      <p class="small" id="iprev"></p>
+      <p class="small" id="iprev"></p><div id="imat"></div>
       <div class="btns"><button class="btn" id="ig">Importar</button></div>`, sh => {
-      const opts = () => ({ a: $('#ia', sh).value, inv: $('#ipos', sh).checked, payFrom: $('#ipf', sh).value || null });
-      const plan = () => { const o = opts(); return Importer.planImport(S, o.a, parsed.map(p => ({ ...p, v: o.inv ? -p.v : p.v })), { payFrom: o.payFrom }); };
+      const other = new Set(), opts = () => ({ a: $('#ia', sh).value, inv: $('#ipos', sh).checked, payFrom: $('#ipf', sh).value || null });
+      const plan = () => { const o = opts(); return Importer.planImport(S, o.a, parsed.map(p => ({ ...p, v: o.inv ? -p.v : p.v })), { payFrom: o.payFrom, other }); };
       const preview = () => {
         $('#ipfw', sh).hidden = acc($('#ia', sh).value)?.type !== 'credito';
         const p = plan(); $('#iprev', sh).textContent = `Se registrarán ${p.add.length}, quedarán ${p.review.length} por revisar y se omitirán ${p.dups} ya registrados.`;
+        // Lo que se parece a algo registrado sin ser idéntico: se enseña con qué se emparejó, y puedes decir que es otro
+        $('#imat', sh).innerHTML = p.matched.length || other.size ? `<details${other.size ? ' open' : ''}><summary>${p.matched.length} se parecen a algo que ya registraste. Revísalos</summary>${[...p.matched, ...[...other].map(i => ({ row: i, date: parsed[i].date, desc: parsed[i].desc, v: parsed[i].v, new: true }))].sort((a, b) => a.row - b.row).map(m => `<label class="toggle"><span>${esc(m.desc || 'Sin descripción')} · ${M(Math.abs(m.v))}<br><small class="small">${dShort(m.date)}${m.new ? ' · se registrará como otro' : ` · es ${esc(m.with.desc || 'el tuyo')} del ${dShort(m.with.date)}`}</small></span><input type="checkbox" class="sw" data-same="${m.row}" aria-label="Ya lo tenía" ${m.new ? '' : 'checked'}></label>`).join('')}</details>` : '';
+        $$('[data-same]', sh).forEach(b => b.onchange = () => { b.checked ? other.delete(+b.dataset.same) : other.add(+b.dataset.same); preview(); });
       };
-      ['#ia', '#ipos', '#ipf'].forEach(q => $(q, sh).onchange = preview); preview();
+      ['#ia', '#ipos', '#ipf'].forEach(q => $(q, sh).onchange = () => { other.clear(); preview(); }); preview();
       $('#ig', sh).onclick = () => {
         const p = plan();
         const ids = Importer.applyImport(S, p);
-        const revIds = p.review.map(r => r.id);
         closeSheet(); rerender();
-        toast(`${ids.length} importados${p.review.length ? `, ${p.review.length} por revisar` : ''}${p.dups ? `, ${p.dups} ya registrados` : ''}`, ids.length || revIds.length ? () => { ids.forEach(id => C.deleteTx(S, id)); revIds.forEach(id => Inbox.dismissReview(S, id)); rerender(); } : null);
+        toast(`${ids.length} importados${p.review.length ? `, ${p.review.length} por revisar` : ''}${p.dups ? `, ${p.dups} ya registrados` : ''}`, ids.length || p.review.length ? () => { Importer.undoImport(S, p, ids); rerender(); } : null);
       };
     });
   };
