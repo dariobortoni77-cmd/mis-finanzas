@@ -616,7 +616,7 @@ export function available(s, date = todayStr()) {
       msiLater += c.msiLater;
       continue;
     }
-    if (a.block !== 'cotidiano') continue;
+    if (a.block !== 'cotidiano' || a.liq === 'congelada') continue; // a plazo: es tuyo, pero hoy no se puede usar
     if (a.type === 'debito' || a.type === 'efectivo' || a.type === 'ahorro') liquid += b[a.id];
   }
   const { pending, late } = matchRecurring(s, date, end), pend = [...late, ...pending], lateExp = r2(late.reduce((x, p) => x + p.amt, 0));

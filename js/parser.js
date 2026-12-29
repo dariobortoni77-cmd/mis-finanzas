@@ -148,7 +148,7 @@ export function parse(s, raw, base) {
     const qtyM = text.match(/(\d+(?:\.\d+)?)\s*(acciones|titulos|acc)/);
     return { ...out, kind: 'compra', ticker, amt: qtyM ? null : amt, qty: qtyM ? +qtyM[1] : null, acc: a?.id };
   }
-  if (ticker && /\b(vendi|ventas?)\b/.test(text)) {
+  if (ticker && /\b(vendi\w*|ventas?)\b/.test(text)) {
     // La casa que mencionas; si no, donde más títulos tienes
     const said = findAccount(s, text), all = holdings(s), most = heldAll(all, ticker), h = said?.type === 'inversion' ? heldAt(all, ticker, said.id) : most;
     const a = said?.type === 'inversion' ? said : h ? accs.find(a => a.id === h.acc) : accs.find(a => a.type === 'inversion');
