@@ -17,7 +17,7 @@ import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer }
 const { todayStr, monthOf, parseD, r2, uid, BLOCKS, ACC_TYPES, TRANSFER_SUBS, KIND_LABEL, INCOME_CATS } = C;
 
 // ================= Almacenamiento =================
-export const VERSION = '2.2.1';
+export const VERSION = '2.3';
 // Datos SIN cifrar de versiones anteriores: solo se leen una vez para migrarlos
 const KEY = 'mf-state-v1', SNAP = 'mf-snaps-v1', SKEY = 'mf-sync-v1';
 // Bóveda: metadatos (llaves envueltas, sin datos) y bloques cifrados con AES-GCM
@@ -493,10 +493,8 @@ function vHome() {
   ${(() => { const rv = Inbox.pendingReview(S); return rv.length ? `<div class="sec"><h2>Por revisar</h2><div class="list">${rv.map(r => `<div class="item rv"><button class="tx" data-rv="${esc(r.id)}"><b>${esc(r.text)}</b><span>${esc(dShort(r.date))} · ${esc(r.why)}</span></button><button class="icon-btn" data-rvx="${esc(r.id)}" aria-label="Descartar">×</button></div>`).join('')}</div><p class="small" style="margin-top:6px">Llegaron de tu atajo y les falta un dato. Tócalas para completarlas.</p></div>` : ''; })()}
   ${missing.length ? `<p class="note warn">Falta el saldo de ${missing.map(a => esc(a.name)).join(', ')}. Agrégalo en Movimientos → Cuentas para que este número sea exacto.</p>` : ''}
 
-  <div class="sec"><h2>Qué hacer hoy</h2>
-    ${recs.length ? `<div>${recs.map((r, i) => `<button class="rec" data-rec="${i}"><b><i class="dot ${r.kind}"></i>${esc(r.title)}</b><p>${esc(r.why)}</p><p class="act">${esc(r.action)}</p></button>`).join('')}</div>`
-      : `<div class="ok"><b>Todo en orden</b>No hay nada que requiera tu atención por ahora.</div>`}
-  </div>
+  ${CX.inicio()}
+  ${recs.length ? `<div class="sec"><h2>Avisos</h2><div>${recs.map((r, i) => `<button class="rec" data-rec="${i}"><b><i class="dot ${r.kind}"></i>${esc(r.title)}</b><p>${esc(r.why)}</p><p class="act">${esc(r.action)}</p></button>`).join('')}</div></div>` : ''}
   </div><div>
   <div class="sec"><h2>${esc(monthName(ym))} <button data-go="analisis">Análisis<span class="chev"></span></button></h2>
     <div class="stats">
@@ -526,6 +524,7 @@ function vHome() {
   </div></div>`;
 }
 function bHome(v) {
+  CX.bind(v);
   const recs = recommendations(S);
   $$('[data-rv]', v).forEach(b => b.onclick = () => { const r = S.review.find(x => x.id === b.dataset.rv); if (r.pre) return txSheet(null, '', { ...r.pre }, { onSaved: () => Inbox.dismissReview(S, r.id) }); txSheet(null, r.text, { date: r.date }, { base: r.date, onSaved: () => Inbox.dismissReview(S, r.id) }); });
   $$('[data-rvx]', v).forEach(b => b.onclick = () => { const id = b.dataset.rvx; Inbox.dismissReview(S, id); rerender(); toast('Descartado', () => { Inbox.restoreReview(S, id); rerender(); }); });
@@ -1453,7 +1452,14 @@ function reconSheet() {
 // ================= MOTOR DE RENDIMIENTOS =================
 const W3 = wealthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, txSheet, accSheet, acc, mark: (id, back) => DX.markSheet(id, back), mine: () => PX.mineSheet() });
 const DX = decisionsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, goPractice: () => GX.toleranceSheet() });
-const CX = growthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast });
+const CX = growthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, abre: corrige, dev: () => { let d = localStorage.getItem('mf-dev-v1'); if (!d) { d = C.uid(); localStorage.setItem('mf-dev-v1', d); } return d; } });
+// Lleva al lugar donde se corrige un dato
+function corrige(f = {}) {
+  const a = f.acc && acc(f.acc); if (a && ['saldo', 'conciliar', 'tasa', 'tarjeta'].includes(f.type)) return accSheet(a);
+  if (f.type === 'fijos') { const p = C.overdueRecurring(S, todayStr())[0]; return p ? lateSheet(p) : dispSheet(); }
+  if (f.type === 'tasa') return PX.mineSheet(); if (f.type === 'condiciones') return PX.cardsSheet(); if (['precio', 'dolar'].includes(f.type)) return priceSheet(); if (['isr', 'udi', 'inflacion'].includes(f.type)) return W3.paramSheet();
+  if (f.type === 'revisar') { location.hash = 'inicio'; return render(); } if (['inversion', 'dividendo'].includes(f.type)) return go('inv'); if (['fondo', 'indispensable'].includes(f.type)) return DX.wizard(0); go('mov');
+}
 const GX = guideUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, goLimits: () => DX.wizard(0) });
 const PX = productsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, accSheet, compareSheet: () => W3.compareSheet(), ratesSheet: () => W3.paramSheet(), cats: expCats });
 
