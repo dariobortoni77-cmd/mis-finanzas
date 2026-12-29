@@ -33,10 +33,13 @@ export function plan(s, accId, st, { payFrom = null } = {}) {
   if (!!st.card !== (acc.type === 'credito')) return { errs: ['El archivo se leyó como si fuera de otro tipo de cuenta.'] };
   const { from, to } = st, card = acc.type === 'credito', live = C.liveTx(s), mine = live.map(t => ({ t, v: effect(t, accId) })).filter(x => x.v), start = t => t.kind === 'ajuste' && t.sub === 'inicial', patch = t => t.kind === 'ajuste' && !/isr|comision/.test(t.sub || ''), zone = mine.filter(x => !start(x.t) && x.t.date >= addDays(from, -FAR) && x.t.date <= addDays(to, FAR));
   const rows = st.rows.map((r, i) => ({ ...r, i, key: importKey(accId, r) })), out = { acc: accId, from, to, same: [], add: [], ask: [], extra: [], notes: [...(st.warns || [])] };
+  // Sin saber si entró o salió: si ya tienes uno igual esos días, y solo en un sentido, es ese. Cada registro explica un solo renglón
+  { const tomado = new Set(); for (const r of rows) if (r.unsure) { const l = zone.filter(x => !patch(x.t) && !tomado.has(x.t.id) && cents(Math.abs(x.v)) === cents(Math.abs(r.v)) && Math.abs(diffDays(x.t.date, r.date)) <= NEAR).sort((a, b) => Math.abs(diffDays(a.t.date, r.date)) - Math.abs(diffDays(b.t.date, r.date))); if (l.length && new Set(l.map(x => Math.sign(x.v))).size === 1) { tomado.add(l[0].t.id); r.v0 = r.v; r.v = l[0].v; r.key = importKey(accId, r); } } }
   const real = zone.filter(x => !patch(x.t)); // un ajuste para cuadrar nunca es pareja de un movimiento del banco
   const link = pair(rows, real, NEAR, (r, x) => (x.t.imp === r.key ? 100 : 0) - Math.abs(diffDays(x.t.date, r.date)) * 2 + (alike(r.desc, x.t.desc || x.t.cat) ? 3 : 0)), used = new Set();
   rows.forEach((r, i) => { if (link[i] >= 0) { const x = real[link[i]]; used.add(x.t.id); out.same.push({ row: r, id: x.t.id, date: x.t.date }); } });
-  let rest = rows.filter((r, i) => link[i] < 0); const free = () => real.filter(x => !used.has(x.t.id)), ask = (r, type, text, options, more = {}) => out.ask.push({ id: `p${r.i}`, row: r, type, text, options, ...more });
+  // Primero se pregunta el sentido; lo demás (transferencia, devolución, posible repetido) depende de la respuesta
+  const incierto = rows.filter((r, i) => link[i] < 0 && r.unsure); let rest = rows.filter((r, i) => link[i] < 0 && !r.unsure); const free = () => real.filter(x => !used.has(x.t.id)), ask = (r, type, text, options, more = {}) => out.ask.push({ id: `p${r.i}`, row: r, type, text, options, ...more });
 
   // Mismo efecto, pero más lejos en días: probablemente es el mismo
   { const f = free(), l = pair(rest, f, FAR, (r, x) => -Math.abs(diffDays(x.t.date, r.date)) + (alike(r.desc, x.t.desc || x.t.cat) ? 4 : 0)); rest = rest.filter((r, i) => { if (l[i] < 0) return true; const x = f[l[i]]; used.add(x.t.id); ask(r, 'posible', `Hay uno igual registrado el ${x.t.date}. ¿Es el mismo?`, ['mismo', 'otro'], { tx: x.t.id }); return false; }); }
@@ -74,7 +77,8 @@ export function plan(s, accId, st, { payFrom = null } = {}) {
     if (p.add[0]) { put(r, p.add[0], p.add[0].kind === 'transfer' ? 'Entre tus cuentas' : ''); continue; }
     if (p.review[0]) { const v = p.review[0], k = seen[v.id] = (seen[v.id] || 0) + 1, id = k > 1 ? `${v.id}-${k}` : v.id; if (rev.has(id)) { out.same.push({ row: r, id: null, date: r.date, review: true }); continue; } ask(r, 'revisar', v.why, ['despues'], { review: { ...v, id } }); }
   }
-  if (rows.some(r => r.unsure)) for (const a of out.add.filter(a => a.row.unsure)) { out.add.splice(out.add.indexOf(a), 1); ask(a.row, 'signo', 'No se sabe si este dinero entró o salió.', ['omitir']); }
+  for (const r of incierto) { if (r.v0 != null) { r.v = r.v0; r.key = importKey(accId, r); } }
+  for (const r of incierto) ask(r, 'signo', 'El estado de cuenta no dice si este dinero entró o salió.', ['entro', 'salio', 'omitir'], { pista: RE.refund.test(norm(r.desc)) || /deposito|nomina|recibid|abono|\bsu pago\b/.test(norm(r.desc)) ? 'entro' : /compra|cargo|retiro|enviad|comision/.test(norm(r.desc)) ? 'salio' : null });
 
   // Lo que registraste y el banco no trae
   for (const x of zone) if (!used.has(x.t.id) && !taken.has(x.t.id) && x.t.date >= from && x.t.date <= to && !(card && x.t.msi > 1)) {
@@ -121,8 +125,8 @@ export function apply(s, p, { choices = {}, skip = [], confirmed = false } = {})
   if (p.errs?.length) return { errs: p.errs }; if (!confirmed) return { errs: ['Falta tu confirmación.'] };
   if (stampOf(s) !== p.stamp) return { errs: ['Tus movimientos cambiaron desde la vista previa. Vuelve a revisarla.'] };
   const bad = [...p.ask, ...p.extra].filter(a => choices[a.id] && !a.options.includes(choices[a.id])); if (bad.length) return { errs: ['Hay una respuesta que no corresponde.'] };
-  const undo = [], ids = [], no = new Set(skip), a = s.accounts.find(x => x.id === p.acc), left = [];
-  const add = (tx, r) => { const t = { ...tx, src: 'import', imp: r.key }, e = C.validateTx(s, t); if (e.length) { left.push({ r, why: e[0], pre: t }); return; } const id = C.addTx(s, t).id; ids.push(id); undo.push(() => C.deleteTx(s, id)); };
+  const sentido = [], undo = [], ids = [], no = new Set(skip), a = s.accounts.find(x => x.id === p.acc), left = [];
+  const add = (tx, r) => { const t = { ...tx, src: 'import', imp: r.key }; while (t.id && s.tx.some(x => x.id === t.id)) t.id += 'x'; /* dos iguales son dos: con el mismo identificador, al sincronizar quedaría una */ const e = C.validateTx(s, t); if (e.length) { left.push({ r, why: e[0], pre: t }); return; } const id = C.addTx(s, t).id; ids.push(id); undo.push(() => C.deleteTx(s, id)); };
   const del = id => { C.deleteTx(s, id); undo.push(() => C.restoreTx(s, id)); }, edit = (id, x) => { const was = Object.fromEntries(Object.keys(x).map(k => [k, s.tx.find(t => t.id === id)[k]])); C.updateTx(s, id, x); undo.push(() => C.updateTx(s, id, was)); };
   for (const x of p.add) if (!no.has(x.id)) add(x.tx, x.row);
   for (const x of p.ask) {
@@ -131,13 +135,16 @@ export function apply(s, p, { choices = {}, skip = [], confirmed = false } = {})
     else if (c === 'corregir') { const t = s.tx.find(q => q.id === x.tx); edit(x.tx, { amt: t.kind === 'ajuste' ? x.row.v : Math.abs(x.row.v), imp: x.row.key }); }
     else if (c === 'transferencia') { del(x.tx); add(x.tx0, x.row); }
     else if (['devolucion', 'reembolso', 'gasto'].includes(c)) add(x.tx0, x.row);
+    else if (c === 'entro' || c === 'salio') { const row = { ...x.row, unsure: false, v: (c === 'entro' ? 1 : -1) * Math.abs(x.row.v) }; row.key = importKey(p.acc, row); sentido.push(row); }
     else if (c === 'otro') { const q = planImport({ ...s, tx: [], review: [] }, p.acc, [x.row]); if (q.add[0]) add(q.add[0], x.row); else left.push({ r: x.row, why: q.review[0]?.why || x.text, pre: q.review[0]?.pre }); }
     else left.push({ r: x.row, why: x.text, pre: x.review?.pre || x.tx0, id: x.review?.id });
   }
+  // Con el sentido ya dicho sigue el camino de siempre; si aun así es dudoso, a Por revisar. De uno en uno: dos iguales son dos
+  for (const row of sentido) { const q = planImport({ ...s, tx: [], review: [] }, p.acc, [row]); if (q.add[0]) add(q.add[0], row); else left.push({ r: row, why: q.review[0]?.why || 'Revisa qué es.', pre: q.review[0]?.pre }); }
   for (const x of p.extra) if (choices[x.id] === 'borrar') del(x.tx);
   // Sin respuesta: a "Por revisar", para que no se pierda ni se invente
   s.review ||= []; const have = new Set(s.review.map(r => r.id));
-  for (const { r, why, pre, id } of left) { const amt = r2(Math.abs(r.v)); let k = id || `con-${hash(r.key)}`, n = 2; const k0 = k; while (have.has(k)) k = `${k0}-${n++}`; have.add(k); s.review.push({ id: k, text: `${r.desc || 'Sin descripción'} · ${r.v < 0 ? '−' : '+'}${money(amt)}`, date: r.date, at: Date.parse(r.date + 'T12:00:00'), why, src: 'import', pre: { kind: r.v < 0 ? 'gasto' : 'ingreso', acc: p.acc, ...pre, date: r.date, desc: String(r.desc || '').slice(0, 80), src: 'import', imp: r.key, amt }, upd: C.now() }); undo.push(() => { const q = s.review.find(q => q.id === k); if (q) { q.del = C.now(); q.upd = q.del; } }); }
+  for (const { r, why, pre, id } of left) { const amt = r2(Math.abs(r.v)); let k = id || `con-${hash(r.key)}`, n = 2; const k0 = k; while (have.has(k)) k = `${k0}-${n++}`; have.add(k); s.review.push({ id: k, text: `${r.desc || 'Sin descripción'} · ${r.v < 0 ? '−' : '+'}${money(amt)}`, date: r.date, at: Date.parse(r.date + 'T12:00:00'), why, src: 'import', pre: { kind: r.v < 0 ? 'gasto' : 'ingreso', acc: p.acc, ...pre, date: r.date, desc: String(r.desc || '').slice(0, 80), src: 'import', imp: r.key, amt, ...(pre?.id && pre.rev !== k ? { id: `imx-${k}-r`, rev: k } : {}) }, upd: C.now() }); undo.push(() => { const q = s.review.find(q => q.id === k); if (q) { q.del = C.now(); q.upd = q.del; } }); }
   const mine = booked(s, p.acc, p.to), dif = p.fin == null ? null : r2(p.fin - mine), key = `estado:${p.acc}:${p.to}`, was = R.cfg(s, key), wasAt = R.cfgDate(s, key);
   R.setCfg(s, key, { from: p.from, to: p.to, ini: p.ini, fin: p.fin, n: p.rowsTotal, dif }); undo.push(() => R.setCfg(s, key, was, wasAt || C.todayStr()));
   if (p.fin != null && a.type !== 'inversion' && !(a.reported?.date > p.to)) { const old = a.reported; a.reported = { amt: r2(p.fin - later(s, p.acc, p.to)), date: p.to }; a.upd = C.now(); undo.push(() => { if (old) a.reported = old; else delete a.reported; a.upd = C.now(); }); }

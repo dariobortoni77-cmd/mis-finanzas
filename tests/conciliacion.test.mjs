@@ -39,6 +39,35 @@ await t('PDF: columnas por posición, descripción en dos renglones, cambio de a
   assert.throws(() => E.fromPdf([]), /escaneada/);
 });
 
+// Una tabla con descripciones de varios renglones. va: dónde queda la fecha (0 arriba, .5 centro, 1 abajo); esp: espacio entre movimientos
+const tabla = (movs, { va = 0, esp = 6, cab = ['Fecha', 'Concepto', 'Retiros', 'Depósitos', 'Saldo'], xs = [20, 80, 320, 420, 520], alto = 600, page = 1, y = 60, pie = null } = {}) => {
+  const out = [], put = (text, x, y, der) => text && out.push({ page, x: der ? x - text.length * 5 : x, y, w: text.length * 5, text }), head = () => { cab.forEach((h, j) => put(h, xs[j], y, j > 1)); y += 20; }; head();
+  for (const [fecha, desc, ...m] of movs) { const d = [].concat(desc), y0 = y + (d.length - 1) * 12 * va, l = []; if (y + d.length * 12 > alto) { if (pie) put(pie, 20, alto + 40); page++; y = 60; if (pie) put('Estado de cuenta inventado', 200, 20); head(); } const b = y + (d.length - 1) * 12 * va; put(fecha, xs[0], b); m.forEach((v, j) => put(v, xs[j + 2], b, true)); d.forEach((t, i) => put(t, xs[1], y + i * 12)); y += d.length * 12 + esp; }
+  if (pie) put(pie, 20, alto + 40); return out;
+}, dos = n => n.toLocaleString('en-US', { minimumFractionDigits: 2 }), PER = { page: 1, x: 20, y: 20, w: 200, text: 'Periodo del 01/11/2026 al 30/11/2026' };
+await t('PDF: descripciones de 1 a 4 renglones, arriba, al centro o abajo, con pie de página: cada texto con su movimiento', () => {
+  let z = 5; const q = k => (z = (z * 48271) % 2147483647) % k; for (const va of [0, .5, 1]) for (const esp of [0, 6]) for (let g = 0; g < 12; g++) { let bal = 9e5; const M = Array.from({ length: 60 }, (_, i) => { const v = (1 + q(9e5)) / 100; bal = C.r2(bal - v); return [`${C.pad(1 + Math.floor(i / 2.1))}/11/2026`, Array.from({ length: 1 + q(4) }, (_, j) => `TEXTO ${i} PARTE ${j}`), dos(v), '', dos(bal)]; }), o = E.fromPdf([PER, ...tabla(M, { va, esp, pie: 'Banco Ficticio, atención a clientes' })]); assert.equal(o.rows.length, 60); o.rows.forEach((r, i) => { assert.equal(r.v, -E.money(M[i][2])); const bien = r.desc === M[i][1].join(' '); assert.ok(bien || r.duda, `${va} ${esp}: ${r.desc}`); if (esp) assert.ok(bien, `${va}: ${r.desc}`); }); assert.equal(o.warns.some(w => w.k === 'descripciones'), o.rows.some(r => r.duda)); }
+});
+await t('PDF de tarjeta: a meses cuenta lo que te cobran este mes, no el total; un pago sin signo se pregunta', () => {
+  const cab = ['Fecha', 'Descripción', 'Monto original', 'Saldo pendiente', 'Pago requerido', 'Núm. de pago'], xs = [20, 80, 300, 390, 480, 560];
+  const a = E.fromPdf([PER, ...tabla([['05/10/2026', 'MUEBLES', '$6,000.00', '$3,500.00', '$500.00', '5 de 12']], { cab, xs })], { card: true }); assert.deepEqual(a.rows.map(r => [r.v, r.desc]), [[-500, 'MUEBLES 5 de 12']]);
+  const b = E.fromPdf([PER, ...tabla([['05/10/2026', 'MUEBLES', '$6,000.00', '$3,500.00'], ], { cab: cab.slice(0, 4), xs }), ...tabla([['06/11/2026', 'CAFE', '50.00'], ['07/11/2026', 'SU PAGO GRACIAS', '900.00']], { cab: ['Fecha', 'Descripción', 'Importe'], xs, y: 200 })], { card: true }); assert.deepEqual(b.rows.map(r => [r.v, !!r.unsure]), [[-50, false], [-900, true]]); assert.ok(b.warns.some(w => w.k === 'meses'));
+});
+await t('PDF sin signos: lo dicen las secciones o los totales si hay una sola forma; si no, se pregunta uno por uno', () => {
+  const T = (y, text, v) => ({ page: 1, x: 20, y, w: 100, text }), cab = ['Fecha', 'Concepto', 'Importe'], M = [['03/11/2026', 'UNO', '100.00'], ['04/11/2026', 'DOS', '250.00'], ['05/11/2026', 'TRES', '75.50']];
+  const tot = (a, b) => [T(300, 'Total de cargos'), { page: 1, x: 300, y: 300, w: 40, text: a }, T(320, 'Total de abonos'), { page: 1, x: 300, y: 320, w: 40, text: b }];
+  assert.deepEqual(E.fromPdf([PER, ...tabla(M, { cab }), ...tot('175.50', '250.00')]).rows.map(r => r.v), [-100, 250, -75.5]);
+  const w = E.fromPdf([PER, ...tabla([['03/11/2026', 'UNO', '100.00'], ['04/11/2026', 'DOS', '100.00']], { cab }), ...tot('100.00', '100.00')]); assert.equal(w.rows.filter(r => r.unsure).length, 2); // no se sabe cuál es cuál
+  assert.ok(E.fromPdf([PER, ...tabla([['03/11/2026', 'UNO', '100.00', '']]), ...tot('150.00', '0.00')]).warns.some(x => x.k === 'totales'));
+  const sec = E.fromPdf([PER, T(40, 'Retiros'), ...tabla(M.slice(0, 2), { cab }), T(160, 'Depósitos'), ...tabla(M.slice(2), { cab, y: 180 })]); assert.deepEqual(sec.rows.map(r => r.v), [-100, -250, 75.5]);
+  const s = base(); g(s, '2026-11-04', 250, 'Dos'); const o = E.fromPdf([PER, ...tabla([...M, ['06/11/2026', 'CUATRO', '100.00'], ['03/11/2026', 'UNO', '100.00']], { cab })]), p = Q.plan(s, 'd', o); assert.equal(p.errs.length, 0); assert.equal(p.same.length, 1); assert.equal(by(p, 'signo').length, 4); assert.equal(p.balance.left ?? 0, 0);
+  const ch = Object.fromEntries(by(p, 'signo').map(a => [a.id, a.row.desc === 'TRES' ? 'entro' : 'salio'])), r = Q.apply(s, p, { confirmed: true, choices: ch }); assert.equal(C.balances(s).d + s.review.reduce((a, x) => a + (x.pre.kind === 'ingreso' ? 1 : -1) * x.pre.amt, 0), 10000 - 250 - 300 + 75.5); assert.equal(r.ids.length + r.review, 4); assert.equal(new Set(s.tx.map(t => t.id)).size, s.tx.length);
+  const o2 = E.fromPdf([PER, ...tabla([...M, ['06/11/2026', 'CUATRO', '100.00'], ['03/11/2026', 'UNO', '100.00']], { cab })]), p2 = Q.plan(s, 'd', o2); assert.equal(p2.add.length, 0); assert.ok(by(p2, 'signo').length <= s.review.length); r.undo(); assert.equal(C.balances(s).d, 9750);
+  const p3 = Q.plan(s, 'd', o2); Q.apply(s, p3, { confirmed: true }); assert.equal(C.balances(s).d, 9750); assert.equal(s.review.filter(r => !r.del).length, 4); // sin contestar no se registra ni se pierde
+});
+await t('dos iguales sin sentido claro: contestadas o por revisar, siguen siendo dos con identificador propio', () => {
+  for (const desc of ['CAFE', 'SPEI ENVIADO']) for (const c of ['salio', 'entro', null]) { const s = base(), o = E.fromPdf([PER, ...tabla([['03/11/2026', desc, '100.00'], ['03/11/2026', desc, '100.00']], { cab: ['Fecha', 'Concepto', 'Importe'] })]), p = Q.plan(s, 'd', o); Q.apply(s, p, { confirmed: true, choices: c ? { p0: c, p1: c } : {} }); const ids = [...s.tx.map(t => t.id), ...s.review.map(r => r.pre.id).filter(Boolean)]; assert.equal(new Set(ids).size, ids.length, `${desc} ${c}`); assert.equal(s.tx.length + s.review.length, 4); const m = merge(JSON.parse(JSON.stringify(s)), JSON.parse(JSON.stringify(s))); assert.equal(m.tx.length + m.review.length, 4); }
+});
 await t('faltantes, ya registrados, monto distinto y fechas corridas', () => {
   const s = base(); g(s, '2026-11-03', 85.5, 'Café'); g(s, '2026-11-10', 540, 'Cena Farolito'); g(s, '2026-11-15', 300, 'Gasolina');
   const p = Q.plan(s, 'd', st([['04/11/2026', 'CAFE CENTRO', -85.5], ['10/11/2026', 'EL FAROLITO', -600], ['20/11/2026', 'GASOLINERA', -300], ['22/11/2026', 'SUPER NUEVO', -450]], { ...NOV, ini: 10000 }));

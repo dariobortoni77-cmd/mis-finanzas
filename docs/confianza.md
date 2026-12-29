@@ -46,7 +46,7 @@ La revisión semanal hace como máximo cinco preguntas y 180 segundos **estimado
 | CSV y texto | Lee separadores, fechas, montos y encabezados variados |
 | Excel `.xlsx` | Lee sin programas adicionales |
 | Excel antiguo `.xls` | No lo lee; dice cómo convertirlo |
-| PDF | 408 de 408 fechas y montos correctos en 8 PDF inventados con 4 diseños; 4 descripciones mezcladas en saltos de página. Requiere agregar pdf.js (1.7 MB, licencia Apache 2.0) |
+| PDF | Ver `docs/lector-pdf.md`. Requiere agregar pdf.js (1.7 MB, licencia Apache 2.0) |
 | PDF escaneado | No |
 
 ### Instituciones
