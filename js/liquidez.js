@@ -15,7 +15,9 @@ export const LARGO = 95;                          // 60 días de retraso más el
 
 // Gasto indispensable de un día que no está ya entre tus fijos. null = no se sabe
 export const diarioDe = (s, z) => (z.need == null ? null : pos(r2(z.need - DI.fijosIndispensables(s))) / 30.4);
-const ingresos = (s, a, b) => C.matchRecurring(s, a, b).pending.filter(p => p.r.kind === 'ingreso').map(p => ({ id: p.r.id, date: p.date, amt: p.amt, name: p.r.name }));
+const todos = (s, a, b) => C.matchRecurring(s, a, b).pending.filter(p => p.r.kind === 'ingreso').map(p => ({ id: p.r.id, date: p.date, amt: p.amt, name: p.r.name, acc: p.r.acc }));
+// Solo los que llegan a tu cuenta de gastos. Lo que entra a otra cuenta hay que pasarlo primero, y lo de tu negocio no es dinero personal
+const ingresos = (s, a, b) => todos(s, a, b).filter(p => DI.aGastos(s, p.acc)), aAhorro = (s, a, b) => todos(s, a, b).filter(p => !DI.aGastos(s, p.acc) && C.blockOf(s, p.acc) !== 'negocio' && s.accounts.find(q => q.id === p.acc)?.liq !== 'congelada');
 
 // ---------- Lo que se puede comprometer hoy ----------
 // menos: reparto que no cuenta como dinero con destino (el del ingreso que se está repartiendo). llega: ese ingreso. movido: la parte que ya pasó a tu cuenta de gastos
@@ -36,6 +38,11 @@ export function liquidez(s, { asOf = todayStr(), z = B.situation(s, asOf), menos
 export function respaldo(lay) { const q = f => sum(lay.rows.filter(r => r.liquid && !r.ticker && f(r)), r => r.amt); return { fondo: pos(q(r => r.purpose === 'emergencia')), ahorro: pos(q(r => r.block !== 'cotidiano' && ['libre', 'oportunidad'].includes(r.purpose))) }; }
 // Lo que tu cuenta de gastos puede poner hoy en una inversión: lo libre y lo que ya apartaste ahí para oportunidades, menos lo que falte para tus pagos
 export const comprometible = (s, lay = K.layers(s), l = liquidez(s)) => pos(r2(l.hoy + sum(lay.rows.filter(r => r.liquid && r.block === 'cotidiano' && r.purpose === 'oportunidad'), r => r.amt) - l.falta));
+// Para un gasto tuyo: lo que queda después de lo que vence antes de tu próximo ingreso, aunque caiga en el mes siguiente
+export function gastable(s, lay = K.layers(s), asOf = todayStr()) {
+  const fm = C.monthEnd(C.monthOf(asOf)), l = [...ingresos(s, addDays(asOf, 1), addDays(asOf, DIAS)).map(p => ({ date: p.date, x: -p.amt })), ...C.matchRecurring(s, asOf, addDays(asOf, DIAS)).pending.filter(p => p.r.kind === 'gasto' && p.date > fm && s.accounts.find(a => a.id === p.r.acc)?.type !== 'credito').map(p => ({ date: p.date, x: p.amt }))].sort((a, b) => a.date.localeCompare(b.date) || b.x - a.x); let van = 0, max = 0; for (const p of l) { van = r2(van + p.x); max = Math.max(max, van); }
+  return pos(r2(sum(lay.rows.filter(r => r.liquid && r.block === 'cotidiano' && K.SPEND.includes(r.purpose)), r => r.amt) - max));
+}
 // Lo que falta hoy y no cubre tu fondo: esa parte de tu ahorro no debe quedar amarrada ni en riesgo
 export const amarra = l => pos(r2(l.falta - l.respaldo.fondo));
 
@@ -47,12 +54,14 @@ export function ruta(s, { asOf = todayStr(), l = liquidez(s, { asOf }), dias = L
   for (const { a, parte } of cards) for (let k = 1; k <= dias; k++) pon(DI.cobro(a, addDays(asOf, k)), -l.diario * parte, `Indispensables con ${a.name}`);
   for (const p of ingresos(s, asOf, fin)) if (p.id !== sin) pon(addDays(p.date, retraso), p.amt, p.name);
   // Lo atrasado no se cuenta: ya falló su fecha y no se sabe si llegará
+  const fuera = {}; for (const p of aAhorro(s, asOf, fin)) if (p.id !== sin) { const d = addDays(p.date, retraso); fuera[d] = r2((fuera[d] || 0) + p.amt); } // llega a otra cuenta tuya: sirve de respaldo desde ese día
+  let resp = r2(l.respaldo.fondo + l.respaldo.ahorro), falta = 0;
   let v = r2(l.existe - l.destino), min = { amt: v, date: asOf }, rojo = v < -.01 ? asOf : null, causa = [], sale = {}; for (let k = 0; k <= dias; k++) {
     const d = addDays(asOf, k); if (k && enCaja) { v -= enCaja; sale['Gastos indispensables'] = (sale['Gastos indispensables'] || 0) + enCaja; }
     for (const e of (ev[d] || []).slice().sort((a, b) => b.x - a.x)) { v += e.x; if (e.x < 0) sale[e.name] = (sale[e.name] || 0) - e.x; }
-    v = r2(v); if (v < -.01 && !rojo) rojo = d; if (v < min.amt) { min = { amt: v, date: d }; causa = Object.entries(sale).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, amt]) => ({ name, amt: r2(amt) })); }
+    v = r2(v); resp = r2(resp + (fuera[d] || 0)); falta = Math.max(falta, r2(-v - resp)); if (v < -.01 && !rojo) rojo = d; if (v < min.amt) { min = { amt: v, date: d }; causa = Object.entries(sale).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, amt]) => ({ name, amt: r2(amt) })); }
   }
-  const deficit = pos(-min.amt), fondo = Math.min(deficit, l.respaldo.fondo), ahorro = Math.min(r2(deficit - fondo), l.respaldo.ahorro), falta = pos(r2(deficit - fondo - ahorro));
+  const deficit = pos(-min.amt), fondo = Math.min(pos(r2(deficit - falta)), l.respaldo.fondo), ahorro = pos(r2(deficit - falta - fondo));
   return { retraso, sin, gasto, rojo, min, deficit, causa, fondo: r2(fondo), ahorro: r2(ahorro), falta, nivel: !(deficit > 0) ? 'alcanza' : falta > 0 ? 'no_alcanza' : ahorro > 0 ? 'con_ahorro' : 'con_fondo' };
 }
 const corta = d => { const [, m, x] = d.split('-'); return `${+x} ${['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][m - 1]}`; };
@@ -67,8 +76,8 @@ export function imprevisto(s, asOf = todayStr(), z = B.situation(s, asOf)) {
   return l.length >= 10 ? { amt: g.amt, why: `Tu gasto no fijo más grande en un año: ${g.desc || g.cat}.` } : z.need ? { amt: z.need, why: 'Un mes de gastos indispensables: todavía no hay historia suficiente.' } : { amt: 0, why: 'No se sabe cuánto gastas.' };
 }
 export function pruebas(s, { asOf = todayStr(), l = liquidez(s, { asOf }), gasto = null } = {}) {
-  const im = gasto > 0 ? { amt: gasto, why: 'El monto que escribiste.' } : imprevisto(s, asOf, l.z), porMes = {}; for (const p of ingresos(s, asOf, addDays(asOf, LARGO))) (porMes[p.id] ||= { id: p.id, name: p.name, amt: 0 }).amt += p.amt; const fuentes = Object.values(porMes).sort((a, b) => b.amt - a.amt), q = o => { const r = ruta(s, { asOf, l, ...o }); return { ...r, text: explica(r) }; };
+  const im = gasto > 0 ? { amt: gasto, why: 'El monto que escribiste.' } : imprevisto(s, asOf, l.z), porMes = {}; for (const p of [...ingresos(s, asOf, addDays(asOf, LARGO)), ...aAhorro(s, asOf, addDays(asOf, LARGO))]) (porMes[p.id] ||= { id: p.id, name: p.name, amt: 0 }).amt += p.amt; const fuentes = Object.values(porMes).sort((a, b) => b.amt - a.amt), q = o => { const r = ruta(s, { asOf, l, ...o }); return { ...r, text: explica(r) }; };
   const rows = [{ id: 'a_tiempo', label: 'Todo llega a tiempo', ...q({}) }, ...(fuentes.length ? RETRASOS.map(d => ({ id: 'retraso' + d, label: `Tus ingresos se retrasan ${d} días`, ...q({ retraso: d }) })) : []), ...fuentes.map(f => ({ id: 'sin:' + f.id, label: `Pierdes ${f.name}`, ...q({ sin: f.id }) }))];
   if (im.amt > 0) { rows.push({ id: 'gasto', label: `Un gasto inesperado de ${$(im.amt)}`, ...q({ gasto: im.amt }) }); if (fuentes.length) rows.push({ id: 'gasto30', label: 'Ese gasto y 30 días de retraso', ...q({ gasto: im.amt, retraso: 30 }) }); }
-  return { l, rows, imprevisto: im, fuentes, sabe: l.sabe, avisos: [l.sabe ? null : 'No se sabe cuánto gastas en lo indispensable: solo se cuentan tus pagos conocidos.', fuentes.length ? null : 'No tienes ingresos fijos registrados: no se cuenta con ninguno.', ...l.atrasado.map(p => `${p.name} debía llegar el ${corta(p.date)} y no está registrado. No se cuenta con él.`)].filter(Boolean) };
+  return { l, rows, imprevisto: im, fuentes, sabe: l.sabe, avisos: [l.sabe ? null : 'No se sabe cuánto gastas en lo indispensable: solo se cuentan tus pagos conocidos.', fuentes.length ? null : 'No tienes ingresos fijos registrados: no se cuenta con ninguno.', ...[...new Map(todos(s, asOf, addDays(asOf, LARGO)).filter(p => !DI.aGastos(s, p.acc)).map(p => [p.id, p])).values()].map(p => `${p.name} llega a ${C.blockOf(s, p.acc) === 'negocio' ? 'tu negocio' : 'otra cuenta'}: no paga tus gastos hasta que lo pases a tu cuenta diaria.`), ...l.atrasado.map(p => `${p.name} debía llegar el ${corta(p.date)} y no está registrado. No se cuenta con él.`)].filter(Boolean) };
 }
