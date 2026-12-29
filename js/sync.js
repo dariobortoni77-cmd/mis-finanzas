@@ -160,6 +160,11 @@ export function mergeWealth(a, b, piso = 0, anota = null) {
   out.cfg = cfg;
   return out;
 }
+// Si divides una compra aquí y la cambias completa en el otro dispositivo, queda la versión más reciente: sus partes sueltas no se suman encima
+function sinSueltas(tx) {
+  if (!tx.some(t => t.de && !t.del)) return tx; const m = new Map(tx.map(t => [t.id, t]));
+  return tx.map(t => { const p = t.de && !t.del && m.get(t.de); if (!p || p.grp === t.grp) return t; const at = Math.max(t.upd || 0, p.upd || 0) + 1; return { ...t, del: at, upd: at }; });
+}
 export function merge(local, remote) {
   if (!remote) return local;
   if (!local) return remote;
@@ -173,7 +178,7 @@ export function merge(local, remote) {
   const older = newer === remote ? local : remote;
   const out = { ...older, ...newer };
   // Se respeta el orden de lo ya subido: si cada dispositivo pusiera primero lo suyo, nunca dejarían de subir
-  out.tx = unionBy(remote.tx, local.tx, pickTx);
+  out.tx = sinSueltas(unionBy(remote.tx, local.tx, pickTx));
   const preferNewer = (x, y) => (newer === remote ? x : y);
   // Cuentas, fijos, metas y pendientes: gana la edición más reciente de CADA elemento
   // y, si los dos lados la editaron, dato por dato. Lo que ambos cambiaron distinto queda anotado en wealth.cfg['choque:…']

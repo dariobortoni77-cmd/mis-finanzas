@@ -66,9 +66,15 @@ function cuentaDe(s, c) {
   const w = a => norm(`${a.name} ${a.inst || ''}`).split(/[^a-z0-9ñ]+/).filter(q => q.length > 1 && !/^(tarjeta|credito|debito|cuenta|de|la|el|banco)$/.test(q)), l = vivas.map(a => ({ a, n: new Set(w(a).filter(q => new RegExp(`(^|[^a-z0-9ñ])${q}([^a-z0-9ñ]|$)`).test(t))).size })).filter(q => q.n).sort((x, y) => y.n - x.n);
   return l.length && (l.length === 1 || l[0].n > l[1].n) ? l[0].a.id : null; // dos que podrían ser: se pregunta
 }
+// Tu propia costumbre en ese comercio, por nombre exacto. Una corrección tuya cuenta enseguida: mandan las dos últimas si coinciden; si no hay mayoría, se pregunta.
+// Solo sugiere categoría: no toca presupuestos, límites ni lo que marcaste como indispensable
+export function costumbre(s) {
+  const m = new Map(); for (const t of C.liveTx(s)) if (['gasto', 'reembolso'].includes(t.kind) && t.cat && !t.grp) { const k = norm(t.merch || t.desc); if (k) m.has(k) ? m.get(k).push(t) : m.set(k, [t]); }
+  return lugar => { const l = (m.get(norm(lugar)) || []).sort((a, b) => a.date.localeCompare(b.date) || (a.upd || a.ts || 0) - (b.upd || b.ts || 0)).slice(-10).map(t => t.cat); if (!l.length) return null; const n = q => l.filter(x => x === q).length, u = l.at(-1), cat = l.length === 1 || u === l.at(-2) ? u : [...new Set(l)].find(q => n(q) * 2 > l.length); return cat ? { cat, n: n(cat), de: l.length } : { cat: null, de: l.length }; };
+}
 // Captura -> borrador del movimiento, con lo que falta. No adivina: lo que no se sabe se pregunta
-export function entiende(s, c) {
-  const at = Date.parse(c.fecha), date = /^\d{4}-\d\d-\d\d/.test(c.fecha) ? c.fecha.slice(0, 10) : ymd(new Date(at)), aviso = ['aviso', 'correo', 'sms'].includes(c.origen), libre = c.texto || '', falta = [], notas = [];
+export function entiende(s, c, usual = costumbre(s)) {
+  const at = Date.parse(c.fecha), date = /^\d{4}-\d\d-\d\d/.test(c.fecha) ? c.fecha.slice(0, 10) : ymd(new Date(at)), aviso = ['aviso', 'correo', 'sms'].includes(c.origen), libre = c.texto || '', falta = [], notas = []; let sug = null;
   const libreAtajo = libre && !aviso && !c.monto, p = libreAtajo ? parse(s, libre, date) : null, crudo = c.monto || (aviso ? montoEn(libre) : ''), cur = moneda(crudo || (libreAtajo ? libre : '')), lugar = c.comercio || (aviso ? lugarEn(libre) : ''), n = p ? p.amt : cifra(crudo);
   const tx = { kind: 'gasto', amt: n == null ? null : Math.abs(n) || null, date: p?.date || date, desc: (lugar || (libreAtajo ? libre : '')).slice(0, 80), cat: c.categoria ? clave(s, c.categoria) : null, merch: lugar.slice(0, 80) || null, hora: c.fecha.match(/T(\d\d:\d\d)/)?.[1] || null, acc: cuentaDe(s, c) };
   if (p) { if (p.kind !== 'gasto' && p.kind !== 'reembolso') { for (const k of ['kind', 'cat', 'acc', 'to', 'sub', 'recur', 'ticker', 'qty']) if (p[k] != null) tx[k] = p[k]; } else { tx.kind = p.kind; tx.cat ||= p.confidence === 'baja' ? null : p.cat; tx.acc ||= nombrada(s, libre) || null; if (p.recur) tx.recur = p.recur; } }
@@ -77,10 +83,10 @@ export function entiende(s, c) {
   if (aviso && c.texto === DUDA) { estado = 'duda'; notas.push('No quedó claro si fue una compra.'); }
   if (estado === 'rechazada') notas.push('El banco dice que no pasó.'); if (estado === 'cancelada') notas.push('Se canceló: revisa si la compra sigue pendiente.');
   if (cur !== 'MXN') { notas.push(`Fue en ${cur}: escribe los pesos que te cobró el banco.`); tx.amt = null; }
-  if (['gasto', 'reembolso'].includes(tx.kind)) { if (!tx.cat && lugar) { const q = parse(s, `gasté 1 en ${lugar.toLowerCase()}`, date); if (q.confidence === 'alta' && q.kind === 'gasto') tx.cat = q.cat; } if (tx.cat) tx.cat = clave(s, tx.cat); }
+  if (['gasto', 'reembolso'].includes(tx.kind)) { if (tx.cat) sug = c.categoria ? { por: 'elegida' } : { por: 'texto' }; else if (lugar) { const u = usual(lugar); if (u) { tx.cat = u.cat; if (u.cat) sug = { por: 'costumbre', n: u.n, de: u.de }; else notas.push('En este comercio has usado varias categorías.'); } else { const q = parse({ ...s, learn: {} }, `gasté 1 en ${lugar.toLowerCase()}`, date); if (q.confidence === 'alta' && q.kind === 'gasto') { tx.cat = q.cat; sug = { por: 'nombre' }; } } } if (tx.cat) tx.cat = clave(s, tx.cat); }
   if (!(tx.amt > 0)) falta.push('monto'); if (!tx.acc) falta.push('cuenta'); if (['gasto', 'reembolso'].includes(tx.kind) && !tx.cat) falta.push('categoria');
   for (const k in tx) if (tx[k] == null) delete tx[k];
-  return { tx, falta, notas, estado, cur, orig: cur !== 'MXN' ? n : null, at };
+  return { tx, falta, notas, estado, sug: tx.cat ? sug : null, cur, orig: cur !== 'MXN' ? n : null, at };
 }
 // Solo cuenta si la dijiste: la que Norte supone por costumbre se pregunta
 const nombrada = (s, texto) => { const t = norm(texto), a = cuentaDe(s, { tarjeta: texto }); if (a) return a; const de = /\befectivo\b/.test(t) ? 'efectivo' : /\bcredito\b/.test(t) ? 'credito' : /\bdebito\b/.test(t) ? 'debito' : null, l = de ? s.accounts.filter(q => !q.archived && q.type === de) : []; return l.length === 1 ? l[0].id : null; };
@@ -105,7 +111,7 @@ const grupos = l => { const g = new Map(), out = []; for (const t of l) { const 
 const abiertas = s => s.review.filter(r => r.cap && !r.del && !vivo(s, r.id)).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
 // Cada pendiente con su borrador al día, lo que falta y a cuál se parece. "listo" = se puede confirmar junto con otras
 export function pendientes(s) {
-  const l = abiertas(s).map(r => { const e = entiende(s, { id: r.id, ...r.cap }), tx = { ...e.tx, ...r.edit }; return { id: r.id, origen: r.cap.origen, at: r.at, tx, falta: ['monto', 'cuenta', 'categoria'].filter(k => (k === 'monto' ? !(tx.amt > 0) : k === 'cuenta' ? !tx.acc : ['gasto', 'reembolso'].includes(tx.kind) && !tx.cat)), notas: e.notas, estado: e.estado, cur: e.cur, orig: e.orig, sonDos: r.sonDos || [] }; });
+  const usual = costumbre(s), l = abiertas(s).map(r => { const e = entiende(s, { id: r.id, ...r.cap }, usual), tx = { ...e.tx, ...r.edit }; return { id: r.id, origen: r.cap.origen, at: r.at, tx, falta: ['monto', 'cuenta', 'categoria'].filter(k => (k === 'monto' ? !(tx.amt > 0) : k === 'cuenta' ? !tx.acc : ['gasto', 'reembolso'].includes(tx.kind) && !tx.cat)), notas: e.notas, estado: e.estado, sug: r.edit?.cat ? null : e.sug, tarjeta: r.cap.tarjeta || null, cur: e.cur, orig: e.orig, sonDos: r.sonDos || [] }; });
   const caps = l.map(p => ({ ...p.tx, id: p.id, amt: p.orig ?? p.tx.amt, cur: p.cur, at: p.at, origen: p.origen })), de = r => s.review.find(q => q.id === r);
   // Lo ya resuelto como "es la misma" no vuelve a explicar otra captura
   const usados = new Set(s.review.filter(r => r.cap && r.con).map(r => r.con + '|' + r.cap.origen)), min = l.length ? addDays(l.reduce((m, p) => (p.tx.date < m ? p.tx.date : m), l[0].tx.date), -4) : '9999', otros = grupos(C.liveTx(s).filter(t => t.date >= min && ['gasto', 'reembolso', 'ingreso'].includes(t.kind))).map(t => ({ id: t.id, kind: t.kind, amt: t.amt, acc: t.acc, date: t.date, at: de(t.id)?.at, origen: t.src === 'captura' ? t.origen : null, tx: t }));
@@ -115,12 +121,12 @@ export function pendientes(s) {
 const de = (s, id) => s.review.find(r => r.id === id && r.cap), marca = r => { r.upd = Math.max(C.now(), (r.upd || 0) + 1); };
 export function edita(s, id, x) { const r = de(s, id); if (!r) return false; r.edit = { ...r.edit, ...x }; r.pre = { ...r.pre, ...x }; marca(r); return true; }
 // El movimiento lleva el id de la captura: si la confirmas en el iPhone y en la Mac sin internet, al sincronizar queda uno
-export function confirma(s, id, x = {}) {
+export function confirma(s, id, x = {}, { aprende: enseña = true } = {}) {
   const p = pendientes(s).find(q => q.id === id); if (!p) return { errs: ['Esa captura ya se resolvió.'] };
   const tx = { ...p.tx, ...x }, r = de(s, id); if (!tx.cat && ['gasto', 'reembolso'].includes(tx.kind)) return { errs: ['Elige la categoría.'] }; const errs = C.validateTx(s, tx); if (errs.length) return { errs };
   const viejo = s.tx.find(t => t.id === id), extra = { src: 'captura', origen: p.origen, ...(p.orig != null ? { orig: { cur: p.cur, amt: p.orig, date: p.tx.date, rate: Math.round(tx.amt / p.orig * 1e4) / 1e4 } } : {}) }, antes = { del: r.del, learn: JSON.stringify(s.learn || {}) };
   if (viejo) { C.updateTx(s, id, { ...tx, ...extra }); C.restoreTx(s, id); } else C.addTx(s, { ...tx, ...extra, id });
-  r.del = C.now(); marca(r); if (tx.kind === 'gasto' && tx.desc) learn(s, tx.desc, tx.cat, tx.acc); // la próxima vez ya sabe la categoría y la cuenta
+  r.del = C.now(); marca(r); if (enseña && tx.kind === 'gasto' && tx.desc) learn(s, tx.desc, tx.cat, tx.acc); // la próxima vez ya sabe la categoría y la cuenta
   const t = norm(r.cap.tarjeta), tenia = t ? cuentaDeTarjeta(s, t) : null, aprende = t && !r.cap.cuenta && tenia !== tx.acc; if (aprende) R.setCfg(s, PAGO(t), tx.acc);
   return { errs: [], id, deshacer() { C.deleteTx(s, id); delete r.del; marca(r); s.learn = JSON.parse(antes.learn); if (aprende) R.setCfg(s, PAGO(t), tenia); } };
 }
