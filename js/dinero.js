@@ -8,6 +8,7 @@ import * as A from './cuentas.js';
 import * as T from './tarjetas.js';
 import * as G from './riesgo.js';
 import { layers, spare } from './capas.js';
+import { facts, gate } from './confianza.js';
 const { r2, todayStr, diffDays, addDays } = C, pesos = T.pesos, pos = n => Math.max(0, n), sum = (l, f) => r2(l.reduce((t, x) => t + (f(x) || 0), 0));
 const norm = t => C.normTxt(t || '').trim(), insured = o => ['ipab', 'prosofipo'].includes(o.guarantee);
 export const SOON = 30, QUIET = 90; // días para "próximo a vencer" y para callar lo que elegiste no ver
@@ -55,6 +56,10 @@ function moving2(s, { from, to, asOf, costSet, fee, moves, cond = [] }) {
   return { data, needs, guess, risks, lose, reqs };
 }
 const access = rows => { const t = rows.filter(r => r.o.termDays > 0); return t.length ? `${t.map(r => `${pesos(r.amount)} quedarían a ${r.o.termDays} días`).join(' y ')}. Lo demás sigue disponible.` : 'Todo sigue disponible cuando lo necesites.'; };
+
+// Datos de los que depende mover dinero: cuánto hay ahí, cuánto te paga hoy y cuánto te pagaría. Lo usa también el motor.
+// La tasa del origen solo se pide si es una cuenta que rinde: el efectivo de una casa de bolsa o de gastos ya se cuenta en 0% y se dice.
+export const datosDe = (s, moves) => uniq((moves || []).flatMap(v => [`saldo:${v.from}`, s.accounts.find(a => a.id === v.from)?.type === 'ahorro' && `tasa:${v.from}`, `tasa:${v.to}`]));
 
 export function myMoney(s, { asOf = todayStr(), seen = R.cfg(s, 'moneySeen', []) || [], quiet = QUIET } = {}) {
   const out = [], min = minYear(s), fee = moveCost(s), m = O.marketOf(s), lay = layers(s, asOf), bal = C.balances(s, asOf), rv0 = A.review(s, { asOf });
@@ -199,6 +204,16 @@ export function myMoney(s, { asOf = todayStr(), seen = R.cfg(s, 'moneySeen', [])
 
   // 6. Tus límites aprobados
   for (const k of broke) add({ todo: [['emergencia', 'liquidMin'].includes(k.key) ? `Junta ${pesos(k.limit - k.value)} antes de invertir más.` : 'Evita agregar dinero ahí o decide si lo repartes.'], keepIt: ['emergencia', 'liquidMin'].includes(k.key) ? 'Un imprevisto podría obligarte a vender o a endeudarte.' : 'Seguirías fuera del límite que tú aprobaste.', data: [{ what: 'Tu límite aprobado', value: k.u === '%' ? pct(k.limit) : pesos(k.limit), at: null, until: null, src: 'Lo aprobaste tú', url: null, old: false }], id: 'limite:' + k.key, area: 'riesgo', status: 'hoy', title: k.key === 'emergencia' ? 'Tu fondo de emergencia está incompleto' : k.key === 'liquidMin' ? 'Tienes menos efectivo del que quieres a la mano' : `Rebasaste un límite: ${k.label}`, why: ['emergencia', 'liquidMin'].includes(k.key) ? `Tienes ${pesos(k.value)} de ${pesos(k.limit)}. Va antes que buscar más rendimiento.` : k.u === '%' ? `Estás en ${r2(k.value)}% y tu límite es ${k.limit}%. Tus límites no se cambian solos.` : 'Tus límites no se cambian solos.' });
+
+  // Confianza: con un saldo que no cuadra o una tasa desconocida no hay cifra que dar. Se dice qué confirmar y no se suma.
+  // Un riesgo se sigue mostrando: ocultarlo por falta de datos sería peor
+  const list0 = out.some(x => x.moves?.length && x.status !== 'descartada') ? facts(s, { asOf }) : [];
+  for (const x of out) {
+    if (!x.moves?.length || x.status === 'descartada') continue; const g = gate(s, datosDe(s, x.moves), { asOf, list: list0 }); x.trust = { level: g.level, state: g.state, why: g.why, fix: g.fix };
+    if (g.level === 'reserva') x.guess = uniq([...x.guess, ...g.weak.map(f => `${f.what}: ${f.why}`)]);
+    if (g.level !== 'bloqueada') continue; const ask = g.block.map(f => `Confirma primero. ${f.what}: ${f.why}`); x.needs = uniq([...ask, ...x.needs]);
+    if (x.area !== 'riesgo') Object.assign(x, { status: 'vigilar', benefit: null, adds: false, todo: [], steps: [], change: ask.join(' ') });
+  }
 
   // Grado: lo que falta manda; después, cualquier supuesto lo vuelve estimación
   const SAID = /esa parte puede moverse|queda \d+ días a plazo|la tasa termina el|pide mínimo|seguir cumpliendo/;

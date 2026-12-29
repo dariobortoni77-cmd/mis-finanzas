@@ -23,9 +23,20 @@ export function pagosDelMes(s, ym = monthOf(todayStr())) {
   const de = (r, m) => C.occurrences(r, C.monthStart(m), monthEnd(m)), rows = s.recurring.filter(r => !r.del && r.active && r.kind === 'ingreso').map(r => { const f = de(r, ym), n = f.length, usual = r.freq === 'weekly' ? 4 : r.freq === 'biweekly' ? 2 : 1; return { id: r.id, name: r.name, freq: r.freq, amt: r.amt, fechas: f, n, total: r2(n * r.amt), extra: r2(pos(n - usual) * r.amt) }; }).filter(x => x.n);
   return { ym, rows, total: sum(rows, r => r.total), extra: sum(rows, r => r.extra), nota: rows.some(r => r.extra > 0) ? `Este mes trae ${rows.filter(r => r.extra > 0).map(r => `${r.n} pagos de ${r.name}`).join(' y ')}: ${$(sum(rows, r => r.extra))} más que un mes corto. No todos los meses son así.` : null };
 }
+// ---------- Lo que pagas con tarjeta ----------
+// Lo que compres con tarjeta de aquí en adelante sale de tu cuenta hasta el pago de ese corte, no el día de la compra. Contarlo ese día y además
+// apartar el pago de la tarjeta sería descontar dos veces el mismo mes. Solo vale si pagas el total, conoces las fechas y tienes otro ingreso por llegar.
+const cobro = (a, d) => C.payDateFor(a, C.lastCut(a, d) === d ? d : C.nextCut(a, d));
+const alDia = (s, a, asOf) => a?.type === 'credito' && !a.archived && a.cutDay && a.payDay && R.cfg(s, 'payFull') !== false && !C.cardOverdue(s, a.id, asOf);
+const hayMas = s => s.recurring.some(r => !r.del && r.active && r.kind === 'ingreso');
+// Qué parte de lo indispensable del día a día pagas con cada tarjeta, según tus últimos 90 días. Sin registros: ninguna, que es lo prudente
+export function conTarjeta(s, asOf) {
+  if (!hayMas(s)) return []; const desde = addDays(asOf, -90), fijo = C.matchRecurring(s, desde, asOf).used, l = C.liveTx(s).filter(t => t.kind === 'gasto' && s.catClass[t.cat] === 'n' && !(t.msi > 1) && !t.recur && !fijo.has(t.id) && t.date > desde && t.date <= asOf), todo = sum(l, t => t.amt); if (!(todo > 0)) return [];
+  return s.accounts.filter(a => alDia(s, a, asOf)).map(a => ({ a, parte: sum(l.filter(t => t.acc === a.id), t => t.amt) / todo })).filter(x => x.parte > 0);
+}
 // ---------- Lo que hay que pagar pronto ----------
 export function pagosPorVenir(s, asOf, hasta) {
-  const m = C.matchRecurring(s, asOf, hasta), av = C.available(s, asOf), l = [...m.late.map(p => ({ ...p, date: asOf, venció: p.date })), ...m.pending].filter(p => p.r.kind === 'gasto').map(p => ({ id: `${p.r.id}|${p.venció || p.date}`, name: p.r.name, date: p.date, amt: p.amt, vencido: !!p.venció }));
+  const m = C.matchRecurring(s, asOf, hasta), av = C.available(s, asOf), l = [...m.late.map(p => ({ ...p, date: asOf, venció: p.date })), ...m.pending].filter(p => p.r.kind === 'gasto').map(p => ({ id: `${p.r.id}|${p.venció || p.date}`, name: p.r.name, date: p.date, amt: p.amt, vencido: !!p.venció, a: s.accounts.find(a => a.id === p.r.acc) })).map(({ a, ...p }) => (!p.vencido && hayMas(s) && alDia(s, a, asOf) ? { ...p, cargo: p.date, name: `${p.name} (con ${a.name})`, date: cobro(a, p.date) } : p)).filter(p => p.date <= hasta);
   for (const a of s.accounts) if (a.type === 'credito' && !a.archived) {
     const c = C.cardStatus(s, a.id, asOf), debe = pos(r2(c.debt - c.msiLater)), ya = min(debe, c.toPay || 0), luego = r2(debe - ya);
     if (ya > 0) l.push({ id: a.id + '|corte', name: `Pago de ${a.name}`, date: c.payDate && c.payDate > asOf ? c.payDate : asOf, amt: ya, vencido: !!c.payDate && c.payDate < asOf });
@@ -83,15 +94,16 @@ export function propone(s0, ing, { asOf = null, order = null, impuestoPct = null
   const enDiario = C.blockOf(s, t.acc) === 'cotidiano', neta = r2(av.liquid - av.aside.dailyTotal - sum(pie.filter(p => C.blockOf(s, p.acc) === 'cotidiano'), p => p.amt)), caja = pos(neta);
   if (neta < 0) list.unshift({ id: 'hueco', name: av.liquid < 0 ? 'Tu cuenta diaria está en negativo' : 'Dinero de tu cuenta diaria que ya tenía destino', date: dia, amt: -neta });
   if (!enDiario) avisos.push('Este ingreso llegó a una cuenta que no usas para tus gastos: pagar con él exige moverlo.');
-  const diario = z.need == null ? null : pos(r2(z.need - fijosIndispensables(s))) / 30.4, dSig = sig ? diffDays(dia, sig.date) : 30, vivir = diario == null ? 0 : r2(diario * dSig);
+  const diario = z.need == null ? null : pos(r2(z.need - fijosIndispensables(s))) / 30.4, dSig = sig ? diffDays(dia, sig.date) : 30, tarj = diario > 0 && sig ? conTarjeta(s1, dia) : [], enCaja = diario == null ? null : diario * pos(1 - tarj.reduce((x, q) => x + q.parte, 0)), vivir = diario == null ? 0 : r2(enCaja * dSig);
+  for (const { a, parte } of tarj) { const m = {}; for (let k = 1; k <= VISTA; k++) { const d = cobro(a, addDays(dia, k)); if (d <= hasta) m[d] = (m[d] || 0) + diario * parte; } for (const [d, x] of Object.entries(m)) list.push({ id: `${a.id}|vivir|${d}`, name: `Indispensables que cargarás a ${a.name}`, date: d, amt: r2(x) }); }
   if (diario == null) avisos.push('No se sabe cuánto gastas en lo indispensable: solo se apartan tus pagos conocidos.');
-  let tengo = caja; const lista = [...list, ...(vivir > 0 ? [{ id: 'vivir', name: `Gastos indispensables de ${dSig} ${dSig === 1 ? 'día' : 'días'}`, date: sig ? sig.date : hasta, amt: vivir }] : [])].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  let tengo = caja; const lista = [...list, ...(vivir > 0 ? [{ id: 'vivir', name: `Gastos indispensables ${tarj.length ? 'que no van a tarjeta, ' : 'de '}${dSig} ${dSig === 1 ? 'día' : 'días'}`, date: sig ? sig.date : hasta, amt: vivir }] : [])].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const detalle = lista.map(p => { const c = min(tengo, p.amt); tengo = r2(tengo - c); return { ...p, cubierto: c, falta: r2(p.amt - c) }; });
   // Qué fracción de CADA ingreso hay que guardar para llegar a todas las fechas: la más exigente manda.
   // Si guardas esa misma fracción de los siguientes, ninguna fecha se queda corta; por eso no hace falta apartar todo hoy
   const cortes = [...list.map(p => ({ d: p.date, name: p.name })), ...futuros.map(f => ({ d: f.date, name: 'tus gastos indispensables', antes: true })), { d: hasta, name: 'tus gastos indispensables' }]; let frac = 0, manda = null, corto = null;
   for (const c of cortes) {
-    const debe = r2(sum(list.filter(p => (c.antes ? p.date < c.d : p.date <= c.d)), p => p.amt) + (diario || 0) * diffDays(dia, c.d) - caja), entra = r2(left + sum(futuros.filter(f => (c.antes ? f.date < c.d : f.date <= c.d)), f => f.amt)); if (!(debe > 0)) continue;
+    const debe = r2(sum(list.filter(p => (c.antes ? p.date < c.d : p.date <= c.d)), p => p.amt) + (enCaja || 0) * diffDays(dia, c.d) - caja), entra = r2(left + sum(futuros.filter(f => (c.antes ? f.date < c.d : f.date <= c.d)), f => f.amt)); if (!(debe > 0)) continue;
     const f = entra > 0 ? debe / entra : Infinity; if (f > frac) { frac = f; manda = { ...c, falta: debe }; } if (debe > entra + .01 && (!corto || debe - entra > corto.falta)) corto = { name: c.name, date: c.d, falta: r2(debe - entra) };
   }
   const apartar = r2(Math.min(left, left * frac)); usa('pagos', apartar, `Para ${detalle.filter(d => d.falta > 0).slice(0, 3).map(d => `${d.name} (${$(d.falta)})`).join(', ') || 'lo que vence antes de tu siguiente ingreso'}.${frac < 1 && futuros.length ? ' El resto lo cubren tus siguientes ingresos.' : ''}`, { detalle });
@@ -129,12 +141,12 @@ export function ajusta(p, x) {
   const usado = sum(Object.values(m), v => v); if (usado > p.amt + .001) errs.push(`Repartiste ${$(usado)} y llegaron ${$(p.amt)}.`); if (errs.length) return { errs };
   const rows = [...Object.keys(PARTES).filter(k => m[k] > 0).map(k => ({ ...(p.rows.find(r => r.key === k) || { key: k, label: PARTES[k], why: 'Lo agregaste tú.' }), amt: m[k] })), ...(p.amt - usado > .004 ? [{ key: 'libre', label: PARTES.libre, amt: r2(p.amt - usado), why: 'Lo que dejaste sin asignar.' }] : [])];
   const avisos = p.avisos.slice(), menos = r2((p.apartar || 0) - (m.pagos || 0)); if (menos > .01 && (p.rows.find(r => r.key === 'pagos')?.amt || 0) > (m.pagos || 0)) avisos.unshift(`Quitaste ${$(menos)} de tus pagos: ${p.pagos.filter(d => d.falta > 0).map(d => d.name).slice(0, 2).join(' y ') || 'algo'} quedaría sin cubrir y seguiría pendiente.`);
-  return { ...p, rows, avisos, cambiada: true, errs: [] };
+  return { ...p, rows, avisos, cambiada: true, prop: p.prop || Object.fromEntries(p.rows.map(r => [r.key, r.amt])), errs: [] }; // prop: lo que Norte propuso, para comparar después
 }
 export function aprueba(s, p) {
   const t = p.id && C.liveTx(s).find(x => x.id === p.id); if (!t) return { errs: ['Primero registra el ingreso: solo se aprueba el plan de dinero que ya llegó.'] };
   if (r2(t.amt) !== p.amt || r2(sum(p.rows, r => r.amt)) !== p.amt) return { errs: ['El ingreso cambió desde esta propuesta: calcúlala otra vez.'] };
-  R.setCfg(s, key(p.id), { date: p.date, amt: p.amt, rows: Object.fromEntries(p.rows.map(r => [r.key, r.amt])) }); return { errs: [] };
+  R.setCfg(s, key(p.id), { date: p.date, amt: p.amt, rows: Object.fromEntries(p.rows.map(r => [r.key, r.amt])), prop: p.prop || Object.fromEntries(p.rows.map(r => [r.key, r.amt])) }); return { errs: [] };
 }
 export const descarta = (s, id) => R.setCfg(s, key(id), null);
 // Lo planeado contra lo que ya hiciste este mes. Solo recuerda; no mueve nada
