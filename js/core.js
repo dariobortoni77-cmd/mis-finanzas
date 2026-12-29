@@ -899,7 +899,7 @@ export function updateTx(s, id, patch) {
   const before = { ...t }; delete before.hist;
   const at = now();
   t.hist = [...(t.hist || []), { at, before }];
-  Object.assign(t, patch, { upd: at });
+  Object.assign(t, patch, { upd: at }); for (const k of Object.keys(patch)) if (patch[k] === undefined) delete t[k]; // lo que se manda vacío se quita: elegir "de contado" borra los meses
   if ('amt' in patch) t.amt = r2(t.amt);
   s.log.push({ at: Date.now(), op: 'edición', id });
   return t;

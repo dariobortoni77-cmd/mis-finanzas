@@ -100,8 +100,8 @@ export function confirmaSaldo(s, acc, amt, { asOf = todayStr() } = {}) {
   const antes = confirmadas(s, acc, asOf).filter(x => !x.dif && x.date <= asOf).at(-1), real = r2(a.type === 'credito' ? -v - unbilled(s, a, asOf) : v), dif = r2(real - (C.balances(s, asOf)[acc] || 0)), key = 'saldos:' + acc;
   const was = { rep: a.reported, conf: a.confirmed, l: R.cfg(s, key), at: R.cfgDate(s, key) }, now = C.now(), rep = { amt: real, date: asOf, at: now, ok: !dif };
   a.reported = rep; if (!dif) C.confirmBalance(s, acc, real, asOf); a.upd = now; R.setCfg(s, key, [...(was.l || []).filter(x => x.date !== asOf), { ...rep, v0: dif }].slice(-HIST), asOf);
-  const put = (k, x) => { if (x === undefined) delete a[k]; else a[k] = x; };
-  return { ok: true, errs: [], dif, cuadra: !dif, posibles: dif ? explica(s, acc, dif, { asOf, desde: antes?.date || null }).slice(0, 5) : [], deshacer: () => { put('reported', was.rep); put('confirmed', was.conf); a.upd = C.now(); R.setCfg(s, key, was.l || null, was.at || asOf); } };
+  const put = (a, k, x) => { if (x === undefined) delete a[k]; else a[k] = x; };
+  return { ok: true, errs: [], dif, cuadra: !dif, posibles: dif ? explica(s, acc, dif, { asOf, desde: antes?.date || null }).slice(0, 5) : [], deshacer: () => { const a = s.accounts.find(x => x.id === acc); if (!a) return; put(a, 'reported', was.rep); put(a, 'confirmed', was.conf); a.upd = C.now(); R.setCfg(s, key, was.l || null, was.at || asOf); } };
 }
 
 // ---------- Impacto: decisiones y resultados de la semana ----------
