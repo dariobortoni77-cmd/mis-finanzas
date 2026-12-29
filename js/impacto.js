@@ -53,6 +53,7 @@ export function result(s, dev, id, x, { asOf = todayStr() } = {}) {
   return { errs: [], entry: append(s, dev, { type: 'resultado', of: id, date: asOf, from: x.from, to: x.to, net: r2(net), cost: num(x.cost) || 0, tax: num(x.tax), how, why: (x.why || '').trim() || null, fix: x.fix || null }) };
 }
 const last = (s, id) => all(s, 'aplicada').filter(e => e.of === id).at(-1);
+export const dejada = (s, id) => !!last(s, id)?.off; // la aplicaste y después dejaste de hacerlo
 
 // ---------- Resumen ----------
 export function value(s, { asOf = todayStr(), from = null } = {}) {
