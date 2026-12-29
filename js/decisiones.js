@@ -3,7 +3,7 @@
 // Dos preguntas que no son la misma:
 //   ¿cuánto CABE?          el menor de tus límites aprobados (puede ser $0)
 //   ¿cuánto TIENE SENTIDO? depende de tu tesis y de ganarle a no hacer nada
-import { comprometible } from './liquidez.js';
+import { comprometible, gastable, liquidez, amarra } from './liquidez.js';
 import * as C from './core.js';
 import * as R from './rendimientos.js';
 import * as O from './optimizador.js';
@@ -140,6 +140,8 @@ function topCap(s, d, act) {
   if (src.liq === 'congelada') return no(`${src.name} está a plazo: ese dinero no está disponible.`, 'dato');
   if (d.type === 'cambiar' && d.to === d.from) return no('El origen y el destino son iguales.', 'dato');
   cap(`Dinero sin otro destino en ${src.name}`, cash);
+  if (src.block === 'cotidiano' && ['gasto', 'retirar'].includes(d.type)) cap('Pagos que vencen antes de tu próximo ingreso', gastable(s, lay));
+  if (isRisk(d) && ['ahorro', 'patrimonio'].includes(src.block)) { const l = liquidez(s), x = amarra(l); if (x > 0) cap('Dinero que te falta para tus próximos pagos', pos(r2(l.respaldo.ahorro - x))); }
   const dist = lay.dist, reservedHere = r2(lay.rows.filter(r => r.purpose === 'disfrutar' && r.acc === src.id).reduce((a, r) => a + r.amt, 0));
   if (d.type === 'retirar' || (d.type === 'gasto' && src.block === 'patrimonio')) {
     if (dist.available == null) return no(dist.missing[0], 'dato');

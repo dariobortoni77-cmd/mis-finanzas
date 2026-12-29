@@ -93,3 +93,24 @@ Archivar una tarjeta con deuda ya no se permite.
 - `pruebas()` calcula, día por día, retrasos de 7, 15, 30 y 60 días, la pérdida de cada fuente y un gasto inesperado: cuánto falta, desde cuándo, por qué y con qué se cubre.
 
 `tests/liquidez.test.mjs` compara con sumas hechas aparte y sigue los planes 100 días en 96 casos inventados: ningún plan deja menos de 35 días cubiertos, y cuando la cuenta de gastos se vacía es porque no había dinero ni sin ahorrar, o lo ahorrado alcanza para cubrirlo.
+
+## Última revisión independiente
+Revisó el reparto responsable, la sincronización y su unión. Encontró 2 fallas graves, 6 medias y 5 menores. Las graves, las medias y tres menores quedaron corregidas, con su caso en `tests/revision-final-23.test.mjs` y en los casos 17 y 18 de `tests/sincronizacion-navegador.mjs`.
+
+| Falla | Ahora |
+|---|---|
+| El dinero congelado a plazo contaba como disponible (también en la 2.2.1) | No cuenta. "Disponible" puede bajar si tienes una cuenta diaria a plazo |
+| Un plan aprobado con la hoja abierta se perdía si llegaba una sincronización | Se guarda. Si tus datos cambiaron el plan, te lo muestra otra vez |
+| Lo aprobado para un fondo que vive en la cuenta de gastos volvía a ofrecerse | Sigue apartado |
+| A 95 días faltaban mensualidades sin intereses | Cuentan todas |
+| Los ingresos de tu negocio o de otra cuenta pagaban tus gastos | Los del negocio no cuentan; los de otra cuenta tuya son respaldo desde que llegan |
+| Un rendimiento se iba a disfrutar con pagos sin cubrir | Primero los pagos, y lo dice |
+| Un gasto podía usar la renta del mes siguiente | Se aparta lo que vence antes de tu próximo ingreso |
+| Editar la nota de un movimiento regresaba el monto cambiado en el otro dispositivo (también en la 2.2.1) | Lo que no tocaste se respeta |
+| El ahorro que hace falta para pagos cabía en una inversión con riesgo | No cabe |
+| No se avisaba el déficit si el ingreso cubría un compromiso | Se avisa |
+| "Vendimos" se leía como gasto | Es una venta |
+
+**Sin corregir, poco frecuentes:** editar menos de cinco segundos después de restaurar puede no dejar aviso si el otro dispositivo cambia lo mismo (3 de 3,000 historias al azar). Si los dos borran lo mismo y uno lo recupera, el borrado puede ganar sin aviso (4 de 1,500). Ninguno cambia montos de movimientos.
+
+Estas correcciones se probaron con los casos del revisor y 7,151 planes al azar, pero no tuvieron otra revisión independiente.
