@@ -800,13 +800,15 @@ function movAccounts() {
 }
 // Estado de la tarjeta: corte, pago para no generar intereses y meses sin intereses
 function cardBlock(a) {
-  const c = C.cardStatus(S, a.id);
+  const c = C.cardStatus(S, a.id), g = C.pagoTarjeta(S, a.id);
   if (!c.known) return `<p class="note warn">Agrega el día de corte y el día límite de pago para calcular tu pago para no generar intereses. Deuda total registrada: ${M(c.debt)}.</p>`;
   return `<div class="sec" style="margin-top:4px"><h2 style="font-size:17px">Tu tarjeta</h2>
     <div class="kv"><span>Deuda total hoy</span>${M(c.debt)}</div>
     <div class="kv"><span>Saldo al corte (${esc(dShort(c.cut))})</span>${M(c.atCut)}</div>
     <div class="kv"><span>Pagos y reembolsos desde el corte</span>${M(c.paid)}</div>
-    <div class="kv total"><span>Falta para no generar intereses · vence ${esc(dShort(c.payDate))}</span>${M(c.toPay)}</div>
+    ${g.vencido ? `<div class="kv total"><span class="neg">Vencido desde el ${esc(dShort(g.vencido.since))}</span>${M(g.vencido.amt)}</div>` : ''}
+    ${(g.partes.length || g.vencido ? g.partes : [{ payDate: c.payDate, amt: 0 }]).map(p => `<div class="kv total"><span>Falta para no generar intereses · vence ${esc(dShort(p.payDate))}</span>${M(p.amt)}</div>`).join('')}
+    ${(a.ciclos || []).length ? `<p class="small">Fechas anteriores: corte ${a.ciclos.at(-1).cutDay}, pago ${a.ciclos.at(-1).payDay}, hasta el ${esc(dShort(a.ciclos.at(-1).hasta))}.</p>` : ''}
     <div class="kv"><span>Compras después del corte (próximo estado)</span>${M(c.periodCharges)}</div>
     <div class="kv"><span>Mensualidades MSI en el próximo corte</span>${M(c.msiNext)}</div>
     <div class="kv"><span>MSI de cortes posteriores</span>${M(c.msiLater)}</div>
@@ -846,6 +848,7 @@ function accSheet(a) {
     <label class="field"><span>Tipo</span><select id="at">${Object.entries(ACC_TYPES).map(([k, l]) => `<option value="${k}" ${a.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <label class="field"><span>Bloque de dinero</span><select id="ab">${Object.entries(BLOCKS).map(([k, l]) => `<option value="${k}" ${a.block === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <div id="acred" class="row2"><label class="field"><span>Día de corte</span><input id="acut" inputmode="numeric" value="${a.cutDay || ''}"></label><label class="field"><span>Día límite de pago</span><input id="apay" inputmode="numeric" value="${a.payDay || ''}"></label></div>
+    ${!isNew && a.cutDay && a.payDay ? '<label class="field" id="aciclo" hidden><span>¿Por qué cambian las fechas?</span><select id="acic"><option value="">Elige una</option><option value="banco">Mi banco las cambió</option><option value="corrige">Las había escrito mal</option></select></label>' : ''}
     <label class="field" id="astmtw"><span>Pago para no generar intereses de tu último estado de cuenta (si aún no lo pagas)</span><input id="astmt" inputmode="decimal" value="${a.stmt && a.cutDay && a.stmt.cut === C.lastCut(a, todayStr()) ? a.stmt.amt : ''}" placeholder="Lo ves en la app de tu banco"></label>
     <div id="arate"><div class="row2"><label class="field"><span>Tasa anual (%)</span><input id="ar" inputmode="decimal" value="${a.rate || ''}" placeholder="La ves en la app de tu banco"></label>
       <label class="field"><span>Tasa vigente desde</span><input id="ard" type="date" value="${esc(a.rateDate || '')}"></label></div>
@@ -872,11 +875,12 @@ function accSheet(a) {
     const spB = $('#asplit', sh); if (spB) spB.onclick = () => splitSheet(a.id);
     const arm = $('#arm', sh); if (arm) arm.onchange = () => { $('#arow', sh).hidden = !['aportacion', 'retiro'].includes(arm.value); };
     const upd = () => { const t = $('#at', sh).value; $('#acred', sh).hidden = t !== 'credito'; const sw = $('#astmtw', sh); if (sw) sw.hidden = t !== 'credito'; $('#arate', sh).hidden = t !== 'ahorro'; const cw = $('#acapw', sh); if (cw) cw.hidden = !(t === 'ahorro' || t === 'inversion'); const l = $('#ablbl', sh); if (l) l.textContent = t === 'credito' ? 'Saldo por pagar hoy' : t === 'negocio' ? 'Capital aportado hasta hoy' : 'Saldo actual'; };
-    $('#at', sh).onchange = upd; upd();
+    const cic = () => { const w = $('#aciclo', sh); if (w) w.hidden = $('#at', sh).value !== 'credito' || ((num($('#acut', sh).value) || null) === a.cutDay && (num($('#apay', sh).value) || null) === a.payDay); }; for (const k of ['#acut', '#apay']) if ($(k, sh)) $(k, sh).addEventListener('input', cic);
+    $('#at', sh).onchange = () => { upd(); cic(); }; upd();
     $('#as', sh).onclick = () => {
       const x = { name: $('#an', sh).value.trim(), inst: $('#ai', sh).value.trim(), type: $('#at', sh).value, block: $('#ab', sh).value };
       if (!x.name) return $('#ae', sh).textContent = 'Escribe un nombre.';
-      if (x.type === 'credito') { x.cutDay = num($('#acut', sh).value) || null; x.payDay = num($('#apay', sh).value) || null; const sv = num($('#astmt', sh)?.value); if (sv > 0 && x.cutDay) x.stmt = { amt: sv, cut: C.lastCut(x, todayStr()) }; else if ($('#astmt', sh)?.value === '') delete x.stmt; }
+      if (x.type === 'credito') { x.cutDay = num($('#acut', sh).value) || null; x.payDay = num($('#apay', sh).value) || null; const sv = num($('#astmt', sh)?.value); if (sv > 0 && x.cutDay) x.stmt = { amt: sv }; else if ($('#astmt', sh)?.value === '') delete x.stmt; }
       if (x.type === 'ahorro') {
         const r = num($('#ar', sh).value), rd = $('#ard', sh).value;
         const tmp = { rate: a.rate, rateDate: a.rateDate, rateHist: a.rateHist ? a.rateHist.map(h => ({ ...h })) : undefined };
@@ -884,7 +888,7 @@ function accSheet(a) {
         Object.assign(x, { rate: tmp.rate ?? null, rateDate: tmp.rateDate || null, rateHist: tmp.rateHist || [], calc: $('#acalc', sh).value || null, rateOver: num($('#aover', sh).value), liq: $('#aliq', sh).value, maturity: $('#amat', sh).value || null, limit: num($('#alim', sh).value) || null, promo: $('#apromo', sh).value.trim() || null, req: $('#areq', sh).value.trim() || null });
       }
       if (isNew) {
-        const n = { ...x, id: uid() }; S.accounts.push(n);
+        if (x.stmt) x.stmt.cut = C.lastCut(x, todayStr()); const n = { ...x, id: uid() }; S.accounts.push(n);
         let o = num($('#aopen', sh).value);
         if (o) {
           if (x.type === 'credito') o = -Math.abs(o);
@@ -902,7 +906,8 @@ function accSheet(a) {
       } else {
         const t = S.accounts.find(y => y.id === a.id), pide = $('#aa', sh).checked;
         if (pide && !t.archived && t.type === 'credito' && C.balances(S)[t.id] < -.01) return $('#ae', sh).textContent = `Todavía debes ${fmt(-C.balances(S)[t.id])} en esta tarjeta. Registra el pago antes de archivarla.`;
-        if (t.type === 'credito' && x.type === 'credito') C.cambiaFechas(S, t.id, x.cutDay, x.payDay);
+        const cw = $('#aciclo', sh), motivo = cw && !cw.hidden ? $('#acic', sh).value : 'corrige'; if (!motivo) return $('#ae', sh).textContent = 'Indica por qué cambian las fechas.';
+        if (t.type === 'credito' && x.type === 'credito') C.cambiaFechas(S, t.id, x.cutDay, x.payDay, todayStr(), motivo === 'corrige'); if (x.stmt) x.stmt.cut = C.lastCut(t, todayStr());
         Object.assign(t, x, { hidden: $('#ah', sh).checked, archived: $('#aa', sh).checked });
         const rv = $('#arec', sh).value.trim();
         if (rv !== '' && !t.needsBal && num(rv) != null && r2((t.type === 'credito' ? -Math.abs(num(rv)) : num(rv)) - C.balances(S)[t.id]) === 0) C.confirmBalance(S, t.id, t.type === 'credito' ? -Math.abs(num(rv)) : num(rv));
@@ -1036,6 +1041,7 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
       } else {
         // Lo que no tocaste no se regresa: si otro dispositivo lo cambió con esta hoja abierta, queda lo suyo
         const ya = S.tx.find(q => q.id === t.id), g = v => JSON.stringify(v === '' || v == null ? null : v); if (ya) { for (const k of new Set([...Object.keys(ya), ...Object.keys(abierto)])) if (!['id', 'hist', 'ts', 'upd', 'del', 'price'].includes(k) && g(x[k]) === g(abierto[k]) && g(ya[k]) !== g(abierto[k])) x[k] = ya[k]; if (['compra', 'venta'].includes(x.kind) && x.qty > 0 && x.amt > 0) x.price = r2(x.amt / x.qty); const e2 = C.validateTx(S, x); if (e2.length) return $('#te', sh).textContent = `Otro dispositivo cambió este movimiento. ${e2[0]}`; }
+        for (const k of Object.keys(abierto)) if (!(k in x) && !['id', 'hist', 'ts', 'upd', 'del'].includes(k)) x[k] = undefined;
         const ok = C.updateTx(S, t.id, x); if (ok?.del) C.restoreTx(S, t.id); // otro dispositivo lo borró mientras lo editabas: manda tu edición
         closeSheet(); rerender(); toast(ok ? 'Cambios guardados' : 'Ese movimiento ya no existe: otro dispositivo restauró una copia. Regístralo de nuevo.');
       }
@@ -1246,6 +1252,12 @@ function priceSheet() {
   });
 }
 // Inversión que ya tenías antes de usar la app: no descuenta efectivo de ninguna cuenta
+// Hojas que arman el movimiento completo: antes es lo que armaban al abrirse. Lo que no tocaste queda como esté ahora; lo que quitaste se borra
+function respeta(id, x, antes) {
+  const ya = S.tx.find(q => q.id === id), g = v => JSON.stringify(v === '' || v == null ? null : v); if (!ya) return x;
+  if (x.kind === antes.kind && ya.kind === antes.kind) for (const k of new Set([...Object.keys(x), ...Object.keys(antes)])) if (k !== 'id' && g(x[k]) === g(antes[k]) && k in ya) x[k] = ya[k];
+  for (const k of Object.keys(antes)) if (!(k in x)) x[k] = undefined; return x;
+}
 function posInitSheet(t) {
   const isNew = !t;
   const invs = S.accounts.filter(a => a.type === 'inversion' && !a.archived);
@@ -1266,10 +1278,10 @@ function posInitSheet(t) {
     <div class="btns"><button class="btn" id="is">${isNew ? 'Agregar posición' : 'Guardar cambios'}</button>${isNew ? '' : '<button class="btn danger" id="idel">Eliminar posición inicial</button>'}</div>`, sh => {
     const fxw = () => { const u = $('#icur', sh).value === 'USD'; $('#ifxw', sh).hidden = !u; $('#iavgl', sh).textContent = `Costo promedio por título (${u ? 'USD' : 'MXN'})`; };
     $('#icur', sh).onchange = fxw; fxw();
-    $('#is', sh).onclick = () => {
+    const arma = () => {
       const tk = $('#it', sh).value.trim().toUpperCase(), q = num($('#iq', sh).value), av = num($('#iavg', sh).value), price = num($('#ip', sh).value), cur = $('#icur', sh).value, fx = num($('#ifx', sh).value);
       const rate = cur === 'USD' ? fx : 1;
-      if (cur === 'USD' && price > 0 && !(fx > 0)) return $('#ie', sh).textContent = 'Escribe el tipo de cambio para valuar en pesos.';
+      if (cur === 'USD' && price > 0 && !(fx > 0)) return { err: 'Escribe el tipo de cambio para valuar en pesos.' };
       const x = { kind: 'posicion', ticker: tk, qty: q, acc: $('#ia', sh).value, date: t?.date || todayStr(), desc: 'Posición inicial', amt: 0 };
       if (cur === 'USD') {
         // En dólares: el costo se guarda en USD; en pesos solo si conoces el tipo de cambio de compra
@@ -1281,7 +1293,10 @@ function posInitSheet(t) {
         else if (t?.valIniUSD) { x.valIniUSD = t.valIniUSD; x.fxIni = t.fxIni; }
       } else if (av > 0) x.cost = r2(q * av);
       if (price > 0) x.valIni = r2(q * price * rate); else if (t?.valIni) x.valIni = t.valIni;
-      const ad = $('#iad', sh).value; if (ad) x.acqDate = ad;
+      const ad = $('#iad', sh).value; if (ad) x.acqDate = ad; return { x, tk, price, cur, fx };
+    }, antes = isNew ? null : arma().x;
+    $('#is', sh).onclick = () => {
+      const { err, x, tk, price, cur, fx } = arma(); if (err) return $('#ie', sh).textContent = err; if (antes) respeta(t.id, x, antes);
       const errs = C.validateTx(S, x); if (errs.length) return $('#ie', sh).textContent = errs[0];
       if (!(x.cost > 0) && !(x.valIni > 0)) return $('#ie', sh).textContent = 'Escribe el costo promedio o el precio actual.';
       S.assets[tk] = { ...(S.assets[tk] || {}), name: $('#in', sh).value.trim() || tk, cls: $('#ic', sh).value, market: $('#im', sh).value, cur };
@@ -1399,13 +1414,13 @@ function usdSheet(t, preset = null) {
       if (op.startsWith('cambio')) return { ...base, kind: 'cambio', acc: f.acc, dir: op.slice(7), amt: f.amt };
       return { ...base, kind: 'transfer', acc: f.acc, to: f.to, usdAt: op === 'deposito' ? 'to' : 'from', amt: f.amt, sub: suggestSub(f.acc, f.to) };
     };
-    draw();
+    draw(); read(); const antes = isNew ? null : build();
     $('#us', sh).onclick = () => {
-      read(); const x = build(); if (!x.id) delete x.id; if (!x.desc) delete x.desc;
+      read(); const x = build(); if (!x.id) delete x.id; if (antes) respeta(t.id, x, antes); if (isNew && !x.desc) delete x.desc;
       const errs = C.validateTx(S, x);
       if (errs.length) return $('#ue', sh).textContent = errs[0];
       if (isNew) { const saved = C.addTx(S, x); closeSheet(); rerender(); toast(`${USD_OPS[op]} de US$${(+x.usd).toFixed(2)} guardada`, () => { C.deleteTx(S, saved.id); rerender(); }); }
-      else { C.updateTx(S, t.id, { ...x, ...(x.kind !== t.kind || x.cur !== t.cur ? {} : {}) }); closeSheet(); rerender(); toast('Cambios guardados'); }
+      else { C.updateTx(S, t.id, x); closeSheet(); rerender(); toast('Cambios guardados'); }
     };
     const del = $('#ud', sh);
     if (del) del.onclick = () => { C.deleteTx(S, t.id); closeSheet(); rerender(); toast('Operación eliminada', () => { C.restoreTx(S, t.id); rerender(); }); };
