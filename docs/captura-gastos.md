@@ -37,7 +37,11 @@ FinanceKit, la vía oficial de Apple, solo existe en Estados Unidos y Reino Unid
 **Lo que no se pudo lograr:** el archivo de espera no lo cifra Norte; lo protege el bloqueo del iPhone. En iCloud Drive también pasa por iCloud. Dentro de Norte sí queda cifrado.
 
 ## Formato único
-Del atajo, un renglón JSON por gasto: `id, origen, fecha, monto, comercio, tarjeta, cuenta, categoria, texto, lista`. Obligatorios: `origen`, `fecha` y uno entre `monto`, `comercio` o `texto`. Orígenes: `applepay, atajo, voz, aviso, correo, sms`.
+Del atajo, un renglón JSON por gasto: `v, id, origen, fecha, monto, comercio, tarjeta, cuenta, categoria, texto, lista`. Obligatorios: `origen`, `fecha` y uno entre `monto`, `comercio` o `texto`. Orígenes: `applepay, atajo, voz, aviso, correo, sms`.
+
+`v` es la versión del formato (1). `categoria` es la clave, que no cambia al renombrar. `tarjeta` llega como texto libre; Norte recuerda a qué cuenta corresponde en `pago:<texto>` cuando confirmas.
+
+**No llega o no es fiable desde Apple Pay:** número de operación, si el cargo es definitivo, la moneda y la fecha (la pone el atajo al correr). Monto y comercio pueden venir vacíos.
 
 En Norte es un elemento de `s.review`, la lista "Por revisar" que ya existe: `{ id, date, at, text, why, src:'captura', cap, pre, upd, edit?, sonDos?, con?, del? }`. Se cifra, se sincroniza y la 2.2.1 lo muestra.
 
@@ -54,6 +58,7 @@ Un solo criterio en `js/parecidos.js`. Señala y pregunta; nunca borra ni junta 
 - Mismo origen y monto en menos de 90 segundos: puede ser repetida.
 - Distinto origen, mismo monto, casi la misma hora o el mismo día: puede ser la misma.
 - Ya registrada a mano (±1 día) o importada del banco (±3 días): se pregunta.
+- Una compra dividida (`grp`) se compara por su total.
 - Dos compras iguales a distinta hora entran limpias las dos.
 
 El mismo `id` nunca entra dos veces, aunque entregues varias veces o confirmes en dos dispositivos sin internet.
@@ -62,7 +67,7 @@ El mismo `id` nunca entra dos veces, aunque entregues varias veces o confirmes e
 "Por revisar", el lector de frases, el aprendizaje de categorías, el lector de montos y la conciliación, que reconoce las compras confirmadas.
 
 ## Comprobado
-`tests/captura.test.mjs` (19 grupos, con 3,600 compras inventadas) y `tests/captura-navegador.mjs` (Chromium). Cubren cortes, repeticiones, compras idénticas, devoluciones, cancelaciones, rechazos, moneda extranjera, reaperturas y dos dispositivos. **No prueban un iPhone, Apple Pay ni los textos reales de Nu.**
+`tests/captura.test.mjs` (21 grupos, con 3,600 compras inventadas) y `tests/captura-navegador.mjs` (Chromium). Cubren cortes, repeticiones, compras idénticas, devoluciones, cancelaciones, rechazos, moneda extranjera, reaperturas y dos dispositivos. **No prueban un iPhone, Apple Pay ni los textos reales de Nu.**
 
 ## Pendiente al integrar
 - La pantalla es de Desarrollo. Hoy aparecen en "Por revisar" con el formulario de siempre; al confirmar ahí se crea un movimiento sin el `id` de la captura, así que la pantalla nueva debe usar `confirma`.

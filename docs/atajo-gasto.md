@@ -5,7 +5,7 @@ Diseño listo, **sin probar en un iPhone**. No los armes todavía: primero va [l
 ## 1. Gasto (tres pasos)
 1. **Obtener archivo** `norte-listas.json` y **Obtener diccionario de la entrada**.
 2. **Solicitar entrada**, tipo **Número**: "¿Cuánto?"
-3. Valor `categorias` del diccionario y **Seleccionar de la lista**.
+3. Valor `categorias` del diccionario y **Seleccionar de la lista**: muestra tus nombres y entrega la clave.
 4. Valor `cuentas` y **Seleccionar de la lista**: muestra los nombres y entrega el identificador.
 5. **Diccionario** con los datos de abajo, **Obtener texto de la entrada** y **Agregar a archivo de texto** `norte-gastos.txt`, con **Nueva línea**.
 6. **Mostrar notificación**: "Guardado. Entra a Norte cuando quieras".
@@ -13,6 +13,7 @@ Diseño listo, **sin probar en un iPhone**. No los armes todavía: primero va [l
 | Dato | Valor |
 |---|---|
 | `id` | Fecha actual `yyyyMMddHHmmssSSS`, un guion y un número al azar de 6 cifras |
+| `v` | `1` |
 | `origen` | `atajo` |
 | `fecha` | Fecha actual en ISO 8601, con hora |
 | `monto`, `categoria`, `cuenta` | Lo elegido |

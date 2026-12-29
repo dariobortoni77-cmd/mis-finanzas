@@ -9,6 +9,7 @@ import { reparte } from './parecidos.js';
 const { todayStr, addDays, ymd } = C, norm = t => C.normTxt(t || '').replace(/\s+/g, ' ').trim();
 export const ORIGEN = { applepay: 'Apple Pay', atajo: 'Tu atajo', voz: 'Lo dictaste', aviso: 'Aviso del banco', correo: 'Correo del banco', sms: 'SMS del banco' };
 export const MAX = { texto: 1e6, capturas: 1000, campo: 300 }, GUARDA = 120; // días que se recuerda una captura ya resuelta
+export const VERSION = 1;
 const CAMPOS = ['id', 'origen', 'fecha', 'monto', 'comercio', 'tarjeta', 'cuenta', 'categoria', 'texto', 'lista'];
 
 // ---------- Leer lo que dejó el atajo ----------
@@ -19,7 +20,7 @@ export function lee(texto) {
     const a = x.indexOf('{', i); if (a < 0) break; let n = 0, q = false, j = a, corte = -1;
     for (; j < x.length; j++) { const c = x[j]; if (q) { if (c === '\\') j++; else if (c === '"') q = false; } else if (c === '"') q = true; else if (c === '{') n++; else if (c === '}' && !--n) break; if (corte < 0 && c === '\n' && /^\s*\{\s*"/.test(x.slice(j, j + 40))) corte = j; }
     let o = null; if (j < x.length) try { o = JSON.parse(x.slice(a, j + 1)); } catch (e) { /* a medias */ }
-    if (o && typeof o === 'object') { const c = limpia(o); if (c) out.push(c); else malas.push(x.slice(a, a + 60)); i = j + 1; }
+    if (o && typeof o === 'object') { const c = +o.v > VERSION ? null : limpia(o); if (c) out.push(c); else malas.push(x.slice(a, a + 60)); i = j + 1; }
     else { malas.push(x.slice(a, a + 60).split('\n')[0]); i = corte > a ? corte : j < x.length ? j + 1 : x.length; }
   }
   return { capturas: out, malas };
@@ -39,10 +40,13 @@ const RE = { fallo: /rechazad|declinad|no (?:fue )?(?:aprobad|autorizad)|decline
 // En un aviso el monto suele ser el que lleva "$"; así no se confunde con los últimos cuatro dígitos de la tarjeta
 const montoEn = t => { const m = String(t || '').match(/(?:[a-z]{0,3}\$|€|£|¥)\s*\d[\d.,]*|\d[\d.,]*\s*(?:€|mxn|usd|eur|pesos|d[oó]lares)/i); return m ? m[0] : ''; };
 const lugarEn = t => String(t || '').match(/\ben\s+(?!tu\b|la\b|el\b)([^.,;\n]{2,40}?)(?=\s+(?:con|por|el|a las|fue|usando)\b|[.,;\n]|$)/i)?.[1]?.trim() || '';
-export const tarjetas = s => R.cfg(s, 'capTarjetas') || {};
+// Qué cuenta es cada tarjeta, como la nombra Apple Pay o el banco. Solo se aprende cuando tú confirmas
+const PAGO = t => 'pago:' + t; export const cuentaDeTarjeta = (s, t) => R.cfg(s, PAGO(norm(t)));
+// La clave de una categoría nunca cambia; renombrarla solo cambia su etiqueta (cfg 'cat:<clave>')
+const claves = s => [...C.EXPENSE_CATS.map(q => q[0]), ...(s.customCats || [])], etiqueta = (s, k) => { const v = R.cfg(s, 'cat:' + k); return (typeof v === 'string' ? v : v?.name) || k; }, clave = (s, x) => { const l = claves(s); return l.includes(x) ? x : l.find(k => norm(etiqueta(s, k)) === norm(x)) || null; };
 function cuentaDe(s, c) {
   const vivas = s.accounts.filter(a => !a.archived && a.type !== 'inversion' && a.type !== 'negocio'); if (c.cuenta) return vivas.find(a => a.id === c.cuenta)?.id || null;
-  const t = norm(c.tarjeta); if (!t) return null; const ya = tarjetas(s)[t]; if (vivas.some(a => a.id === ya)) return ya;
+  const t = norm(c.tarjeta); if (!t) return null; const ya = cuentaDeTarjeta(s, t); if (vivas.some(a => a.id === ya)) return ya;
   const w = a => norm(`${a.name} ${a.inst || ''}`).split(/[^a-z0-9ñ]+/).filter(q => q.length > 1 && !/^(tarjeta|credito|debito|cuenta|de|la|el|banco)$/.test(q)), l = vivas.map(a => ({ a, n: new Set(w(a).filter(q => new RegExp(`(^|[^a-z0-9ñ])${q}([^a-z0-9ñ]|$)`).test(t))).size })).filter(q => q.n).sort((x, y) => y.n - x.n);
   return l.length && (l.length === 1 || l[0].n > l[1].n) ? l[0].a.id : null; // dos que podrían ser: se pregunta
 }
@@ -50,13 +54,13 @@ function cuentaDe(s, c) {
 export function entiende(s, c) {
   const at = Date.parse(c.fecha), date = /^\d{4}-\d\d-\d\d/.test(c.fecha) ? c.fecha.slice(0, 10) : ymd(new Date(at)), aviso = ['aviso', 'correo', 'sms'].includes(c.origen), libre = c.texto || '', falta = [], notas = [];
   const libreAtajo = libre && !aviso && !c.monto, p = libreAtajo ? parse(s, libre, date) : null, crudo = c.monto || (aviso ? montoEn(libre) : ''), cur = moneda(crudo || (libreAtajo ? libre : '')), lugar = c.comercio || (aviso ? lugarEn(libre) : ''), n = p ? p.amt : cifra(crudo);
-  const tx = { kind: 'gasto', amt: n == null ? null : Math.abs(n) || null, date: p?.date || date, desc: (lugar || (libreAtajo ? libre : '')).slice(0, 80), cat: c.categoria || null, acc: cuentaDe(s, c) };
+  const tx = { kind: 'gasto', amt: n == null ? null : Math.abs(n) || null, date: p?.date || date, desc: (lugar || (libreAtajo ? libre : '')).slice(0, 80), cat: c.categoria ? clave(s, c.categoria) : null, shop: lugar.slice(0, 80) || null, hora: c.fecha.match(/T(\d\d:\d\d)/)?.[1] || null, acc: cuentaDe(s, c) };
   if (p) { if (p.kind !== 'gasto' && p.kind !== 'reembolso') { for (const k of ['kind', 'cat', 'acc', 'to', 'sub', 'recur', 'ticker', 'qty']) if (p[k] != null) tx[k] = p[k]; } else { tx.kind = p.kind; tx.cat ||= p.confidence === 'baja' ? null : p.cat; tx.acc ||= nombrada(s, libre) || null; if (p.recur) tx.recur = p.recur; } }
   const todo = `${libre} ${c.comercio || ''}`; let estado = 'ok';
   if (aviso && RE.fallo.test(todo)) estado = 'rechazada'; else if (aviso && RE.cancel.test(todo)) estado = 'cancelada'; else if ((aviso && RE.dev.test(todo)) || (n < 0 && c.origen === 'applepay')) tx.kind = 'reembolso';
   if (estado === 'rechazada') notas.push('El banco dice que no pasó.'); if (estado === 'cancelada') notas.push('Se canceló: revisa si la compra sigue pendiente.');
   if (cur !== 'MXN') { notas.push(`Fue en ${cur}: escribe los pesos que te cobró el banco.`); tx.amt = null; }
-  if (['gasto', 'reembolso'].includes(tx.kind)) { if (!tx.cat && lugar) { const q = parse(s, `gasté 1 en ${lugar.toLowerCase()}`, date); if (q.confidence === 'alta' && q.kind === 'gasto') tx.cat = q.cat; } if (tx.cat && ![...C.EXPENSE_CATS.map(q => q[0]), ...(s.customCats || [])].includes(tx.cat)) tx.cat = null; }
+  if (['gasto', 'reembolso'].includes(tx.kind)) { if (!tx.cat && lugar) { const q = parse(s, `gasté 1 en ${lugar.toLowerCase()}`, date); if (q.confidence === 'alta' && q.kind === 'gasto') tx.cat = q.cat; } if (tx.cat) tx.cat = clave(s, tx.cat); }
   if (!(tx.amt > 0)) falta.push('monto'); if (!tx.acc) falta.push('cuenta'); if (['gasto', 'reembolso'].includes(tx.kind) && !tx.cat) falta.push('categoria');
   for (const k in tx) if (tx[k] == null) delete tx[k];
   return { tx, falta, notas, estado, cur, orig: cur !== 'MXN' ? n : null, at };
@@ -79,13 +83,15 @@ export function recibe(s, texto) {
   s.review = s.review.filter(r => !(r.cap && r.del && r.at < corte));
   return { nuevas, repetidas, viejas, malas };
 }
+// Una compra dividida en categorías (mismo grp) se compara por su total
+const grupos = l => { const g = new Map(), out = []; for (const t of l) { const x = t.grp && g.get(t.grp); if (x) x.amt = C.r2(x.amt + t.amt); else { const y = t.grp ? { ...t } : t; if (t.grp) g.set(t.grp, y); out.push(y); } } return out; };
 const abiertas = s => s.review.filter(r => r.cap && !r.del && !vivo(s, r.id)).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
 // Cada pendiente con su borrador al día, lo que falta y a cuál se parece. "listo" = se puede confirmar junto con otras
 export function pendientes(s) {
   const l = abiertas(s).map(r => { const e = entiende(s, { id: r.id, ...r.cap }), tx = { ...e.tx, ...r.edit }; return { id: r.id, origen: r.cap.origen, at: r.at, tx, falta: ['monto', 'cuenta', 'categoria'].filter(k => (k === 'monto' ? !(tx.amt > 0) : k === 'cuenta' ? !tx.acc : ['gasto', 'reembolso'].includes(tx.kind) && !tx.cat)), notas: e.notas, estado: e.estado, cur: e.cur, orig: e.orig, sonDos: r.sonDos || [] }; });
   const caps = l.map(p => ({ ...p.tx, id: p.id, amt: p.orig ?? p.tx.amt, cur: p.cur, at: p.at, origen: p.origen })), de = r => s.review.find(q => q.id === r);
   // Lo ya resuelto como "es la misma" no vuelve a explicar otra captura
-  const usados = new Set(s.review.filter(r => r.cap && r.con).map(r => r.con + '|' + r.cap.origen)), min = l.length ? addDays(l.reduce((m, p) => (p.tx.date < m ? p.tx.date : m), l[0].tx.date), -4) : '9999', otros = C.liveTx(s).filter(t => t.date >= min && ['gasto', 'reembolso', 'ingreso'].includes(t.kind)).map(t => ({ id: t.id, kind: t.kind, amt: t.amt, acc: t.acc, date: t.date, at: de(t.id)?.at, origen: t.src === 'captura' ? t.origen : null, tx: t }));
+  const usados = new Set(s.review.filter(r => r.cap && r.con).map(r => r.con + '|' + r.cap.origen)), min = l.length ? addDays(l.reduce((m, p) => (p.tx.date < m ? p.tx.date : m), l[0].tx.date), -4) : '9999', otros = grupos(C.liveTx(s).filter(t => t.date >= min && ['gasto', 'reembolso', 'ingreso'].includes(t.kind))).map(t => ({ id: t.id, kind: t.kind, amt: t.amt, acc: t.acc, date: t.date, at: de(t.id)?.at, origen: t.src === 'captura' ? t.origen : null, tx: t }));
   const par = reparte(caps, otros, (id, o) => usados.has(id + '|' + o), (i, id) => l[i].sonDos.includes(id));
   return l.map((p, i) => { const parecido = par.get(i) || null; return { ...p, parecido, listo: !p.falta.length && !parecido && p.estado === 'ok' }; });
 }
@@ -95,11 +101,11 @@ export function edita(s, id, x) { const r = de(s, id); if (!r) return false; r.e
 export function confirma(s, id, x = {}) {
   const p = pendientes(s).find(q => q.id === id); if (!p) return { errs: ['Esa captura ya se resolvió.'] };
   const tx = { ...p.tx, ...x }, r = de(s, id); if (!tx.cat && ['gasto', 'reembolso'].includes(tx.kind)) return { errs: ['Elige la categoría.'] }; const errs = C.validateTx(s, tx); if (errs.length) return { errs };
-  const viejo = s.tx.find(t => t.id === id), extra = { src: 'captura', origen: p.origen, ...(p.orig != null ? { orig: { amt: p.orig, cur: p.cur } } : {}) }, antes = { del: r.del, learn: JSON.stringify(s.learn || {}), tar: tarjetas(s) };
+  const viejo = s.tx.find(t => t.id === id), extra = { src: 'captura', origen: p.origen, ...(p.orig != null ? { orig: { cur: p.cur, amt: p.orig, date: p.tx.date, rate: Math.round(tx.amt / p.orig * 1e4) / 1e4 } } : {}) }, antes = { del: r.del, learn: JSON.stringify(s.learn || {}) };
   if (viejo) { C.updateTx(s, id, { ...tx, ...extra }); C.restoreTx(s, id); } else C.addTx(s, { ...tx, ...extra, id });
   r.del = C.now(); marca(r); if (tx.kind === 'gasto' && tx.desc) learn(s, tx.desc, tx.cat, tx.acc); // la próxima vez ya sabe la categoría y la cuenta
-  const t = norm(r.cap.tarjeta), aprende = t && !r.cap.cuenta && antes.tar[t] !== tx.acc; if (aprende) R.setCfg(s, 'capTarjetas', { ...antes.tar, [t]: tx.acc });
-  return { errs: [], id, deshacer() { C.deleteTx(s, id); delete r.del; marca(r); s.learn = JSON.parse(antes.learn); if (aprende) R.setCfg(s, 'capTarjetas', antes.tar); } };
+  const t = norm(r.cap.tarjeta), tenia = t ? cuentaDeTarjeta(s, t) : null, aprende = t && !r.cap.cuenta && tenia !== tx.acc; if (aprende) R.setCfg(s, PAGO(t), tx.acc);
+  return { errs: [], id, deshacer() { C.deleteTx(s, id); delete r.del; marca(r); s.learn = JSON.parse(antes.learn); if (aprende) R.setCfg(s, PAGO(t), tenia); } };
 }
 // Solo las que no tienen dudas. Las demás se quedan esperando, con su motivo
 export function confirmaTodas(s, ids = null) {
@@ -115,10 +121,10 @@ export function descarta(s, id) { const r = de(s, id); if (!r) return null; r.de
 // Solo nombres y un identificador sin significado: ni saldos, ni bancos, ni montos. El atajo la guarda y no hay que configurarla dos veces
 export function listas(s) {
   const min = addDays(todayStr(), -90), uso = {}; for (const t of C.liveTx(s)) if (t.date >= min && t.kind === 'gasto') { uso[t.cat] = (uso[t.cat] || 0) + 1; uso[t.acc] = (uso[t.acc] || 0) + 1; }
-  const por = (a, b) => (uso[b] || 0) - (uso[a] || 0), cats = [...C.EXPENSE_CATS.map(c => c[0]), ...(s.customCats || [])].sort(por), accs = s.accounts.filter(a => !a.archived && ['debito', 'credito', 'efectivo', 'ahorro'].includes(a.type)).sort((a, b) => por(a.id, b.id)), cuentas = {};
+  const por = (a, b) => (uso[b] || 0) - (uso[a] || 0), cats = Object.fromEntries(claves(s).sort(por).map(k => [etiqueta(s, k), k])), accs = s.accounts.filter(a => !a.archived && ['debito', 'credito', 'efectivo', 'ahorro'].includes(a.type)).sort((a, b) => por(a.id, b.id)), cuentas = {};
   for (const a of accs) { let n = a.name, i = 2; while (cuentas[n]) n = `${a.name} ${i++}`; cuentas[n] = a.id; }
   return { version: version(s), categorias: cats, cuentas };
 }
 // Cambia al agregar, quitar o renombrar; no al cambiar el orden por uso
-const version = s => huella(JSON.stringify([[...(s.customCats || [])].sort(), s.accounts.filter(a => !a.archived && ['debito', 'credito', 'efectivo', 'ahorro'].includes(a.type)).map(a => a.id + a.name).sort()])).slice(0, 8);
+const version = s => huella(JSON.stringify([claves(s).map(k => k + etiqueta(s, k)).sort(), s.accounts.filter(a => !a.archived && ['debito', 'credito', 'efectivo', 'ahorro'].includes(a.type)).map(a => a.id + a.name).sort()])).slice(0, 8);
 export const listaVieja = s => { const u = s.review.filter(r => r.cap?.lista).sort((a, b) => b.at - a.at)[0]; return !!u && u.cap.lista !== version(s); };
