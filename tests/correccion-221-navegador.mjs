@@ -18,7 +18,7 @@ for (const [cual, vp, movil] of [['iphone', { width: 390, height: 844 }, true], 
   await p.clock.setFixedTime(new Date(HOY + 'T18:00:00Z')); await p.goto(O); await p.evaluate(x => localStorage.setItem('mf-state-v1', x), JSON.stringify(s)); await p.reload();
   const toca = async q => { await p.waitForSelector(q, { state: 'attached' }); await p.evaluate(x => document.querySelector(x).click(), q); await w(250); }, txt = q => p.evaluate(x => document.querySelector(x).textContent.replace(/,/g, ''), q), ir = async h => { await p.evaluate(x => { location.hash = x; }, h); await w(500); }, foto = async n => { if (fotos) { await w(500); await p.screenshot({ path: `${fotos}/${cual}-${n}.png` }); } };
   const pw = 'clave de prueba 1'; await p.fill('#gp', pw); await p.fill('#gp2', pw); await toca('#gok'); await w(2500); await p.evaluate(() => { if (!document.querySelector('#sheetWrap').hidden) document.querySelector('#scrim').click(); }); await w(400);
-  assert.match(await txt('#view'), /2 gastos fijos vencidos sin registrar/); await foto('1-inicio');
+  assert.match(await txt('#view'), /en pagos vencidos\s*Renta \([\d-]+\) Gimnasio/); await foto('1-inicio');
   await ir('movimientos'); let t = await txt('#view'); assert.match(t, /Vencidos sin registrar.*Renta.*Venció el 5 dic.*Gimnasio.*Venció el 10 dic/); await foto('2-vencidos');
   await toca('[data-pend="1"]'); await foto('3-resolver'); await toca('#ln'); t = await txt('#view'); assert.ok(!/Gimnasio[^·]{0,12}Venció/.test(t));
   await toca('[data-pend="0"]'); await toca('#lp'); assert.equal(await p.inputValue('#fa'), '8000'); await p.fill('#fa', '5000'); await toca('#ts'); await w(600);
