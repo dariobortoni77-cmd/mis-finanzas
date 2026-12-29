@@ -1,5 +1,7 @@
 # Conectar los proveedores reales
 
+**Lee primero `guia-proveedores.md`**: reúne y actualiza este documento.
+
 Procedimiento para después. Hoy no hay nada conectado. Ninguna clave se escribe en el chat ni en el repositorio.
 
 ## Qué se necesita
