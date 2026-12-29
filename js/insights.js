@@ -130,7 +130,7 @@ export function recommendations(s, date = todayStr()) {
   }
   // Excedente al cierre
   const target = s.settings.savingsTarget;
-  if (day >= daysInMonth(ym) - 5 && st.income > 0 && av.projected > st.income * 0.15) recs.push({ score: 35, kind: 'info', title: `Te sobrarían unos ${fmt(av.projected)} este mes`, why: target ? 'Ya separaste tu ahorro planeado y aún queda dinero.' : 'Aún no defines un monto de ahorro mensual.', action: 'Decide qué parte pasa a ahorro, a tus metas o a inversión antes de que se gaste sin darte cuenta.', to: 'plan' });
+  if (day >= daysInMonth(ym) - 5 && st.income > 0 && Math.min(av.now, av.projected) > st.income * 0.15) recs.push({ score: 35, kind: 'info', title: `Te sobrarían unos ${fmt(Math.min(av.now, av.projected))} este mes`, why: target ? 'Ya separaste tu ahorro planeado y aún queda dinero.' : 'Aún no defines un monto de ahorro mensual.', action: 'Decide qué parte pasa a ahorro, a tus metas o a inversión antes de que se gaste sin darte cuenta.', to: 'plan' });
   // Configuración pendiente útil
   const caj = s.accounts.find(a => a.type === 'ahorro' && a.block === 'patrimonio' && !a.archived);
   if (caj && !caj.rate) recs.push({ score: 10, kind: 'info', title: `Falta la tasa de ${caj.name}`, why: 'Sin ella no puedo estimar cuánto te genera al día ni compararla con otras opciones.', action: 'Agrégala desde Inversiones (la ves en la app de tu banco).', to: 'inv' });

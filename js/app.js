@@ -505,7 +505,7 @@ function vHome() {
     <div class="big ${av.now < 0 ? 'neg' : ''}">${M(av.now)}</div>
     <div class="row">
       <div><span class="lbl">Esta semana</span><b>${M(av.week)}</b></div>
-      <div><span class="lbl">Resto del mes</span><b>${M(av.projected)}</b></div>
+      <div><span class="lbl">${av.pendInc ? 'Si llega lo previsto' : 'Resto del mes'}</span><b>${M(av.projected)}</b></div>
     </div>
   </button>
   ${(() => { const rv = Inbox.pendingReview(S); return rv.length ? `<div class="sec"><h2>Por revisar</h2><div class="list">${rv.map(r => `<div class="item rv"><button class="tx" data-rv="${esc(r.id)}"><b>${esc(r.text)}</b><span>${esc(dShort(r.date))} · ${esc(r.why)}</span></button><button class="icon-btn" data-rvx="${esc(r.id)}" aria-label="Descartar">×</button></div>`).join('')}</div><p class="small" style="margin-top:6px">Llegaron de tu atajo y les falta un dato. Tócalas para completarlas.</p></div>` : ''; })()}
@@ -574,11 +574,11 @@ function dispSheet() {
     <div style="margin-top:14px">${av.lines.map(([l, v]) => `<div class="kv"><span>${esc(l)}</span>${M(v)}</div>`).join('')}
     <div class="kv total"><span>Disponible hoy</span>${M(av.now)}</div></div>
     <div style="margin-top:10px">${av.pendInc ? `<div class="kv"><span>Ingresos que faltan este mes</span>${SM(av.pendInc)}</div>` : ''}
-    <div class="kv total"><span>Resto del mes</span>${M(av.projected)}</div>
+    <div class="kv total"><span>${av.pendInc ? 'Resto del mes, solo si llegan' : 'Resto del mes'}</span>${M(av.projected)}</div>
     <div class="kv"><span>Recomendado esta semana</span>${M(av.week)}</div></div>
     ${av.pend.length ? `<div class="sec" style="margin-top:20px"><h2 style="font-size:17px">Pendientes</h2>${av.pend.map(p => `<div class="kv"><span>${esc(p.r.name)} · ${p.late ? 'venció el ' : ''}${esc(dShort(p.date))}</span>${p.r.kind === 'ingreso' ? SM(p.amt) : M(-p.amt)}</div>`).join('')}</div>` : ''}
     ${av.msiLater ? `<p class="small" style="margin-top:8px">No se restan hoy ${M(av.msiLater)} de mensualidades a meses sin intereses que se cobran después del próximo corte.</p>` : ''}
-    <p class="edu">Las compras con tarjeta ya se cuentan como gasto al hacerlas, por eso la deuda se resta una sola vez. Pagar la tarjeta no cambia tu disponible. Tu capital patrimonial y tu negocio nunca se suman aquí. "Esta semana" reparte lo del resto del mes entre los días que faltan.</p>
+    <p class="edu">Las compras con tarjeta ya se cuentan como gasto al hacerlas, por eso la deuda se resta una sola vez. Pagar la tarjeta no cambia tu disponible. Tu capital patrimonial y tu negocio nunca se suman aquí. "Esta semana" reparte lo del resto del mes entre los días que faltan y nunca pasa de lo que ya tienes. Disponible hoy cubre este mes; para ahorrar o invertir se usa una cifra más prudente, que aparta 35 días sin contar ingresos que faltan.</p>
     ${S.settings.savingsTarget ? '' : '<p class="note">Aún no defines cuánto ahorrar al mes. Puedes hacerlo en Movimientos → Presupuesto.</p>'}`);
 }
 

@@ -253,7 +253,8 @@ await test('2 · Cambiar dinero de lugar respeta seguro, liquidez y concentraci�
 await test('3 · Retirar o gastar no puede pasar otra posición de su límite', () => { for (const type of ['retirar', 'gasto']) { const s = ok(calm(person()), { ...LIM, maxInstrument: 33 }), x = D.maxAllowed(s, { type, from: 'c1', to: 'deb' }); assert.equal(x.amount, 600, type); assert.ok(x.limit.includes('instrumento')); } }); // 200,600 − 66,000 / 33%
 await test('4 · Dinero apartado para oportunidades en la cuenta del día a día también es liquidez', () => {
   const s = calm(person()); K.savePlan(s, { kind: 'oportunidad', amt: 15000, acc: 'deb' }); ok(s, { ...LIM, liquidMin: 160000, lossIdea: 20000, maxCompany: 15, maxSector: 20, neededSoon: 0 });
-  assert.equal(D.maxAllowed(s, buy({ from: 'deb', kind: 'etf_amplio', usd: false })).amount, 9600); // 164,600 − 160,000 + 5,000 del día a día
+  const max = () => D.maxAllowed(s, buy({ from: 'deb', kind: 'etf_amplio', usd: false })).amount; assert.equal(max(), 2730); // de los 15,000 apartados, 12,270 hacen falta para 35 días de pagos con dinero que ya existe
+  ok(s, { ...LIM, liquidMin: 168000, lossIdea: 20000, maxCompany: 15, maxSector: 20, neededSoon: 0 }); assert.equal(D.maxAllowed(s, buy({ from: 'deb', kind: 'etf_amplio', usd: false })).caps.find(c => /a la mano/.test(c.label)).v, 1600); // 164,600 − 168,000 + 5,000 del día a día
 });
 await test('5 · Pedir conservar más poder de compra nunca baja el piso ya crecido', () => {
   const s = person(); ok(s, { ...LIM, preserveNominal: null, preserveReal: 120000 }); Object.assign(s.wealth.limits[0], { date: ago(300), at: Date.now() - 300 * DAY }); const f = G.preserveFloor(s, G.activeLimits(s)); near(f, 123931.37, .02);

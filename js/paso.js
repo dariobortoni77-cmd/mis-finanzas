@@ -8,6 +8,7 @@
 import * as C from './core.js';
 import * as R from './rendimientos.js';
 import * as K from './capas.js';
+import { ruta, explica, DIAS } from './liquidez.js';
 import * as B from './reparto.js';
 import * as MO from './motor.js';
 import * as M from './dinero.js';
@@ -68,6 +69,11 @@ export function paso(s, { asOf = todayStr(), rec = null } = {}) {
     if (!a.cutDay || !a.payDay || C.cardOverdue(s, a.id, asOf)) continue; const c0 = C.cardStatus(s, a.id, asOf), q0 = C.debido(s, a.id, asOf), c = q0 ? { toPay: q0.amt, payDate: q0.payDate } : c0, n = diffDays(asOf, c.payDate);
     if (c.toPay > 0 && n >= 0 && n <= PRONTO) { const tengo = pos(p.lay.rows.filter(x => x.block === 'cotidiano' && x.liquid && ['cotidiano', 'compromiso', 'libre'].includes(x.purpose)).reduce((t, x) => t + x.amt, 0)); add(2, { id: 'pagar:' + a.id, tipo: 'obligacion', title: `Paga ${$(c.toPay)} de ${a.name} ${n ? `antes del ${c.payDate}` : 'hoy'}`, why: tengo + .01 >= c.toPay ? 'Tienes con qué pagarla en tus cuentas de gastos. Pagarla completa evita intereses.' : `En tus cuentas de gastos hay ${$(tengo)}: decide hoy de dónde saldrá el resto.`, todo: ['Paga el total del estado de cuenta, no el mínimo.'], vence: c.payDate, monto: c.toPay, definitiva: true, cuenta: a.id }); }
   }
+  // ¿Alcanza lo que ya existe? Primero, aun si todo llega a tiempo; después, si el siguiente ingreso no llega
+  const liq = r.libre.liq, plazo = ruta(s, { asOf, l: liq, dias: DIAS }), resp = r2(liq.respaldo.fondo + liq.respaldo.ahorro);
+  if (plazo.deficit > .01 && !l.some(x => /^(vencidos|compromiso:|tarjeta:|pagar:)/.test(x.id))) add(plazo.falta > 0 ? 2 : 4, { id: 'liquidez', tipo: plazo.falta > 0 ? 'obligacion' : 'riesgo', title: `Te faltarían ${$(plazo.deficit)} el ${plazo.min.date}`, why: explica(plazo), todo: ['Decide qué gasto aplazar o de dónde saldrá antes de esa fecha.', 'No destines dinero a inversiones ni metas mientras tanto.'], monto: plazo.deficit, vence: plazo.rojo, definitiva: liq.sabe });
+  else if (!(plazo.deficit > .01) && liq.falta > resp + .01) add(4, { id: 'liquidez:ingreso', tipo: 'riesgo', title: 'Tus próximos pagos dependen de dinero que todavía no llega', why: `Con lo que ya tienes faltan ${$(r2(liq.falta - resp))} para cubrir ${DIAS} días, aun usando tu fondo y tu ahorro libre. Alcanza solo si tus ingresos llegan a tiempo.`, todo: ['No destines dinero a metas ni inversiones hasta recibirlos.'], monto: r2(liq.falta - resp), definitiva: liq.sabe });
+  else if (liq.falta > .01 && resp > 0) fuera.push({ title: `Tu cuenta de gastos no cubre ${DIAS} días por sí sola`, why: `Faltan ${$(liq.falta)}. Si un ingreso se retrasa, saldrían de tu fondo o de tu ahorro.` });
   // 3-4. Riesgos
   for (const o of r.proteger.filter(o => o.kind !== 'pago' && o.id !== 'fondo')) { const cara = o.urgente && o.ref === 'tarjetas'; add(cara ? 3 : 4, { id: o.id, tipo: cara ? 'deuda' : 'riesgo', title: o.title, why: o.now?.text || '', todo: o.todo, definitiva: !o.pendiente?.length, falta: o.pendiente || [], benefit: o.benefit, vence: o.due || null }); }
   for (const o of r.fuera.filter(o => o.ref === 'tarjetas' && o.urgente)) add(3, { id: o.id, tipo: 'deuda', title: o.title, why: o.now?.text || '', todo: o.todo, benefit: o.benefit, falta: o.pendiente });
