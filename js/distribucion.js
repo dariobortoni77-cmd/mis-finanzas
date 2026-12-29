@@ -40,7 +40,7 @@ export function pagosPorVenir(s, asOf, hasta) {
   for (const a of s.accounts) if (a.type === 'credito' && !a.archived) {
     const c = C.cardStatus(s, a.id, asOf), debe = pos(r2(c.debt - c.msiLater)), ya = min(debe, c.toPay || 0), luego = r2(debe - ya);
     if (ya > 0) l.push({ id: a.id + '|corte', name: `Pago de ${a.name}`, date: c.payDate && c.payDate > asOf ? c.payDate : asOf, amt: ya, vencido: !!c.payDate && c.payDate < asOf });
-    if (luego > 0) l.push({ id: a.id + '|sig', name: `Siguiente pago de ${a.name}`, date: c.nextPayDate && c.nextPayDate <= hasta ? c.nextPayDate : hasta, amt: luego });
+    if (luego > 0) l.push({ id: a.id + '|sig', name: `Siguiente pago de ${a.name}`, date: c.nextPayDate && c.nextPayDate <= hasta ? c.nextPayDate : hasta, fecha: c.nextPayDate || null, amt: luego });
   }
   for (const x of av.aside.short) if (x.kind === 'compromiso' && x.missing > 0 && x.date <= hasta) l.push({ id: 'plan|' + x.name + x.date, name: x.name, date: x.date > asOf ? x.date : asOf, amt: x.missing });
   return { list: l.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)), av };

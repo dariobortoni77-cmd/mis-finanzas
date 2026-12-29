@@ -1,5 +1,7 @@
 # Motor de crecimiento (rama `crecimiento-norte`)
 
+> Lo que entra a la 2.3 y lo que cambió está en `version-2.3.md`.
+
 Sin publicar. Parte de la 2.2.1. Todos los ejemplos y pruebas usan datos inventados.
 
 | Bloque | Módulo | Qué hace |
@@ -50,7 +52,7 @@ Mira los pagos y gastos indispensables de los próximos 35 días y los ingresos 
 ## Revisión independiente
 Otro agente repitió los cálculos con su propia implementación y encontró 11 errores comprobados, 3 decisiones discutibles y 6 fallas menores. Quedaron corregidos, con pruebas en `tests/revision-crece.test.mjs`, salvo el punto siguiente.
 
-- **Decisión que se conserva:** si pagas tus gastos indispensables con tarjeta, el reparto aparta a la vez la deuda de hoy y lo que gastarás hasta tu siguiente ingreso. Es prudente, pero puede avisar que "faltaría" dinero aunque una parte se pague hasta el siguiente corte.
+- **Tarjeta e indispensables:** desde la 2.3 ya no se apartan dos veces cuando pagas el total y esperas otro ingreso.
 - **Dinero con destino:** `distribucion.enPie()` es la única fuente de lo aprobado y todavía sin mover. La usan el reparto, el motor y "¿Me lo puedo permitir?". Los planes vencen a los tres meses, lo de disfrutar a los 31 días y los impuestos solo al registrar su pago en una categoría que diga "impuesto", "SAT" o "ISR".
-- **Deudas en la proyección:** se pagan con lo que entra después, sin intereses, porque la app no conoce esa tasa.
+- **Deudas en la proyección:** con intereses si la tarjeta tiene saldo y tasa registrados; si falta la tasa, se avisa.
 - **Aportar según tu estrategia:** sin saber qué instrumento comprarás se supone que podría valer cero. Por eso el monto puede ser menor que el del simulador para un ETF amplio.
