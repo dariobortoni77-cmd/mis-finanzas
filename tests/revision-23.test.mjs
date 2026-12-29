@@ -1,4 +1,5 @@
 // Hallazgos de la revisión independiente de la 2.3, cada uno con su caso. Datos inventados.
+import { parse } from '../js/parser.js';
 import test from 'node:test'; import assert from 'node:assert/strict';
 import * as C from '../js/core.js'; import * as R from '../js/rendimientos.js'; import * as P from '../js/paso.js'; import * as D from '../js/distribucion.js'; import * as V from '../js/conservado.js'; import * as Z from '../js/cierre.js'; import * as M from '../js/dinero.js'; import * as T from '../js/tarjetas.js'; import * as O from '../js/optimizador.js';
 import { sana, rep, fijo, ago, hoy } from './apoyo/sana.mjs';
@@ -16,3 +17,7 @@ t('9. Con algo por revisar no se dice que todo está en orden', () => { const s 
 t('10. Ahorro que llegó directo a su cuenta no queda "por mover"', () => { const s = sana({ caja: 9000, ahorro: 0, meses: 3 }); fijo(s, 'su', 'Sueldo', 'ingreso', 10000, 15, 'Sueldo'); let q = D.propone(s, C.addTx(s, { kind: 'ingreso', cat: 'Sueldo', acc: 'a', amt: 10000, date: ago(1) })); q = D.ajusta(q, { crecimiento: 0, disfrutar: 0, emergencias: 5000 }); D.aprueba(s, q); assert.ok(!Z.cierre(s).compromisos.mover.some(m => m.key === 'emergencias')); });
 t('11. Regresar un rendimiento retirado no es ahorro nuevo seguro', () => { const s = sana({ ahorro: 50000 }); C.addTx(s, { kind: 'rendimiento', acc: 'a', amt: 3000, date: ago(10) }); C.addTx(s, { kind: 'transfer', sub: 'retiro_rend', acc: 'a', to: 'd', amt: 3000, date: ago(5) }); C.addTx(s, { kind: 'transfer', sub: 'general', acc: 'd', to: 'a', amt: 3000, date: ago(3) }); const n = V.nuevo(s, ago(7), hoy()); assert.equal(n.min, 0); assert.equal(n.firme, false); });
 t('12. Un ingreso con impuestos por aclarar no da un reparto definitivo', () => { const s = sana({ caja: 30000, fondo: 30000 }); fijo(s, 'su', 'Sueldo', 'ingreso', 10000, 15, 'Sueldo'); C.addTx(s, { kind: 'ingreso', cat: 'Otros ingresos', acc: 'd', amt: 50000, date: hoy(), once: true }); rep(s); const r = P.paso(s).todas.find(x => x.tipo === 'reparto'); assert.ok(r); assert.equal(r.definitiva, false); assert.match(r.falta.join(' '), /impuestos/); });
+t('Un comercio que contiene "venta" no es una venta de inversión; una venta de verdad sí', () => {
+  const s = sana(); s.accounts.push({ id: 'i', name: 'Casa Uno', type: 'inversion', block: 'patrimonio' }); C.addTx(s, { kind: 'posicion', acc: 'i', ticker: 'VOO', qty: 3, cost: 100, date: ago(50) });
+  assert.equal(parse(s, 'gasté 80 en CAFE INVENTADO').kind, 'gasto'); for (const q of ['vendí 2 títulos de VOO en 300', 'venta de VOO 300']) assert.equal(parse(s, q).kind, 'venta', q);
+});

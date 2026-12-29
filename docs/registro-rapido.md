@@ -43,7 +43,7 @@ Si la captura ya trae monto y cuenta, basta elegir la categoría: un toque dentr
 ## Falta
 - La instrucción del usuario para esta bandeja llegó cortada en "Al abrirlo". Lo de arriba es una base, no lo definitivo.
 - Safari, iPhone real, Apple Pay y el atajo real.
-- Unir con las ramas de sincronización y de crecimiento.
+- Unir con la rama de crecimiento. La sincronización de la 2.3 ya está incluida.
 
 ## Pruebas
 `tests/registro.test.mjs`, `tests/registro-navegador.mjs`, `tests/captura.test.mjs`, `tests/captura-navegador.mjs`.

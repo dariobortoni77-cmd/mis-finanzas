@@ -3,6 +3,8 @@
 // explícitas y sin IA. Funciona en el navegador y en Node (pruebas).
 
 // ---------- Utilidades de fecha y dinero ----------
+import * as CA from './campos.js';
+export { datosDe as camposDe, conRenglon, necesitaVerificar } from './campos.js';
 export const pad = n => String(n).padStart(2, '0');
 export const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 export const parseD = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -1110,23 +1112,34 @@ export function keyFloor(st, k) {
   let top = 0; for (const n in st) if (n.startsWith(k + '/')) top = Math.max(top, st[n] || 0);
   return (st[k] || 0) > top ? st[k] : st[k + '/*'] || 0;
 }
-const sansUpd = x => JSON.stringify({ ...x, upd: 0 });
+const sansUpd = x => JSON.stringify({ ...x, upd: 0, fu: 0 });
 // Compara con la última versión guardada y marca la hora en lo que cambió.
 // La hora nueva siempre es mayor que la que ya tenía ese dato: si el reloj del otro dispositivo va
 // adelantado, tu edición posterior no se descarta al sincronizar.
-export function stampChanges(prev, cur) {
+// abierto: lo que había al abrir una hoja, si mientras tanto llegaron cambios de otro dispositivo (ver campos.js)
+export function stampChanges(prev, cur, abierto = null) {
   if (!prev) return;
+  const de = (s, k) => (['products', 'plans', 'cards', 'insts'].includes(k) ? s?.wealth?.[k] : s?.[k]) || [], porId = l => new Map(l.map(x => [x.id, x]));
+  if (abierto) {
+    const nota = (tipo, id, campo, v, l, at, clave, x) => { const w = cur.wealth ||= { refs: [], reserves: [], products: [], cfg: {} }, k = `choque:${tipo}:${id}:${campo}:${clave}`; if (!w.cfg?.[k]) w.cfg = { ...w.cfg, [k]: { v: { tipo, id, campo, nombre: x?.name || null, gano: v ?? null, perdio: l ?? null, at, ...(x?.fecha ? { fecha: x.fecha } : {}) }, date: null, upd: now() } }; };
+    for (const k of CA.TIPOS) { const a = porId(de(abierto, k)), p = porId(de(prev, k)); for (const x of de(cur, k)) if (a.has(x.id) && p.has(x.id)) CA.respeta(k, a.get(x.id), p.get(x.id), x, (...c) => nota(k, x.id, ...c)); }
+    for (const k of STAMP_KEYED) if (abierto[k] && prev[k] && cur[k]) CA.respetaMapa(abierto[k], prev[k], cur[k], CA.SECCIONES.includes(k) ? (i, v, l, _, h) => nota('seccion', k, i, v, l, now(), h) : null);
+    if (abierto.wealth?.cfg && prev.wealth?.cfg && cur.wealth?.cfg) CA.respetaMapa(abierto.wealth.cfg, prev.wealth.cfg, cur.wealth.cfg, (k, v, l, fecha, h) => { if (CA.avisaCfg(k)) nota('cfg', k, '=', v, l, now(), h, { fecha }); });
+  }
   const t = now(), after = old => Math.max(t, (old || 0) + 1), last = x => Math.max(x.upd || 0, x.ts || 0, x.del || 0);
   const each = (a, b, f) => { const m = new Map((a || []).map(x => [x.id, x])); for (const x of b || []) { const o = m.get(x.id); if (o !== x && (!o || sansUpd(o) !== sansUpd(x))) f(x, o); } };
   for (const k of STAMP_ARRAYS) each(prev[k], cur[k], (x, o) => { x.upd = after(o?.upd); });
   each(prev.tx, cur.tx, (x, o) => { if (o && last(x) <= last(o)) x.upd = after(last(o)); });
   for (const k of ['refs', 'reserves', 'products', 'plans', 'cards', 'insts']) each(prev.wealth?.[k], cur.wealth?.[k], (x, o) => { if (o && (x.upd || 0) <= (o.upd || 0)) x.upd = after(o.upd); });
   for (const [k, x] of Object.entries(cur.wealth?.cfg || {})) { const o = prev.wealth?.cfg?.[k]; if (x && o && (x.upd || 0) <= (o.upd || 0) && sansUpd(o) !== sansUpd(x)) x.upd = after(o.upd); }
+  // Hora por dato: así dos dispositivos pueden cambiar cosas distintas del mismo elemento sin pisarse
+  for (const k of CA.TIPOS) { const p = porId(de(prev, k)); for (const x of de(cur, k)) { const o = p.get(x.id); if (o) CA.marca(k, o, x, t); } }
+  for (const [k, x] of Object.entries(cur.wealth?.cfg || {})) { const o = prev.wealth?.cfg?.[k]; if (x && o !== x) CA.marcaCfg(k, o, x, t); }
   const st = cur.stamps ||= {}, ps = prev.stamps || {}, diff = (a, b) => JSON.stringify(a ?? null) !== JSON.stringify(b ?? null);
   for (const k of STAMP_MAPS) {
     if (!diff(prev[k], cur[k])) continue;
     const f = keyFloor({ ...ps, ...st }, k); st[k] = after(Math.max(ps[k] || 0, st[k] || 0));
     if (STAMP_KEYED.includes(k) && f) st[k + '/*'] = f;
-    if (STAMP_KEYED.includes(k)) for (const i of new Set([...Object.keys(prev[k] || {}), ...Object.keys(cur[k] || {})])) if (diff(prev[k]?.[i], cur[k]?.[i])) { const n = k + '/' + i; st[n] = Math.max(st[k], (ps[n] || 0) + 1, (st[n] || 0) + 1); }
+    if (STAMP_KEYED.includes(k)) for (const i of new Set([...Object.keys(prev[k] || {}), ...Object.keys(cur[k] || {})])) if (diff(prev[k]?.[i], cur[k]?.[i])) { const n = k + '/' + i; st[n] = Math.max(st[k], (ps[n] || 0) + 1, (st[n] || 0) + 1); if (CA.SECCIONES.includes(k)) { const w = cur.wealth ||= { refs: [], reserves: [], products: [], cfg: {} }, o = w.cfg?.campos, v = { ...o?.v }; CA.marcaSeccion(v, n, prev[k]?.[i], cur[k]?.[i], st[n]); w.cfg = { ...w.cfg, campos: { v, date: null, upd: Math.max(st[n], (o?.upd || 0) + 1) } }; } }
   }
 }

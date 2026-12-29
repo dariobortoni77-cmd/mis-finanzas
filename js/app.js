@@ -1,3 +1,4 @@
+import * as H from './choques.js';
 import * as C from './core.js';
 import * as F from './fijos.js';
 import { parse, learn } from './parser.js';
@@ -141,7 +142,10 @@ function save(fromSync = false) {
   // Datos que mueven tus límites (inflación, clasificación, seguros): cada cambio queda en el historial
   const noted = new Set(G.track(S).map(r => r.id)), eased = noted.size && !fromSync ? G.waiting(S).filter(w => w.until && noted.has(w.id)) : [];
   if (eased.length) setTimeout(() => toast(eased.every(w => w.key === 'protect') ? 'Ese cambio aplica en 7 días' : 'Ese cambio permite más riesgo: aplica en 7 días'), 400);
-  if (!fromSync) { try { C.stampChanges(prevJSON ? JSON.parse(prevJSON) : null, S); } catch (e) { /* sin versión previa */ } S.savedAt = Date.now(); }
+  // Lo que mostraba la hoja abierta, con lo que acabas de cambiar: es el punto de partida si vuelves a cambiarlo sin cerrarla
+  const mostraba = alAbrir && !fromSync ? JSON.stringify(S) : null;
+  if (!fromSync) { try { C.stampChanges(prevJSON ? JSON.parse(prevJSON) : null, S, alAbrir && JSON.parse(alAbrir)); } catch (e) { /* sin versión previa */ } S.savedAt = Date.now(); }
+  if (mostraba) alAbrir = mostraba;
   prevJSON = JSON.stringify(S);
   persistState();
   clearTimeout(saveT); saveT = setTimeout(snapshot, 1500);
@@ -152,6 +156,7 @@ function save(fromSync = false) {
 // La configuración (incluida la llave de GitHub) vive cifrada en la bóveda
 const syncCfg = () => CFG;
 const setSyncCfg = c => { if (!DEK) return; CFG = c || null; persist(VSYNC, 'sync', CFG); };
+let alAbrir = null; // cómo estaba todo al abrir la hoja, si después llegaron cambios de otro dispositivo
 let syncT, running = null, again = false, renderAfterSheet = false, lastInbox = 0;
 // Cambia el estado por el ya unido sin perder lo que tienes abierto. Devuelve si hubo cambios
 function adoptState(next) {
@@ -162,7 +167,9 @@ function adoptState(next) {
     const has = new Set((next.tx || []).map(t => t.id)), n = C.liveTx(S).filter(t => !has.has(t.id)).length;
     toast(n ? `Llegó una restauración de otro dispositivo. ${n} movimiento${n > 1 ? 's' : ''} de aquí no ${n > 1 ? 'están' : 'está'} en ella: sigue${n > 1 ? 'n' : ''} en Copias automáticas.` : 'Llegó una restauración de otro dispositivo.');
   }
-  S = migrate(next); prevJSON = JSON.stringify(S);
+  if (!$('#sheetWrap').hidden && !reset) alAbrir ||= prevJSON; else if (reset) alAbrir = null;
+  const antes = H.lista(S).length; S = migrate(next); prevJSON = JSON.stringify(S);
+  if (!reset && H.lista(S).length > antes) toast('Cambiaste lo mismo en dos dispositivos. Está en Sincronización.');
   if ($('#sheetWrap').hidden) render(); else renderAfterSheet = true;
   return true;
 }
@@ -228,13 +235,23 @@ addEventListener('visibilitychange', () => { if (document.visibilityState === 'h
 addEventListener('online', () => scheduleSync(500));
 const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; };
 
+// Dos dispositivos cambiaron el mismo dato sin conexión: se quedó el más reciente y aquí se puede recuperar el otro
+function choquesSheet() {
+  const l = H.lista(S); if (!l.length) return syncSheet();
+  openSheet('Cambios cruzados', `<p class="lbl">Cambiaste lo mismo en dos dispositivos antes de que se sincronizaran. Se quedó el cambio más reciente. El otro sigue aquí.</p>${l.map((c, i) => `<div class="kv"><span><b>${esc(c.titulo)}</b> · ${esc(c.que)}<br><span class="small">Se quedó: ${esc(c.quedo)}<br>El otro: ${esc(c.otro)}</span></span><span><button class="link" data-cv="${i}">Así está bien</button>${c.puede ? `<br><button class="link" data-cu="${i}">Usar el otro</button>` : ''}</span></div>`).join('')}`, sh => {
+    $$('[data-cv]', sh).forEach(b => b.onclick = () => { H.visto(S, l[+b.dataset.cv].k); rerender(); choquesSheet(); });
+    $$('[data-cu]', sh).forEach(b => b.onclick = () => { const ok = H.usaOtro(S, l[+b.dataset.cu].k); rerender(); choquesSheet(); toast(ok ? 'Listo' : 'Ese dato ya no existe'); });
+  });
+}
 function syncSheet() {
   const c = syncCfg();
   if (c) return openSheet('Sincronización', `
     <p class="lbl">Tus datos se guardan cifrados en tu repositorio privado <b>${esc(c.owner)}/${esc(c.repo)}</b> y se mantienen al día entre tus dispositivos.</p>
     <div class="kv" style="margin-top:14px"><span>Estado</span><span>${c.err ? `<span class="neg">${esc(c.err)}</span>` : c.last ? 'Sincronizado ' + esc(ago(c.last)) : 'Pendiente'}</span></div>
+    ${H.lista(S).length ? `<div class="kv"><span>Cambiaste lo mismo en dos dispositivos</span><button class="link" id="sch">Ver ${H.lista(S).length}</button></div>` : ''}
     <div class="btns" style="margin-top:16px"><button class="btn" id="sn">Sincronizar ahora</button><button class="btn sec2" id="sk">Cambiar llave de GitHub</button><button class="btn danger" id="sx">Desconectar este dispositivo</button></div>
     <p class="small" style="margin-top:10px">Desconectar no borra nada: tus datos se quedan aquí y en GitHub.</p>`, sh => {
+    const sch = $('#sch', sh); if (sch) sch.onclick = choquesSheet;
     $('#sn', sh).onclick = async () => { $('#sn', sh).disabled = true; $('#sn', sh).textContent = 'Sincronizando…'; const ok = await syncNow(); closeSheet(); toast(ok ? 'Sincronizado' : navigator.onLine ? 'No se pudo sincronizar' : 'Sin internet. Se sincroniza al volver.'); rerenderQuiet(); };
     $('#sk', sh).onclick = () => tokenSheet(c);
     $('#sx', sh).onclick = () => { setSyncCfg(null); closeSheet(); rerenderQuiet(); toast('Este dispositivo ya no se sincroniza'); };
@@ -412,6 +429,7 @@ $('#toastBtn').onclick = () => { if (toastFn) { toastFn(); toastFn = null; } $('
 
 let sheetClose = null;
 function openSheet(title, html, mount, opts = {}) {
+  const previo = alAbrir; if (previo) setTimeout(() => { if (alAbrir === previo) alAbrir = null; });
   const sh = $('#sheet');
   sh.innerHTML = `<div class="grab"></div><div class="sh"><button data-x>${opts.left || 'Cerrar'}</button><h2>${esc(title)}</h2><span style="width:56px"></span></div><div class="sb">${html}</div>`;
   $('#sheetWrap').hidden = false; document.body.style.overflow = 'hidden';
@@ -419,7 +437,7 @@ function openSheet(title, html, mount, opts = {}) {
   sheetClose = opts.onClose || null;
   mount && mount(sh);
 }
-function closeSheet() { $('#sheetWrap').hidden = true; document.body.style.overflow = ''; $('#sheet').innerHTML = ''; const f = sheetClose; sheetClose = null; f && f(); if (renderAfterSheet) { renderAfterSheet = false; render(); } }
+function closeSheet() { $('#sheetWrap').hidden = true; document.body.style.overflow = ''; $('#sheet').innerHTML = ''; const f = sheetClose; sheetClose = null; f && f(); if (alAbrir) setTimeout(() => { if ($('#sheetWrap').hidden) alAbrir = null; }); if (renderAfterSheet) { renderAfterSheet = false; render(); } }
 $('#scrim').onclick = closeSheet;
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheetWrap').hidden) closeSheet(); });
 
