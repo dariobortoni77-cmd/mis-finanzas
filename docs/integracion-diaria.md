@@ -33,9 +33,9 @@ Con el importador de la candidata, los saldos finales no cuadraban en ninguno de
 
 La simulación es más dura que la vida real: pocos comercios y montos que se repiten mucho. Sirve para comparar, no para decir cuántos errores tienes hoy.
 
-**Una sola fuente por tarjeta.** Con Apple Pay y avisos de Nu a la vez, Norte preguntó "¿es la misma?" unas 200 veces en el año. Con una sola fuente casi desaparecen.
+**Una sola fuente por tarjeta.** Con Apple Pay y avisos de Nu a la vez, Norte preguntó "¿es la misma?" unas 200 veces en el año. Con una sola fuente deberían ser muchas menos (estimado).
 
-También pasan los 55 archivos de pruebas unitarias y los 12 de pantalla sobre la unión, entre ellos la actualización desde la 2.2.1.
+También pasan los 57 archivos de pruebas unitarias y los 12 de pantalla sobre la unión, entre ellos la actualización desde la 2.2.1.
 
 ## Cómo se guarda
 - La pareja entre un renglón del banco y tu gasto va aparte (`lig-…` en `review`), no dentro del gasto: así no pisa una corrección hecha en el otro dispositivo. La 2.2.1 la ignora y la conserva.
