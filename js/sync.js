@@ -1,6 +1,7 @@
 import { guardedFetch } from './net.js';
 import { intact } from './diario.js';
 import { STAMP_KEYED, keyFloor } from './core.js';
+import { TIPOS, une, uneCfg, uneSecciones } from './campos.js';
 // Sincronización cifrada entre dispositivos usando un repositorio PRIVADO de GitHub.
 // Los datos se cifran en el dispositivo (AES-GCM 256, llave derivada de tu
 // contraseña con PBKDF2) antes de salir. GitHub solo guarda texto cifrado.
@@ -102,7 +103,7 @@ function adopt(win, lose) {
   // Tras una restauración también cuenta lo que el otro dispositivo cambió después: cuentas nuevas, ediciones, metas y preferencias
   const fix = win.setupDone && (win.wealth?.cfg?.wiped?.v || 0) < R, more2 = {};
   if (fix) {
-    for (const k of ['accounts', 'recurring', 'goals', 'review']) { const l = (lose[k] || []).filter(x => (x.upd || 0) > R); if (l.length) more2[k] = unionBy(win[k], l, byUpd(top)); }
+    for (const k of ['accounts', 'recurring', 'goals', 'review']) { const l = (lose[k] || []).filter(x => (x.upd || 0) > R); if (l.length) more2[k] = unionBy(win[k], l, porDato(k, byUpd(top), R)); }
     // Un movimiento posterior a la restauración trae consigo su cuenta, aunque la copia restaurada no la tuviera
     const need = new Set((lose.tx || []).filter(t => (t.ts || 0) > R && !ids.has(t.id)).flatMap(t => [t.acc, t.to])), got = more2.accounts || win.accounts || [], miss = (lose.accounts || []).filter(a => need.has(a.id) && !got.some(b => b.id === a.id));
     if (miss.length) more2.accounts = [...got, ...miss];
@@ -118,30 +119,33 @@ function adopt(win, lose) {
   const extra = (lose.tx || []).filter(t => (t.ts || 0) > R && !ids.has(t.id) && accs.has(t.acc) && (!t.to || accs.has(t.to)));
   const w = lose.wealth, late = w && {
     refs: (w.refs || []).filter(x => (x.at || 0) > R), reserves: (w.reserves || []).filter(x => (x.at || 0) > R), products: (w.products || []).filter(x => (x.upd || 0) > R),
-    cfg: Object.fromEntries(Object.entries(w.cfg || {}).filter(([, x]) => (x?.upd || 0) > R)),
+    cfg: Object.fromEntries(Object.entries(w.cfg || {}).filter(([k, x]) => k !== 'campos' && (x?.upd || 0) > R)),
     ...Object.fromEntries(['plans', 'cards', 'insts'].map(k => [k, (w[k] || []).filter(x => (x.upd || 0) > R)])), ...history(win, w)
   };
   const more = late && (late.refs.length || late.reserves.length || late.products.length || late.plans.length || late.cards.length || late.insts.length || late.limits.length || late.journal.length || Object.keys(late.cfg).length);
   if (!extra.length && !more && !Object.keys(more2).length) return win;
-  return { ...win, ...more2, ...(extra.length ? { tx: [...(more2.tx || win.tx), ...extra] } : {}), ...(more ? { wealth: mergeWealth(win.wealth, late) } : {}) };
+  return { ...win, ...more2, ...(extra.length ? { tx: [...(more2.tx || win.tx), ...extra] } : {}), ...(more ? { wealth: mergeWealth(win.wealth, late, R) } : {}) };
 }
+// Elementos con hora por dato (campos.js). Sin ella, el elemento completo más reciente, como siempre
+const porDato = (k, antes, piso = 0, anota = null) => (TIPOS.includes(k) ? (x, y) => une(k, x, y, { antes, piso, anota: anota && ((...c) => anota(k, x.id, ...c)) }) : antes);
 const byUpd = fallbackNewer => (x, y) => { const a = x.upd || 0, b = y.upd || 0; return b > a ? y : a > b ? x : fallbackNewer(x, y); };
 // Motor de rendimientos: se une por elemento. Las referencias y reservas nunca se pierden aunque
 // un dispositivo con una versión anterior haya elegido la copia completa del otro lado.
 const byAt = (x, y) => (x.at || 0) - (y.at || 0) || String(x.id).localeCompare(String(y.id));
-export function mergeWealth(a, b) {
+// piso: hora de una restauración; de b solo cuenta lo que cambió después
+export function mergeWealth(a, b, piso = 0, anota = null) {
   if (!a || !b) return a || b || { refs: [], reserves: [], products: [], cfg: {} };
   const pick = byUpd((x, y) => (JSON.stringify(y) > JSON.stringify(x) ? y : x));
   const out = { ...a, ...b };
-  for (const k of ['refs', 'reserves', 'products']) out[k] = unionBy(a[k], b[k], pick).sort((x, y) => (x.at || 0) - (y.at || 0) || String(x.id).localeCompare(String(y.id)));
-  for (const k of ['plans', 'limits', 'cards', 'insts']) if (a[k] || b[k]) out[k] = unionBy(a[k], b[k], pick).sort(byAt);
+  for (const k of ['refs', 'reserves', 'products']) out[k] = unionBy(a[k], b[k], porDato(k, pick, piso, anota)).sort((x, y) => (x.at || 0) - (y.at || 0) || String(x.id).localeCompare(String(y.id)));
+  for (const k of ['plans', 'limits', 'cards', 'insts']) if (a[k] || b[k]) out[k] = unionBy(a[k], b[k], porDato(k, pick, piso, anota)).sort(byAt);
   // Diario: solo crece. Si dos copias del mismo registro difieren, manda la que conserva su huella original
   if (a.journal || b.journal) out.journal = unionBy(a.journal, b.journal, (x, y) => { const p = intact(x), q = intact(y); return p === q ? pick(x, y) : p ? x : y; }).sort(byAt);
   // Parámetros: cada uno lleva su propia hora
   const ca = a.cfg || {}, cb = b.cfg || {}, cfg = {};
   for (const k of [...new Set([...Object.keys(ca), ...Object.keys(cb)])].sort()) {
     const x = ca[k], y = cb[k];
-    cfg[k] = !x ? y : !y ? x : pick(x, y);
+    cfg[k] = !x ? y : !y ? x : uneCfg(k, x, y, { antes: pick, piso, anota: anota && ((...c) => anota('cfg', k, ...c)) });
   }
   out.cfg = cfg;
   return out;
@@ -162,7 +166,9 @@ export function merge(local, remote) {
   out.tx = unionBy(remote.tx, local.tx, pickTx);
   const preferNewer = (x, y) => (newer === remote ? x : y);
   // Cuentas, fijos, metas y pendientes: gana la edición más reciente de CADA elemento
-  for (const k of ['accounts', 'recurring', 'goals', 'review']) out[k] = unionBy(remote[k], local[k], byUpd(preferNewer));
+  // y, si los dos lados la editaron, dato por dato. Lo que ambos cambiaron distinto queda anotado en wealth.cfg['choque:…']
+  const choques = {}, anota = (tipo, id, campo, gano, perdio, at, clave, x = null) => { choques[`choque:${tipo}:${id}:${campo}:${clave}`] = { v: { tipo, id, campo, nombre: x?.name || null, gano: gano ?? null, perdio: perdio ?? null, at }, date: null, upd: at }; };
+  for (const k of ['accounts', 'recurring', 'goals', 'review']) out[k] = unionBy(remote[k], local[k], porDato(k, byUpd(preferNewer), 0, anota));
   // Secciones de configuración: gana la que se modificó más recientemente
   const ls = local.stamps || {}, rs = remote.stamps || {};
   out.stamps = joinStamps(ls, rs);
@@ -175,7 +181,9 @@ export function merge(local, remote) {
   out.learn = { ...(older.learn || {}), ...(newer.learn || {}) };
   const seen = new Set();
   out.log = [...(local.log || []), ...(remote.log || [])].filter(l => { const k = l.at + l.op + l.id; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.at - b.at || String(a.id).localeCompare(String(b.id)) || String(a.op).localeCompare(String(b.op))).slice(-1000);
-  out.wealth = mergeWealth(local.wealth, remote.wealth);
+  const campos = uneSecciones(local, remote, out, (k, c, ...z) => anota('seccion', k, c, ...z));
+  out.wealth = mergeWealth(local.wealth, remote.wealth, 0, anota); if (campos) out.wealth = { ...out.wealth, cfg: { ...out.wealth.cfg, campos } };
+  const nuevos = Object.keys(choques).filter(k => !out.wealth.cfg?.[k]).sort(); if (nuevos.length) out.wealth = { ...out.wealth, cfg: { ...out.wealth.cfg, ...Object.fromEntries(nuevos.map(k => [k, choques[k]])) } };
   out.created = [local.created, remote.created].filter(Boolean).sort()[0];
   out.savedAt = Math.max(local.savedAt || 0, remote.savedAt || 0);
   return out;
