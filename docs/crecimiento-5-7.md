@@ -31,7 +31,27 @@ Posterior a la 2.3 e independiente. No está en la candidata. Diseño provisiona
 - El rendimiento de hoy se aplica a todo el patrimonio junto.
 - El ISR de bolsa y negocios depende de la tasa que escribas. No es asesoría fiscal.
 - Probado en Chromium, no en un iPhone.
-- Sin revisión independiente todavía.
+- Los ingresos y gastos futuros se dejan fijos en pesos; la app lo dice y enseña la cifra también en pesos de hoy.
+- Las cifras a 10 y 20 años son cuentas con tus supuestos, no pronósticos.
+- El impuesto anual sobre interés real no se calcula: se usa la retención.
+- Dos empleadores registrados como "Sueldo" se ven como una sola fuente.
+
+## Revisión independiente
+Encontró 5 fallas graves y 9 medias en la primera versión. Cada una tiene su caso en `tests/revision-57.test.mjs`; todos fallan con el código anterior.
+
+| Tema | Ahora |
+|---|---|
+| Déficit | Se compara lo que tendrías menos lo que faltaría |
+| Graduación | Descuenta lo comprometido y lo que gastarás antes de graduarte |
+| Datos que faltan o vencidos | Se dicen y el resultado no pasa de "estudiar" o "provisional" |
+| Riesgo "Bajo" | Solo si todo tu dinero cabe en la opción garantizada y en su seguro |
+| Ingresos irregulares y gastos anuales | Se usa el promedio |
+| Fondo de emergencia, próximos pagos y deuda cara | Van antes que comprar, invertir a plazo o abrir un negocio |
+| "Sí, pero ajustando" | Nunca con dinero que no ha llegado |
+| Comisiones en "Todas a la vez" | Se cuentan una vez |
+| Promociones | Cuentan solo mientras duran |
+| Ventas dentro de la cuenta del negocio | No son tu ingreso |
+| Pérdidas | "Mi futuro" incluye una baja severa; el negocio enseña su caso malo |
 
 ## Pruebas
-`tests/acelera.test.mjs`, `tests/planes.test.mjs`, `tests/revision-crece.test.mjs` y `tests/crecimiento-navegador.mjs`.
+`tests/revision-57.test.mjs`, `tests/acelera.test.mjs`, `tests/planes.test.mjs`, `tests/revision-crece.test.mjs` y `tests/crecimiento-navegador.mjs`.
