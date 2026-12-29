@@ -4,6 +4,8 @@ import * as K from './categorias.js';
 import * as G from './registro.js';
 import * as P from './pendientes.js';
 import * as F from './comprobantes.js';
+import * as Cap from './captura.js';
+import * as Ent from './captura-entrega.js';
 const TIEMPOS = 'mf-reg-ms', FREQ = { monthly: 'Cada mes', biweekly: 'Cada quincena', weekly: 'Cada semana' };
 const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`, ICONO_CTA = { credito: 'tarjeta', debito: 'banco', efectivo: 'billete' };
 export function registroUI(ctx) {
@@ -13,18 +15,18 @@ export function registroUI(ctx) {
   const mitad = () => { try { const l = JSON.parse(localStorage.getItem(TIEMPOS) || '[]').sort((a, b) => a - b); return l.length >= 5 ? { s: l[l.length >> 1] / 1000, n: l.length } : null; } catch (e) { return null; } };
 
   // ---------- Registro en tres pasos ----------
-  // o: { pre, onSaved, titulo }. El tiempo solo se mide en un registro normal, de principio a fin
+  // o: { pre, titulo, paso, guarda, directo }. guarda: cómo se registra si viene de un pendiente; directo: si ya se sabe la cuenta, basta la categoría. El tiempo solo se mide en un registro normal, de principio a fin
   function rapido(o = {}) {
-    const p = o.pre || {}, b = o.b || { kind: p.kind || 'gasto', v: p.amt > 0 ? String(p.amt) : '', cur: 'MXN', rate: null, cat: p.cat, acc: p.acc, to: p.to, date: p.date || hoy(), hora: p.date && p.date !== hoy() ? p.hora || null : p.hora || G.horaDe(), via: p.via, desc: p.desc || '', extra: p.extra || {} };
-    let paso = o.paso || (p.amt > 0 ? 2 : 1), dup = false; const t0 = performance.now(), medir = !o.pre && !o.b;
-    openSheet(o.titulo || 'Registrar', '<div id="rg"></div>', sh => {
+    const p = o.pre || {}, b = o.b || { kind: p.kind || 'gasto', v: p.orig ? String(p.orig.amt) : p.amt > 0 ? String(p.amt) : '', cur: p.orig?.cur || 'MXN', rate: null, cat: p.cat, acc: p.acc, to: p.to, date: p.date || hoy(), hora: p.date && p.date !== hoy() ? p.hora || null : p.hora || G.horaDe(), via: p.via, desc: p.desc || '', extra: p.extra || {} };
+    let paso = o.paso || (p.amt > 0 ? (p.cat && !p.acc ? 3 : 2) : 1), dup = false; const t0 = performance.now(), medir = !o.pre && !o.b; $('#toast').hidden = true; // el aviso anterior no debe tapar el teclado
+    openSheet(o.titulo || 'Registrar', '<div id="rg" tabindex="-1"></div>', sh => {
       const rg = $('#rg', sh), monto = () => plata(num(b.v) || 0, b.cur), ir = n => { paso = n; dup = false; pinta(); };
       const cab = (t, atras) => `<button class="rg-cab" data-ir="${paso - 1}"><b>‹ ${esc(monto())}</b>${atras ? `<span>${esc(atras)}</span>` : ''}</button><h3 class="rg-t">${t}</h3>`;
       const guarda = () => {
         const { tx, errs } = G.arma(S(), { ...b, amt: num(b.v), sub: b.kind === 'transfer' ? sub(b.acc, b.to) : null }), e = $('#rge', rg); if (errs.length) { e.textContent = errs[0]; e.scrollIntoView?.({ block: 'nearest' }); return; }
-        if (!dup && C.isDuplicate(S(), tx)) { dup = true; e.textContent = 'Ya hay un movimiento igual ese día. Toca otra vez la cuenta si no es repetido.'; e.scrollIntoView?.({ block: 'nearest' }); return; }
-        const ya = tx.id && S().tx.find(x => x.id === tx.id); let t; if (ya) { if (ya.del) C.restoreTx(S(), ya.id); t = C.updateTx(S(), ya.id, tx); } else t = C.addTx(S(), tx);
-        if (medir) mide(performance.now() - t0); o.onSaved?.(t); closeSheet(); rerender(); confirma(t, o.onUndo);
+        if (!dup && !o.guarda && C.isDuplicate(S(), tx)) { dup = true; e.textContent = 'Ya hay un movimiento igual ese día. Toca otra vez la cuenta si no es repetido.'; e.scrollIntoView?.({ block: 'nearest' }); return; }
+        const r = o.guarda?.(tx); if (r?.errs?.length) { e.textContent = r.errs[0]; return; } const t = r ? r.tx : C.addTx(S(), tx);
+        if (medir) mide(performance.now() - t0); closeSheet(); rerender(); confirma(t, r?.deshacer);
       };
       const pinta = () => {
         const g = b.kind, tr = g === 'transfer'; b.cur ||= 'MXN';
@@ -40,13 +42,13 @@ export function registroUI(ctx) {
           $$('[data-k]', rg).forEach(x => x.onclick = () => { b.kind = x.dataset.k; b.cat = b.acc = b.to = b.via = undefined; pinta(); });
           const pesos = () => { const e = $('#rgp', rg); if (e) e.textContent = b.rate > 0 && num(b.v) > 0 ? `Se registrarán ${plata(C.r2(num(b.v) * b.rate))} pesos. Si tu banco cobra otra cantidad, corrígela después.` : 'No supongo el tipo de cambio: escríbelo.'; };
           $$('[data-n]', rg).forEach(x => x.onclick = () => escribe(x.dataset.n)); $('#rgs', rg).onclick = sigue; pesos();
-          $('#rgc', rg).onchange = e => { b.cur = e.target.value; b.rate = null; b.de = null; pinta(); }; const r = $('#rgr', rg); if (r) r.oninput = () => { b.rate = num(r.value); b.de = null; pesos(); };
+          $('#rgc', rg).onchange = e => { b.cur = e.target.value; b.rate = null; b.de = null; pinta(); }; const r = $('#rgr', rg); if (r) r.oninput = () => { b.rate = num(r.value); b.de = null; $('#rge', rg).textContent = ''; pesos(); };
           $('#rgf', rg).onchange = e => { b.date = e.target.value || hoy(); b.hora = b.date === hoy() ? G.horaDe() : null; $('#rgfl', rg).textContent = b.date === hoy() ? `Hoy, ${b.hora}` : fecha(b.date); };
-          $('#rgo', rg).onclick = () => ctx.completo({ kind: b.kind, date: b.date, ...(num(b.v) > 0 && b.cur === 'MXN' ? { amt: num(b.v) } : {}) }); b.pesos = pesos;
+          $('#rgo', rg).onclick = () => ctx.completo({ kind: b.kind, date: b.date, ...(num(b.v) > 0 && b.cur === 'MXN' ? { amt: num(b.v) } : {}) }, o.guarda ? { guarda: o.guarda } : {}); b.pesos = pesos;
         } else if (paso === 2 && !tr) {
           const l = g === 'ingreso' ? C.INCOME_CATS.map(k => ({ key: k, label: k, icon: K.icono(S(), k) })) : K.visibles(S());
-          rg.innerHTML = cab(g === 'ingreso' ? '¿De dónde viene?' : '¿En qué?') + `<div class="rg-cats">${l.map(c => `<button data-c="${esc(c.key)}"${b.cat === c.key ? ' aria-pressed="true"' : ''}>${svg(c.icon)}<span>${esc(c.label)}</span></button>`).join('')}</div>${g === 'gasto' ? '<button class="link rg-mas" id="rgz">Organizar categorías</button>' : ''}`;
-          $$('[data-c]', rg).forEach(x => x.onclick = () => { b.cat = x.dataset.c; ir(3); }); const z = $('#rgz', rg); if (z) z.onclick = () => organiza(() => rapido({ ...o, b, paso: 2 }));
+          rg.innerHTML = cab(g === 'ingreso' ? '¿De dónde viene?' : '¿En qué?') + `<div class="rg-cats">${l.map(c => `<button data-c="${esc(c.key)}"${b.cat === c.key ? ' aria-pressed="true"' : ''}>${svg(c.icon)}<span>${esc(c.label)}</span></button>`).join('')}</div><p class="err" id="rge"></p>${g === 'gasto' ? '<button class="link rg-mas" id="rgz">Organizar categorías</button>' : ''}`;
+          $$('[data-c]', rg).forEach(x => x.onclick = () => { b.cat = x.dataset.c; if (o.directo && b.acc) return guarda(); ir(3); }); const z = $('#rgz', rg); if (z) z.onclick = () => organiza(() => rapido({ ...o, b, paso: 2 }));
         } else {
           const uso = tr ? (paso === 2 ? 'desde' : 'hacia') : g === 'ingreso' ? 'ingreso' : b.via ? 'transferencia' : 'gasto', l = G.metodos(S(), uso, { menos: uso === 'hacia' ? b.acc : null }), u = tr ? null : p.acc ? { acc: p.acc, txt: 'Como llegó' } : (x => x && { ...x, txt: `Lo usual en ${K.nombre(S(), b.cat)}` })(G.usual(S(), b.cat, hoy(), g)), esp = g === 'gasto' ? K.especificas(S(), b.cat) : [], madre = esp.length ? K.todas(S()).find(c => c.key === b.cat)?.madre || b.cat : null;
           rg.innerHTML = cab(tr ? (paso === 2 ? '¿De cuál cuenta sale?' : '¿A cuál cuenta tuya llega?') : g === 'ingreso' ? '¿A dónde llegó?' : b.via ? '¿Desde cuál cuenta transferiste?' : '¿Con qué pagaste?', tr ? (paso === 3 ? cta(b.acc) : '') : K.nombre(S(), b.cat))
@@ -62,32 +64,33 @@ export function registroUI(ctx) {
       const plataViva = q => { const [e, d] = q.v.split('.'); return plata(+e || 0, q.cur) + (d != null ? '.' + d : ''); };
       const escribe = k => { b.v = G.tecla(b.v, k); const m = $('#rgm', rg); m.textContent = b.v ? plataViva(b) : plata(0, b.cur); m.classList.toggle('vacio', !b.v); $('#rge', rg).textContent = ''; b.pesos?.(); };
       const sigue = () => { const e = $('#rge', rg); if (!(num(b.v) > 0)) return e.textContent = 'Escribe el monto.'; if (b.cur !== 'MXN' && !(b.rate > 0)) return e.textContent = 'Escribe a cuántos pesos te cobraron cada unidad.'; ir(2); };
-      const teclado = e => { if (!rg.isConnected) return removeEventListener('keydown', teclado); if (paso !== 1 || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return; const k = e.key === 'Backspace' ? 'borra' : e.key === ',' ? '.' : e.key; if (/^(\d|\.|borra)$/.test(k)) { e.preventDefault(); escribe(k); } else if (e.key === 'Enter' && !/^BUTTON$/.test(document.activeElement?.tagName)) { e.preventDefault(); sigue(); } };
-      addEventListener('keydown', teclado); pinta();
+      const teclado = e => { if (!rg.isConnected) return removeEventListener('keydown', teclado); if (paso !== 1 || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return; const k = e.key === 'Backspace' ? 'borra' : e.key === ',' ? '.' : e.key; if (/^(\d|\.|borra)$/.test(k)) { e.preventDefault(); escribe(k); } else if (e.key === 'Enter' && !document.activeElement?.matches('#sheet button:not([data-n])')) { e.preventDefault(); sigue(); } };
+      addEventListener('keydown', teclado); pinta(); rg.focus({ preventScroll: true });
     }, { left: 'Cancelar' });
   }
   const que = t => (t.kind === 'transfer' ? `${plata(t.amt)} · ${cta(t.acc)} → ${cta(t.to)}` : `${plata(t.amt)} · ${K.nombre(S(), t.cat)} · ${cta(t.acc)}`);
-  function confirma(t, alDeshacer) { toast(que(t), () => { C.deleteTx(S(), t.id); alDeshacer?.(); rerender(); }, () => ctx.edita(t.id)); }
+  function confirma(t, deshacer) { toast(que(t), () => { deshacer ? deshacer() : C.deleteTx(S(), t.id); rerender(); }, () => ctx.edita(t.id)); }
 
   // ---------- Detalles opcionales, dentro del formulario de edición ----------
   // f(): borrador; lee(): pasa los campos a la copia; id: solo si ya está guardado
   function detalles(el, { f, lee, dibuja, id }) {
     let abierto = false; const toma = () => { const m = $('#dm', el); if (m) { f().merch = m.value.trim() || undefined; f().tags = [...new Set($('#dtg', el).value.split(',').map(x => x.trim()).filter(Boolean))].slice(0, 12); if (!f().tags.length) delete f().tags; const h = $('#dh', el); if (h) f().hora = h.value || undefined; } };
     const pinta = () => {
-      const x = f(); if (!['gasto', 'ingreso'].includes(x.kind)) { el.innerHTML = ''; return; } const g = x.kind === 'gasto', t = id && S().tx.find(y => y.id === id), partes = t ? G.grupo(S(), t) : [], sug = G.sugiere(S(), { ...x, id }), seg = (k, ops) => `<div class="seg" data-g="${k}">${ops.map(([v, l]) => `<button data-v="${v}" aria-pressed="${x[k] === v}">${l}</button>`).join('')}</div>`;
+      const x = f(); if (!['gasto', 'ingreso'].includes(x.kind)) { el.innerHTML = ''; return; } const g = x.kind === 'gasto', t = id && S().tx.find(y => y.id === id), partes = t ? G.grupo(S(), t) : [], seg = (k, ops) => `<div class="seg" data-g="${k}">${ops.map(([v, l]) => `<button data-v="${v}" aria-pressed="${x[k] === v}">${l}</button>`).join('')}</div>`;
       const dice = q => q.campo === 'cat' ? K.nombre(S(), q.v) : q.campo === 'tipo' ? G.TIPOS[q.v] : q.campo === 'ess' ? (q.v === 'n' ? 'Indispensable' : 'Opcional') : q.v.join(', ');
       el.innerHTML = `<details class="more" ${abierto ? 'open' : ''}><summary>Más detalles</summary>
         <div class="row2"><label class="field"><span>${g ? 'Comercio' : 'Quién te pagó'}</span><input id="dm" list="dml" value="${esc(x.merch || '')}" placeholder="Opcional" autocomplete="off"></label><label class="field"><span>Hora</span><input id="dh" type="time" value="${esc(x.hora || '')}"></label></div><datalist id="dml">${G.comercios(S()).slice(0, 60).map(c => `<option value="${esc(c)}">`).join('')}</datalist>
-        ${sug.length ? `<p class="lbl">Según lo que ya registraste</p><div class="chips rg-esp">${sug.map((q, i) => `<button class="chip" data-s="${i}">${esc(dice(q))} · ${q.n} de ${q.de}</button>`).join('')}</div>` : ''}
+        <div id="dsg"></div>
         ${g ? `<p class="lbl">Tipo de gasto</p>${seg('tipo', Object.entries(G.TIPOS))}<p class="lbl">¿Era necesario?</p>${seg('ess', [['n', 'Indispensable'], ['d', 'Opcional']])}<p class="small" style="margin-top:-10px">${x.ess ? 'Marcado solo para este gasto.' : `Sin marcar, cuenta como ${S().catClass[x.cat] === 'n' ? 'indispensable' : 'opcional'}, igual que su categoría.`} El tipo solo describe el gasto; no cambia tus cálculos.</p>` : ''}
         <label class="field"><span>Etiquetas, separadas por comas</span><input id="dtg" value="${esc((x.tags || []).join(', '))}" placeholder="Opcional" autocomplete="off"></label>${G.etiquetas(S()).length ? `<div class="chips rg-esp">${G.etiquetas(S()).slice(0, 8).map(k => `<button class="chip" data-t="${esc(k)}" aria-pressed="${(x.tags || []).includes(k)}">${esc(k)}</button>`).join('')}</div>` : ''}
         ${t ? `<p class="lbl">Comprobantes</p><div class="rg-fotos">${(t.fotos || []).map(k => `<button data-f="${esc(k)}" aria-label="Ver comprobante">…</button>`).join('')}<label class="rg-foto">+<input type="file" id="df" accept="image/*" hidden aria-label="Agregar foto"></label></div><p class="small">Las fotos quedan cifradas solo en este dispositivo. No se sincronizan ni van en tu respaldo.</p>
           ${partes.length > 1 ? `<p class="lbl">Parte de una compra de ${plata(partes.reduce((a, y) => C.r2(a + y.amt), 0))}</p>${partes.map(y => `<div class="kv"><span>${esc(K.nombre(S(), y.cat))}</span>${M(y.amt)}</div>`).join('')}<button class="btn sec2" id="dj">Volver a juntarla</button>` : g && !t.recur ? '<button class="btn sec2" id="dd">Dividir entre categorías</button>' : ''}
           ${!t.recur && !t.grp && !(t.msi > 1) ? `<div class="row2" style="margin-top:14px"><label class="field"><span>Se repite</span><select id="dr"><option value="">No</option>${Object.entries(FREQ).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label></div>` : t.recur ? '<p class="small">Está ligado a un fijo de tu presupuesto.</p>' : ''}<p class="err" id="de"></p>` : '<p class="small">Fotos, dividir y repetir: al guardar, toca Editar.</p>'}</details>`;
-      $('details', el).ontoggle = e => { abierto = e.target.open; }; const otra = () => { lee(); toma(); pinta(); };
+      $('details', el).ontoggle = e => { abierto = e.target.open; }; // Solo cambian las sugerencias: volver a dibujar todo aquí se comería el toque que sacó el cursor del campo
+      const sugiere = () => { const z = $('#dsg', el), sug = G.sugiere(S(), { ...f(), id }); if (!z) return; z.innerHTML = sug.length ? `<p class="lbl">Según lo que ya registraste</p><div class="chips rg-esp">${sug.map((q, i) => `<button class="chip" data-s="${i}">${esc(dice(q))} · ${q.n} de ${q.de}</button>`).join('')}</div>` : ''; $$('[data-s]', z).forEach(q => q.onclick = () => { lee(); toma(); const y = sug[+q.dataset.s]; f()[y.campo] = y.v; dibuja(); }); }; sugiere();
       $$('[data-g] button', el).forEach(q => q.onclick = () => { lee(); toma(); const k = q.parentNode.dataset.g; f()[k] = f()[k] === q.dataset.v ? undefined : q.dataset.v; pinta(); });
       $$('[data-t]', el).forEach(q => q.onclick = () => { toma(); const l = f().tags || [], k = q.dataset.t; f().tags = l.includes(k) ? l.filter(z => z !== k) : [...l, k]; if (!f().tags.length) f().tags = undefined; pinta(); });
-      $$('[data-s]', el).forEach(q => q.onclick = () => { lee(); toma(); const z = sug[+q.dataset.s]; f()[z.campo] = z.v; dibuja(); }); $('#dm', el).onchange = otra;
+      $('#dm', el).onchange = () => { if (!$('#dm', el)) return; toma(); sugiere(); };
       $$('[data-f]', el).forEach(async q => { const b = await F.lee(ctx.dek(), q.dataset.f).catch(() => null); if (!q.isConnected) return; if (b) { const u = URL.createObjectURL(b), im = new Image(); im.onload = () => URL.revokeObjectURL(u); im.src = u; im.alt = ''; q.replaceChildren(im); } else q.textContent = 'En otro dispositivo'; q.onclick = () => foto(id, q.dataset.f, b); });
       const df = $('#df', el); if (df) df.onchange = async () => { const a = df.files[0]; if (!a) return; const k = 'f' + C.uid(); try { await F.guarda(ctx.dek(), a, k); C.updateTx(S(), id, { fotos: [...(S().tx.find(y => y.id === id).fotos || []), k] }); lee(); toma(); f().fotos = S().tx.find(y => y.id === id).fotos; ctx.save(); pinta(); } catch (e) { $('#de', el).textContent = 'No pude guardar esa imagen. Prueba con una foto o una captura de pantalla.'; } };
       const dd = $('#dd', el); if (dd) dd.onclick = () => divide(id); const dj = $('#dj', el); if (dj) dj.onclick = () => { const q = G.une(S(), id); closeSheet(); rerender(); if (q) toast('Compra junta otra vez'); };
@@ -131,15 +134,27 @@ export function registroUI(ctx) {
 
   // ---------- Por confirmar ----------
   const linea = () => { const l = P.pendientes(S()); if (!l.length) return ''; const r = P.resumen(l); return `<button class="rg-pend" id="rgPend"><span>${r.n} movimiento${r.n > 1 ? 's' : ''} por confirmar${r.total ? ` · ${M(r.total)}` : ''}</span><span class="chev"></span></button>`; };
+  function completa(p) {
+    const guarda = tx => P.confirma(S(), p, tx), x = p.tx || {};
+    if (p.pre || (p.tx && p.kind !== 'gasto')) { let r = null; return ctx.completo({ ...x, date: x.date || p.date }, { guarda: tx => (r = guarda(tx)), onUndo: () => r?.deshacer() }); }
+    const { kind, amt, cat, acc, date, desc, hora, orig, ...extra } = x; for (const k of ['id', 'rev', 'src']) delete extra[k];
+    rapido({ titulo: p.title.slice(0, 28), directo: !p.listo, guarda, pre: { kind: 'gasto', amt, cat, acc, date: date || p.date, hora, desc: desc || p.title, orig: p.orig, extra } });
+  }
   function bandeja() {
-    const l = P.pendientes(S()); if (!l.length) return closeSheet();
-    const quita = (p, t) => { P.cierra(S(), p.id); return t; }, extra = p => ({ ...(p.tx || {}), id: p.tx?.id || 'ok-' + p.id, rev: p.id, src: p.tx?.src || 'atajo' });
-    openSheet('Por confirmar', `<p class="small">Nada de esto cambia tus saldos hasta que lo confirmes.</p><div class="list">${l.map(p => `<div class="rg-p"><div class="kv"><span><b>${esc(p.title)}</b><br><span class="small">${esc(fecha(p.date))}${p.tx?.cat ? ` · ${esc(K.nombre(S(), p.tx.cat))}` : ''}${p.tx?.acc ? ` · ${esc(cta(p.tx.acc))}` : ''}</span></span>${p.amt ? M(p.amt) : '<span class="small">Falta el monto</span>'}</div>${p.why ? `<p class="small">${esc(p.why)}</p>` : ''}<div class="lnks">${p.listo ? `<button class="link" data-ok="${esc(p.id)}">Confirmar</button>` : ''}<button class="link" data-co="${esc(p.id)}">${p.listo ? 'Cambiar' : 'Completar'}</button><button class="link" data-no="${esc(p.id)}">Descartar</button></div></div>`).join('')}</div>`, sh => {
-      const de = b => l.find(p => p.id === Object.values(b.dataset)[0]), sigue = () => { rerender(); bandeja(); };
-      $$('[data-ok]', sh).forEach(b => b.onclick = () => { const p = de(b), x = extra(p), ya = S().tx.find(t => t.id === x.id); if (ya) { C.restoreTx(S(), ya.id); C.updateTx(S(), ya.id, x); } else C.addTx(S(), x); quita(p); sigue(); toast('Confirmado', () => { C.deleteTx(S(), x.id); P.reabre(S(), p.id); closeSheet(); rerender(); }); });
-      $$('[data-no]', sh).forEach(b => b.onclick = () => { const p = de(b); quita(p); sigue(); toast('Descartado', () => { P.reabre(S(), p.id); closeSheet(); rerender(); }); });
-      $$('[data-co]', sh).forEach(b => b.onclick = () => { const p = de(b), x = extra(p); if (p.raw.pre || (p.tx && p.kind !== 'gasto')) return ctx.completo({ ...(p.raw.pre || x) }, t => quita(p, t)); const { kind, amt, cat, acc, date, desc, ...resto } = x; rapido({ titulo: 'Completar', pre: { kind: 'gasto', amt, cat, acc, date: date || p.date, desc: desc || p.title, extra: { id: resto.id, rev: resto.rev, src: resto.src } }, onSaved: () => quita(p), onUndo: () => P.reabre(S(), p.id) }); });
+    const l = P.pendientes(S()); if (!l.length) return closeSheet(); const bien = l.filter(p => p.cap && p.listo);
+    openSheet('Por confirmar', `<p class="small">Nada de esto cambia tus saldos hasta que lo confirmes.</p>${bien.length > 1 ? `<button class="btn sec2" id="pt">Confirmar las ${bien.length} que están completas</button>` : ''}<div class="list">${l.map((p, i) => `<div class="rg-p"><div class="kv"><span><b>${esc(p.title)}</b><br><span class="small">${esc(fecha(p.date))}${p.tx?.hora ? `, ${esc(p.tx.hora)}` : ''}${p.tx?.cat ? ` · ${esc(K.nombre(S(), p.tx.cat))}` : ''}${p.tx?.acc ? ` · ${esc(cta(p.tx.acc))}` : ''}</span></span>${p.amt ? M(p.amt) : `<span class="small">${p.orig ? esc(plata(p.orig.amt, p.orig.cur)) : 'Falta el monto'}</span>`}</div>${p.why ? `<p class="small">${esc(p.why)}</p>` : ''}<div class="lnks">${p.parecido ? `<button class="link" data-mi="${i}">Es la misma</button><button class="link" data-ds="${i}">Son dos compras</button>` : `${p.listo ? `<button class="link" data-ok="${i}">Confirmar</button>` : ''}<button class="link" data-co="${i}">${p.listo ? 'Cambiar' : 'Completar'}</button>`}<button class="link" data-no="${i}">Descartar</button></div></div>`).join('')}</div>`, sh => {
+      const hace = (q, f) => $$(`[data-${q}]`, sh).forEach(b => b.onclick = () => f(l[+b.dataset[q]])), listo = (msg, deshacer) => { closeSheet(); rerender(); if (P.pendientes(S()).length) bandeja(); toast(msg, deshacer && (() => { deshacer(); closeSheet(); rerender(); })); };
+      hace('ok', p => { const r = P.confirma(S(), p); if (r.errs.length) return completa(p); listo(que(r.tx), r.deshacer); }); hace('co', completa); hace('no', p => listo('Descartado', P.descarta(S(), p)));
+      hace('mi', p => listo('Quedó una sola', Cap.esLaMisma(S(), p.id, p.parecido.con))); hace('ds', p => listo('Quedan como dos compras', Cap.sonDos(S(), p.id, p.parecido.con)));
+      const pt = $('#pt', sh); if (pt) pt.onclick = () => { const r = Cap.confirmaTodas(S(), bien.map(p => p.id)); listo(`${r.ids.length} confirmados`, r.deshacer); };
     });
   }
-  return { rapido, detalles, organiza, bandeja, linea, borraFotos: () => F.borraTodo().catch(() => {}) };
+  // Lo que juntó el atajo entra con un toque; nada viaja por internet
+  function trae() {
+    openSheet('Gastos de mi atajo', `<p class="note" style="margin-top:0">En prueba. Tu atajo junta los gastos en tu iPhone y aquí entran como pendientes: no cambian tus saldos hasta que los confirmes.</p><p class="err" id="ge2"></p><div class="btns"><button class="btn" id="gp1">Pegar lo que copió mi atajo</button><label class="btn sec2" style="display:grid;place-items:center">Elegir el archivo<input type="file" id="gf1" accept=".txt,.json,text/plain,application/json" multiple hidden></label><button class="btn sec2" id="gl1">Copiar mis categorías y cuentas para el atajo</button></div>${Cap.listaVieja(S()) ? '<p class="small">Cambiaste categorías o cuentas: vuelve a copiarlas en tu atajo.</p>' : ''}`, sh => {
+      const fin = r => { if (r.error) return $('#ge2', sh).textContent = r.error; const n = r.nuevas.length; ctx.save(); r.limpia?.(); closeSheet(); rerender(); const x = [r.repetidas ? `${r.repetidas} ya estaban` : '', r.viejas ? `${r.viejas} muy antiguos` : '', r.malas.length ? `${r.malas.length} no se pudieron leer` : ''].filter(Boolean).join(', '); if (n) bandeja(); toast(`${n ? `${n} por confirmar` : 'Nada nuevo'}${x ? `. ${x}` : ''}`); };
+      $('#gp1', sh).onclick = async () => fin(await Ent.pega(S())); $('#gf1', sh).onchange = async e => { if (e.target.files.length) fin(await Ent.archivos(S(), e.target.files)); }; $('#gl1', sh).onclick = () => Ent.copiaListas(S()).then(() => toast('Copiado'), () => { $('#ge2', sh).textContent = 'No se pudo copiar.'; });
+    });
+  }
+  return { rapido, detalles, organiza, bandeja, trae, linea, borraFotos: () => F.borraTodo().catch(() => {}) };
 }

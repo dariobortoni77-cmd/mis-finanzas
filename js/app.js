@@ -461,7 +461,7 @@ function go(where, filter) {
   location.hash = where === 'inv' ? 'inversiones' : where;
 }
 $('#fab').onclick = () => REG.rapido();
-const REG = registroUI({ S: () => S, $, $$, esc, M, num, openSheet, closeSheet, rerender, render, save, toast, fecha: dShort, sub: suggestSub, dek: () => DEK, completo: (p, onSaved) => txSheet(null, '', p, { onSaved }), edita: id => txSheet(S.tx.find(t => t.id === id), '', null, { detalles: true }) });
+const REG = registroUI({ S: () => S, $, $$, esc, M, num, openSheet, closeSheet, rerender, render, save, toast, fecha: dShort, sub: suggestSub, dek: () => DEK, completo: (p, o = {}) => txSheet(null, '', p, o), edita: id => txSheet(S.tx.find(t => t.id === id), '', null, { detalles: true }) });
 const catOps = (l, sel) => l.map(c => `<option value="${esc(c)}" ${c === sel ? 'selected' : ''}>${esc(nombre(S, c))}</option>`).join('');
 
 // ================= INICIO =================
@@ -629,7 +629,7 @@ function movList() {
   ${list.length ? Object.entries(groups).map(([d, ts]) => `<div class="day">${esc(dLong(d))}</div><div class="list">${ts.map(txLine).join('')}</div>`).join('')
     : `<div class="empty"><b>${active ? 'Nada coincide' : 'Sin movimientos'}</b>${active ? 'Prueba con otra búsqueda o quita los filtros.' : 'Toca + para registrar tu primer movimiento.'}</div>`}
   <details class="more"><summary>Importar o exportar</summary>
-    <div class="btns"><label class="btn sec2" style="display:grid;place-items:center">Importar estado de cuenta (CSV)<input type="file" id="csvIn" accept=".csv,text/csv" hidden></label>
+    <div class="btns"><button class="btn sec2" id="capIn">Traer gastos de mi atajo</button><label class="btn sec2" style="display:grid;place-items:center">Importar estado de cuenta (CSV)<input type="file" id="csvIn" accept=".csv,text/csv" hidden></label>
     <button class="btn sec2" id="csvOut">Exportar movimientos (CSV)</button></div>
     <p class="small" style="margin-top:8px">El CSV debe tener columnas de fecha, descripción y monto (o cargo y abono). Los duplicados se omiten.</p>
   </details>`;
@@ -663,7 +663,7 @@ function bMov(v) {
     const cl = $('#clearF', v); if (cl) cl.onclick = () => { ui.filter = {}; render(); };
     const pend = upcoming();
     $$('[data-pend]', v).forEach(b => b.onclick = () => { const p = pend[+b.dataset.pend]; p.late ? lateSheet(p) : payFixed(p); });
-    $('#csvIn', v).onchange = e => e.target.files[0] && importCSV(e.target.files[0]);
+    $('#capIn', v).onclick = REG.trae; $('#csvIn', v).onchange = e => e.target.files[0] && importCSV(e.target.files[0]);
     $('#csvOut', v).onclick = exportCSV;
   }
   if (ui.movSub === 'analisis') {
@@ -1004,7 +1004,7 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
       if (x.kind === 'transfer' && !x.sub) x.sub = suggestSub(x.acc, x.to);
       const errs = C.validateTx(S, x);
       if (errs.length) return $('#te', sh).textContent = errs[0];
-      if (isNew && !dupOk && C.isDuplicate(S, x)) { dupOk = true; $('#te', sh).textContent = 'Ya hay un movimiento igual ese día. Toca Guardar otra vez si no es duplicado.'; return; }
+      if (isNew && !opts.guarda && !dupOk && C.isDuplicate(S, x)) { dupOk = true; $('#te', sh).textContent = 'Ya hay un movimiento igual ese día. Toca Guardar otra vez si no es duplicado.'; return; }
       if (isNew && x.kind === 'transfer' && x.sub === 'retiro_rend') {
         const c = W3.withdrawInfo(x);
         if (c.touches > 0 && !dupOk) { dupOk = true; $('#te', sh).textContent = (c.undetermined ? 'Aún no se sabe cuánto es rendimiento: podría ser capital.' : `${fmt(c.touches)} de ese monto saldrían del dinero que proteges.`) + ' Toca Guardar otra vez para confirmar.'; return; }
@@ -1014,12 +1014,12 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
       if (isNew) {
         // Un pago que deja un resto nuevo: se pregunta si ese era el total
         const rest = () => { if (!x.recur || x.kind !== 'gasto') return []; const m = C.matchRecurring(S, todayStr(), C.addDays(todayStr(), 31)); return [...m.late, ...m.pending].filter(p => p.r.id === x.recur && p.full); }, had = new Set(rest().map(p => p.date + p.amt));
-        const saved = C.addTx(S, x);
+        const hecho = opts.guarda?.(x); if (hecho?.errs?.length) return $('#te', sh).textContent = hecho.errs[0]; const saved = hecho ? hecho.tx : C.addTx(S, x);
         if (usedText && (x.kind === 'gasto') && x.desc) learn(S, x.desc, x.cat, x.acc);
         opts.onSaved?.(saved);
         closeSheet(); rerender();
         const p = rest().find(p => !had.has(p.date + p.amt)); if (p) restSheet(p, x.amt);
-        else toast(`${KIND_LABEL[x.kind]} de ${fmt(x.amt)} guardado`, () => { C.deleteTx(S, saved.id); rerender(); });
+        else toast(`${KIND_LABEL[x.kind]} de ${fmt(x.amt)} guardado`, () => { opts.onUndo ? opts.onUndo() : C.deleteTx(S, saved.id); rerender(); });
       } else {
         const ok = C.updateTx(S, t.id, x); if (ok?.del) C.restoreTx(S, t.id); // otro dispositivo lo borró mientras lo editabas: manda tu edición
         closeSheet(); rerender(); toast(ok ? 'Cambios guardados' : 'Ese movimiento ya no existe: otro dispositivo restauró una copia. Regístralo de nuevo.');

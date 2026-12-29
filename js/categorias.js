@@ -20,8 +20,8 @@ const BASE = [
 ], DE = new Map(BASE.map((b, i) => [b[0], { label: b[1], icon: b[2], madre: b[3] || null, i }]));
 export const INGRESO_ICONO = { Sueldo: 'billete', 'Apoyo familiar': 'casa', 'Negocio – sueldo': 'bolsa', 'Negocio – utilidades': 'bolsa', 'Otros ingresos': 'puntos' };
 export const MIN_USO = 3;
-const mia = (s, k) => R.cfg(s, 'cat:' + k) || {};
-export const nombre = (s, k) => mia(s, k).label || DE.get(k)?.label || k || '';
+const mia = (s, k) => { const v = R.cfg(s, 'cat:' + k); return typeof v === 'string' ? { name: v } : v || {}; };
+export const nombre = (s, k) => mia(s, k).name || DE.get(k)?.label || k || '';
 export const icono = (s, k) => ICONOS[mia(s, k).icon] || ICONOS[DE.get(k)?.icon] || ICONOS[INGRESO_ICONO[k]] || ICONOS.etiqueta;
 export const claves = s => [...new Set([...BASE.map(b => b[0]), ...C.EXPENSE_CATS.map(c => c[0]), ...(s.customCats || [])])];
 // Usos en los tres meses completos anteriores
@@ -49,7 +49,7 @@ export function agrega(s, texto, icon) {
 export function edita(s, k, { label, icon }) {
   const t = String(label || '').replace(/\s+/g, ' ').trim().slice(0, 30); if (!norma(t)) return { err: 'Escribe un nombre.' };
   const otra = parecida(s, t, k); if (otra) return { err: `Ya tienes "${nombre(s, otra)}".` };
-  guarda(s, k, { label: t === (DE.get(k)?.label || k) ? null : t, ...(icon ? { icon } : {}) }); return { key: k };
+  guarda(s, k, { name: t === (DE.get(k)?.label || k) ? null : t, ...(icon ? { icon } : {}) }); return { key: k };
 }
 export const oculta = (s, k, off) => guarda(s, k, { off: !!off });
 export const fija = (s, k, si) => guarda(s, k, { fav: si ? Math.max(0, ...claves(s).map(x => mia(s, x).fav || 0)) + 1 : null });

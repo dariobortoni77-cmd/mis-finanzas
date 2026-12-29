@@ -21,12 +21,12 @@ export function cambio(s, cur) {
 }
 
 // ---------- Con qué pagaste ----------
-const GRUPO = { credito: 'Tarjetas de crédito', debito: 'Débito y cuentas', ahorro: 'Débito y cuentas', otro: 'Débito y cuentas', efectivo: 'Efectivo', inversion: 'Inversiones', negocio: 'Negocio' }, ORDEN = ['Tarjetas de crédito', 'Débito y cuentas', 'Efectivo', 'Inversiones', 'Negocio'];
+const GRUPO = { credito: 'Tarjetas de crédito', debito: 'Débito y cuentas', ahorro: 'Ahorro', otro: 'Débito y cuentas', efectivo: 'Efectivo', inversion: 'Inversiones', negocio: 'Negocio' }, ORDEN = ['Tarjetas de crédito', 'Débito y cuentas', 'Efectivo', 'Ahorro', 'Inversiones', 'Negocio'];
 // uso: gasto | transferencia (pago a otra persona) | ingreso | desde | hacia. Solo cuentas que ya registraste
 export function metodos(s, uso = 'gasto', { asOf = C.todayStr(), menos = null } = {}) {
-  const vale = { gasto: a => !['inversion', 'negocio'].includes(a.type), transferencia: a => ['debito', 'ahorro', 'otro'].includes(a.type), ingreso: a => !['credito', 'negocio'].includes(a.type), desde: a => a.type !== 'credito', hacia: () => true }[uso];
+  const plazo = a => a.liq === 'congelada' && !(a.maturity && a.maturity <= asOf), vale = { gasto: a => !['inversion', 'negocio'].includes(a.type) && !plazo(a), transferencia: a => ['debito', 'ahorro', 'otro'].includes(a.type) && !plazo(a), ingreso: a => !['credito', 'negocio'].includes(a.type), desde: a => a.type !== 'credito' && !plazo(a), hacia: () => true }[uso];
   const n = K.usos(s, 'acc', asOf, uso === 'ingreso' ? 'ingreso' : ['desde', 'hacia'].includes(uso) ? 'transfer' : 'gasto'), l = s.accounts.filter(a => !a.archived && !a.del && (!a.hidden || n[a.id]) && a.id !== menos && vale(a));
-  const base = a => [a.inst && K.norma(a.inst) !== K.norma(a.name) ? a.inst : '', a.type === 'debito' ? 'Débito' : C.ACC_TYPES[a.type]].filter(Boolean).join(' · '), igual = (a, b) => K.norma(a.name) === K.norma(b.name) && base(a) === base(b);
+  const base = a => [a.inst && K.norma(a.inst) !== K.norma(a.name) ? a.inst : '', { debito: 'Débito', ahorro: a.liq === 'congelada' ? 'Ahorro a plazo' : 'Ahorro' }[a.type] || C.ACC_TYPES[a.type]].filter(Boolean).join(' · '), igual = (a, b) => K.norma(a.name) === K.norma(b.name) && base(a) === base(b);
   const filas = l.map((a, i) => { const g = l.filter(b => igual(a, b)); return { id: a.id, name: a.name, sub: base(a) + (g.length > 1 ? a.cutDay && g.filter(b => b.cutDay === a.cutDay).length === 1 ? ` · corta el ${a.cutDay}` : ` · ${g.indexOf(a) + 1} de ${g.length} con este nombre` : ''), type: a.type, grupo: GRUPO[a.type] || GRUPO.otro, usos: n[a.id] || 0, i }; });
   return ORDEN.map(g => ({ grupo: g, l: filas.filter(f => f.grupo === g).sort((a, b) => b.usos - a.usos || a.i - b.i) })).filter(g => g.l.length);
 }

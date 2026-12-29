@@ -230,8 +230,9 @@ table.c3 td:nth-child(2),table.c3 th:nth-child(2){text-align:right;padding:10px 
 .rg-monto{font-size:52px;font-weight:700;letter-spacing:-.02em;text-align:center;line-height:1.1;margin:4px 0 8px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}
 .rg-monto.vacio{color:var(--g3)}
 .rg-ops{display:flex;justify-content:center;gap:10px;margin-bottom:8px}
-.rg-ops select{width:auto;min-height:44px;padding:6px 32px 6px 14px;font-size:15px;border-radius:22px}
-.rg-fecha{position:relative;display:grid;place-items:center;min-height:44px;padding:0 16px;border-radius:22px;background-color:var(--fill);font-size:15px;overflow:hidden}
+.rg-ops select{width:104px;flex:none;min-height:44px;padding:6px 32px 6px 14px;font-size:15px;border-radius:22px}
+.rg-fecha{position:relative;display:grid;place-items:center;min-height:44px;padding:0 16px;border-radius:22px;background-color:var(--fill);font-size:15px;overflow:hidden;white-space:nowrap}
+#toast:has(#toastEdit:not([hidden])){width:min(440px,calc(100% - 32px))}
 .rg-fecha input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .rg-fecha:focus-within{outline:2px solid var(--ink)}
 .rg-fecha input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
@@ -257,3 +258,6 @@ table.c3 td:nth-child(2),table.c3 th:nth-child(2){text-align:right;padding:10px 
 .rg-pend{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:44px;margin-top:10px;padding:8px 2px;border:0;border-bottom:1px solid var(--sep);background:none;color:var(--g1);font-size:15px;text-align:left}
 .rg-p{padding:10px 0;border-bottom:1px solid var(--sep)} .rg-p .link{min-height:44px}
 .rg-fotos{display:flex;flex-wrap:wrap;gap:8px} .rg-fotos button,.rg-foto{width:72px;height:72px;border:0;border-radius:12px;background:var(--fill);color:var(--g2);display:grid;place-items:center;overflow:hidden;font-size:12px;padding:0} .rg-foto{font-size:28px;cursor:pointer} .rg-fotos img{width:100%;height:100%;object-fit:cover} .rg-grande{max-width:100%;border-radius:12px}
+#rg{outline:none}
+.rg-fila .tx b{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:359px){.rg-fila .ic{display:none} .rg-fila .icon-btn{min-width:36px} #toast:has(#toastEdit:not([hidden])){flex-wrap:wrap} #toast:has(#toastEdit:not([hidden])) span{flex:1 0 100%}}
