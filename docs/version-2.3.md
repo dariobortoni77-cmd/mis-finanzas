@@ -130,6 +130,10 @@ El mismo revisor comprobó que cada caso falla con el código anterior y pasa co
 **Sin corregir, a propósito:**
 - Editar menos de cinco segundos después de restaurar, si el otro dispositivo tocó el mismo dato: queda el más reciente y no se avisa. Puede ser el monto de un fijo o un presupuesto, no un saldo ni un movimiento.
 - Los dos borran el mismo movimiento y uno lo recupera: si el otro lo borró después, desaparece en los dos y el saldo cambia sin aviso. Se recupera de la copia automática o registrándolo otra vez. Los dos dispositivos siempre terminan iguales.
+- Si te reembolsan completa una compra a meses, sus mensualidades futuras se siguen restando de la deuda y "Disponible" sale más alto (igual que en la 2.2.1). Mientras se corrige, cambia esa compra a "No, de contado".
+- Dos dispositivos que importan el mismo estado de cuenta sin sincronizar antes pueden duplicar movimientos. Sincroniza antes de importar.
 - Un plan ajustado a mano se recalcula si llega un cambio antes de aprobarlo. Lo avisa.
 - Un plazo ya vencido no cuenta como disponible hasta que edites la cuenta.
 - Las ventas registradas dentro de la cuenta de tu negocio cuentan como ingreso (igual que en la 2.2.1). Registra solo lo que te paga.
+
+El revisor comprobó también estas correcciones y no encontró fallas nuevas.
