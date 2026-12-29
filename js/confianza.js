@@ -28,6 +28,13 @@ const srcOf = x => (/^proveedor:/.test(x?.src || '') ? x.src.slice(10) : x?.src 
 // Estados de cuenta que ya conciliaste: cfg 'estado:<cuenta>:<fin>' = { from, to, ini, fin, n, dif }
 export const statements = (s, acc) => Object.entries(s.wealth?.cfg || {}).filter(([k, x]) => k.startsWith(`estado:${acc}:`) && x?.v).map(([, x]) => ({ ...x.v, at: x.date })).sort((a, b) => a.to.localeCompare(b.to));
 
+// Lo que Norte decía cuando comparaste con tu banco. Si cuadraba, lo que registraste después ese mismo día es nuevo y no cuenta.
+// Algo que agregas después con una fecha anterior sí cuenta: cambia lo que ya habías confirmado
+export function atCheck(s, acc, rep) {
+  const v = C.balances(s, rep.date)[acc] || 0; if (!(rep.ok && rep.at)) return r2(v);
+  return r2(v - C.liveTx(s).filter(t => t.date === rep.date && (t.ts || 0) > rep.at).reduce((x, t) => x + C.txEffects(t).filter(e => e[0] === acc).reduce((y, e) => y + e[1], 0), 0));
+}
+
 // ---------- Todos los datos ----------
 export function facts(s, { asOf = todayStr() } = {}) {
   const out = [], bal = C.balances(s, asOf), live = C.liveTx(s).filter(t => t.date <= asOf), accs = s.accounts.filter(a => !a.archived);
@@ -39,7 +46,7 @@ export function facts(s, { asOf = todayStr() } = {}) {
     // Saldo: se compara contra el que reportó el banco EN ESA FECHA, no contra el de hoy
     if (!mine.length) add(`saldo:${a.id}`, `Saldo de ${a.name}`, null, { state: 'desconocido', why: 'La cuenta no tiene saldo inicial ni movimientos.', fix });
     else if (rep && rep.amt != null) {
-      const then = C.balances(s, rep.date)[a.id] || 0, dif = r2(rep.amt - then), st = dated(rep.date, LIFE.saldo, asOf), x = { src: 'Tu banco', at: rep.date, checked: rep.date, until: addDays(rep.date, LIFE.saldo), weight: w, fix, ...st };
+      const then = atCheck(s, a.id, rep), dif = r2(rep.amt - then), st = dated(rep.date, LIFE.saldo, asOf), x = { src: 'Tu banco', at: rep.date, checked: rep.date, until: addDays(rep.date, LIFE.saldo), weight: w, fix, ...st };
       if (st.state !== 'contradictorio' && Math.abs(dif) >= 0.01) Object.assign(x, { state: 'contradictorio', dif, why: `El ${rep.date} tu banco tenía ${T.pesos(rep.amt)} y Norte ${T.pesos(then)}: faltan ${T.pesos(Math.abs(dif))} por explicar.`, weight: Math.max(w, Math.abs(dif)) });
       else if (st.state === 'verificado' && mine.some(t => t.date > rep.date)) x.why = 'Cuadraba en esa fecha. Lo posterior son tus registros.';
       add(`saldo:${a.id}`, `Saldo de ${a.name}`, v, x);
@@ -160,7 +167,7 @@ const canConfirm = f => f.value != null && ['saldo', 'tasa', 'precio', 'dolar', 
 export function confirm(s, id, { asOf = todayStr(), value } = {}) {
   const f = facts(s, { asOf }).find(x => x.id === id); if (!f || !canConfirm(f) || (value !== undefined && value !== f.value)) return null;
   const [area, k] = [f.area, id.slice(f.area.length + 1)], a = s.accounts.find(x => x.id === k), put = (o, key, v) => { const was = o[key], had = key in o; o[key] = v; return () => { if (had) o[key] = was; else delete o[key]; }; };
-  if (area === 'saldo') { const u = put(a, 'reported', { amt: r2(f.value), date: asOf }); a.upd = C.now(); return () => { u(); a.upd = C.now(); }; }
+  if (area === 'saldo') { const u = put(a, 'reported', { amt: r2(f.value), date: asOf, at: C.now(), ok: true }); a.upd = C.now(); return () => { u(); a.upd = C.now(); }; }
   if (area === 'tasa' && a) { const u = put(a, 'verified', asOf); a.upd = C.now(); return () => { u(); a.upd = C.now(); }; }
   if (area === 'tasa') { const l = R.wealth(s).products, p = l.find(x => x.id === k); if (!p) return null; const was = p.verified ?? null; p.verified = asOf; p.upd = C.now(); return () => { p.verified = was; p.upd = C.now(); }; }
   if (area === 'precio') return put(s.prices, k, { ...s.prices[k], date: asOf });
