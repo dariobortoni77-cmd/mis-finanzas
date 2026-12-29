@@ -21,6 +21,11 @@ export const CALLA = 90;      // días que no se insiste con algo que rechazaste
 export const TIPOS = { obligacion: 'Pago pendiente', deuda: 'Deuda con intereses', riesgo: 'Riesgo', dato: 'Dato por confirmar', mejora: 'Tu dinero puede rendir más', ahorro: 'Gasto que puedes evitar', reparto: 'Ingreso por repartir', fondo: 'Fondo de emergencia', aclarar: 'Cobro por aclarar' };
 const GOAL = { fondo: 'emergencias', mejora: 'crecimiento', ahorro: 'crecimiento', reparto: 'metas' };
 
+// Ahorro a la mano que todavía no tiene un destino
+export const sinDestino = p => r2(p.lay.rows.filter(x => x.block === 'ahorro' && x.liquid && x.purpose === 'libre').reduce((t, x) => t + x.amt, 0));
+// "Después" para riesgos y datos: se deja de insistir unos días, pero nunca cuenta como resuelto
+export const pospon = (s, id, { asOf = todayStr(), dias = 30 } = {}) => { const was = R.cfg(s, 'pasoLuego') || null, at = R.cfgDate(s, 'pasoLuego'); R.setCfg(s, 'pasoLuego', { ...Object.fromEntries(Object.entries(was || {}).filter(([, d]) => d > asOf)), [id]: addDays(asOf, dias) }, asOf); return () => R.setCfg(s, 'pasoLuego', was, at || asOf); };
+export const POSPONE = ['riesgo', 'dato', 'fondo', 'aclarar', 'reparto']; // los pagos y las deudas con intereses no se posponen
 function accion(x) { return { benefit: null, definitiva: false, horas: null, days: 0, todo: [], why: '', cuenta: null, monto: null, vence: null, costoTxt: null, confirma: null, go: null, ...x }; }
 // Lo que hay que saber para poder decir "todo en orden". No basta con no ver problemas: hay que haber podido verlos
 export function suficiente(s, { asOf = todayStr(), list = CO.facts(s, { asOf }), p } = {}) {
@@ -45,7 +50,13 @@ export function paso(s, { asOf = todayStr(), rec = null } = {}) {
   const orden = p.z.prefs.order || [], dicho = new Map(I.proposals(s).map(q => [q.key, q])), caja = r2(p.lay.by.cotidiano || 0);
 
   // 1-2. Obligaciones: vencidas primero; después lo que vence pronto, y si alcanza con lo que tienes
-  for (const o of r.proteger.filter(o => o.kind === 'pago')) { const tarde = /^(vencidos|tarjeta:)/.test(o.id); add(tarde ? 1 : 2, { id: o.id, tipo: 'obligacion', title: o.title, why: o.why, todo: o.todo, definitiva: true, vence: tarde ? asOf : null, monto: o.id === 'vencidos' ? r2(C.overdueRecurring(s, asOf).reduce((t, x) => t + x.amt, 0)) : null }); }
+  // Un fijo que se carga a la tarjeta no necesita efectivo ese día: se paga con el estado de cuenta
+  const enTarjeta = r2(C.matchRecurring(s, addDays(asOf, 1), C.monthEnd(monthOf(asOf))).pending.filter(q => q.r.kind === 'gasto' && s.accounts.find(a => a.id === q.r.acc)?.type === 'credito').reduce((t, q) => t + q.amt, 0)), corto = p.lay.short.find(x => x.purpose === 'compromiso' && x.name === K.PENDING)?.missing || 0;
+  for (const o of r.proteger.filter(o => o.kind === 'pago')) {
+    if (o.id === 'compromiso:' + K.PENDING && corto <= enTarjeta + .01) { fuera.push({ title: o.title, why: 'Se cargan a tu tarjeta: los pagas con el siguiente estado de cuenta.' }); continue; }
+    // Una tarjeta que se paga más adelante con lo que llega antes no es una urgencia de hoy
+    const cx = o.id === 'compromiso:Por pagar de tarjetas' && alcanza(s, p, asOf); if (cx) { fuera.push({ title: o.title, why: `Alcanza con lo que debe llegar antes del ${cx}. Si algo no llega, vuelve a aparecer.` }); continue; }
+    const tarde = /^(vencidos|tarjeta:)/.test(o.id); add(tarde ? 1 : 2, { id: o.id, tipo: 'obligacion', title: o.title, why: o.why, todo: o.todo, definitiva: true, vence: tarde ? asOf : null, monto: o.id === 'vencidos' ? r2(C.overdueRecurring(s, asOf).reduce((t, x) => t + x.amt, 0)) : null }); }
   for (const a of s.accounts) {
     if (a.archived || a.block === 'negocio') continue;
     if (a.type !== 'credito') { if (bal[a.id] < -.01) add(5, { id: 'negativo:' + a.id, tipo: 'dato', title: `${a.name} aparece en negativo`, why: `Norte calcula ${$(bal[a.id])}. Falta registrar un ingreso o sobra un cargo.`, todo: ['Compara con tu banco y corrige lo que falte.'], cuenta: a.id, monto: -bal[a.id], definitiva: true, confirma: `saldo:${a.id}`, go: { type: 'saldo', acc: a.id } }); continue; }
@@ -64,13 +75,15 @@ export function paso(s, { asOf = todayStr(), rec = null } = {}) {
     const d = dicho.get(o.id), dias = d?.answer ? diffDays(d.answer.date, asOf) : 0; if (d && !d.applied && ['rechazada', 'aplazada'].includes(d.status) && dias < CALLA && !(d.answer.later && d.answer.later <= asOf)) { fuera.push({ title: o.title, why: `La ${d.status === 'rechazada' ? 'rechazaste' : 'dejaste para después'} hace ${dias} días.` }); continue; }
     const c = compatible(s, o, asOf); if (c) { fuera.push({ title: o.title, why: c }); continue; }
     const dudas = [...(o.antesIsr ? ['Va antes de impuestos.'] : []), ...(o.datos?.level === 'reserva' ? [o.datos.why] : []), ...(o.pendiente || [])];
-    add(6, { id: o.id, tipo: o.nature === 'gasto_evitado' ? 'ahorro' : 'mejora', title: o.title, why: o.why || o.now?.text || '', todo: o.todo, benefit: o.benefit, antesIsr: o.antesIsr, definitiva: !dudas.length, falta: dudas, horas: o.horas, days: o.days, op: o, costoTxt: `${o.antesIsr ? 'Antes de impuestos' : o.benefit.tax == null ? 'Después de impuestos' : `Ya descuenta ${$(o.benefit.tax)} de impuestos`}${o.benefit.cost ? ` y ${$(o.benefit.cost)} de costo` : ''}.`, monto: o.capital });
+    add(6, { id: o.id, tipo: o.nature === 'gasto_evitado' ? 'ahorro' : 'mejora', title: o.title, why: o.why || o.now?.text || '', todo: o.todo, benefit: o.benefit, antesIsr: o.antesIsr, definitiva: !dudas.length, falta: dudas, horas: o.horas, days: o.days, op: o, costoTxt: `${o.antesIsr ? 'Antes de impuestos' : !o.benefit.tax ? 'Ya con impuestos y costos' : `Ya descuenta ${$(o.benefit.tax)} de impuestos`}${o.benefit.cost ? ` y ${$(o.benefit.cost)} de costo` : ''}.`, monto: o.capital });
   }
   // 7. Un ingreso reciente sin plan
   const ya = new Set(DI.aprobados(s, monthOf(asOf)).concat(DI.aprobados(s, C.prevMonth(monthOf(asOf)))).map(x => x.id)), ing = C.liveTx(s).filter(t => ['ingreso', 'rendimiento', 'dividendo'].includes(t.kind) && t.cur !== 'USD' && t.date > addDays(asOf, -7) && t.date <= asOf && !ya.has(t.id) && !['negocio', null].includes(C.blockOf(s, t.acc) ?? null) && s.accounts.find(a => a.id === t.acc)?.type !== 'credito').sort((a, b) => b.amt - a.amt)[0];
   if (ing && orden.length) { const q = DI.propone(s, ing, { asOf }); if (!q.errs.length) { const m = r2(q.rows.filter(x => B.GOALS[x.key] && x.key !== 'disfrutar').reduce((t, x) => t + x.amt, 0)); if (m > 0 && !q.corto) add(7, { id: 'repartir:' + ing.id, tipo: 'reparto', title: `Reparte tu ingreso de ${$(ing.amt)}`, why: `Después de tus pagos quedarían ${$(m)} para tus objetivos.`, todo: ['Revisa la propuesta, cámbiala si quieres y apruébala.'], monto: ing.amt, definitiva: q.estado === 'completo', falta: q.falta || [], go: { type: 'reparto', tx: ing.id } }); } }
   // 8. Fondo de emergencia
-  const f = r.proteger.find(o => o.id === 'fondo'); if (f) add(8, { id: 'fondo', tipo: 'fondo', title: f.title, why: f.why, todo: f.todo, definitiva: true, monto: p.z.em.missing });
+  // Con ahorro sin destino marcado no se sabe si ya lo tienes: primero se pregunta
+  const f = r.proteger.find(o => o.id === 'fondo'), suelto = sinDestino(p); if (f && suelto > 0) add(8, { id: 'fondo:marcar', tipo: 'dato', title: '¿Cuál es tu fondo de emergencia?', why: `Tienes ${$(suelto)} ahorrados sin decir para qué son. Si una parte es tu fondo, márcala: hoy Norte cuenta ${$(p.z.em.has)} de ${$(p.z.em.target)}.`, todo: ['En Mis capas, marca la cuenta y el monto de tu fondo.'], confirma: 'fondo', go: { type: 'capas' }, monto: suelto });
+  else if (f) add(8, { id: 'fondo', tipo: 'fondo', title: f.title, why: f.why, todo: f.todo, definitiva: true, monto: p.z.em.missing });
   // 9. Cobros raros: son preguntas, nunca conclusiones
   for (const h of X.findings(s, { asOf, prefs: { cats: prefs.cats?.value || [] } }).filter(h => ['doble', 'aumento', 'comision', 'sin_registrar'].includes(h.type) && h.confidence === 'alta').slice(0, 3)) if (!(h.type === 'comision' && firmes.some(o => o.ref === 'comisiones'))) add(9, { id: 'hallazgo:' + h.id, tipo: 'aclarar', title: h.title, why: h.facts, todo: h.ask ? [h.ask] : [], monto: r2((h.amount || 0) * (h.period === 'mes' ? 12 : 1)), hallazgo: h });
   // 10. Datos por confirmar: primero los que tienen detenida una mejora
@@ -80,13 +93,19 @@ export function paso(s, { asOf = todayStr(), rec = null } = {}) {
 
   const gana = x => (x.benefit && !x.antesIsr ? pos(x.benefit.net ?? 0) : 0), meta = x => { const i = orden.indexOf(GOAL[x.tipo]); return i < 0 ? 99 : i; }, vistos = new Set();
   const cmp = (a, b) => a.nivel - b.nivel || (a.vence || '9').localeCompare(b.vence || '9') || (a.nivel === 6 ? b.definitiva - a.definitiva : 0) || !!b.frena - !!a.frena || gana(b) - gana(a) || (a.horas ?? 1e9) - (b.horas ?? 1e9) || a.days - b.days || meta(a) - meta(b) || (b.monto || 0) - (a.monto || 0) || a.id.localeCompare(b.id);
-  const todas = l.filter(x => !vistos.has(x.id) && vistos.add(x.id)).sort(cmp), info = suficiente(s, { asOf, list, p });
+  const luego = R.cfg(s, 'pasoLuego') || {}, pospuestas = l.filter(x => POSPONE.includes(x.tipo) && luego[x.id] > asOf); for (const x of pospuestas) fuera.push({ title: x.title, why: `Lo dejaste para después del ${luego[x.id]}.` });
+  const todas = l.filter(x => !pospuestas.includes(x) && !vistos.has(x.id) && vistos.add(x.id)).sort(cmp), info = suficiente(s, { asOf, list, p });
   // Con datos completos, un dato menor por confirmar no es "tu próximo paso": se ofrece aparte. Sin ellos, confirmar SÍ es el paso
-  const serias = todas.filter(x => x.nivel < 10 || x.frena || info.falta.some(q => q.id === x.confirma)), principal = serias[0] || null, estado = principal ? (principal.tipo === 'dato' ? 'confirmar' : principal.definitiva ? 'actuar' : 'revisar') : info.ok ? 'en_orden' : 'sin_informacion';
+  const serias = todas.filter(x => x.nivel < 10 || x.frena || info.falta.some(q => q.id === x.confirma)), principal = serias[0] || null, estado = principal ? (principal.tipo === 'dato' ? 'confirmar' : principal.definitiva ? 'actuar' : 'revisar') : !info.ok ? 'sin_informacion' : pospuestas.length ? 'pospuesto' : 'en_orden';
   const extra = (principal ? serias.slice(1) : todas).filter(x => x !== principal), sec = []; for (const x of extra) { if (sec.length === 2) break; if (x.tipo === 'dato' && sec.some(y => y.tipo === 'dato')) continue; sec.push(x); }
   return { asOf, estado, frase: FRASES[estado], principal, secundarias: sec, todas, fuera, info, rec: r, caja, tarda: principal?.horas ?? null };
 }
-export const FRASES = { actuar: 'Esto es lo más importante ahora.', revisar: 'Esto es lo primero, pero faltan datos para darlo por seguro.', confirmar: 'Primero confirma un dato: de él depende lo demás.', en_orden: 'Todo está en orden. No necesitas hacer nada hoy.', sin_informacion: 'No veo nada urgente, pero me faltan datos para asegurar que todo está en orden.' };
+export const FRASES = { actuar: 'Esto es lo más importante ahora.', revisar: 'Esto es lo primero, pero faltan datos para darlo por seguro.', confirmar: 'Primero confirma un dato: de él depende lo demás.', pospuesto: 'No hay nada nuevo, pero dejaste cosas para después.', en_orden: 'Todo está en orden. No necesitas hacer nada hoy.', sin_informacion: 'No veo nada urgente, pero me faltan datos para asegurar que todo está en orden.' };
+// ¿Lo que falta para tus tarjetas lo cubren los ingresos fijos que llegan antes de su fecha, ya descontando lo indispensable? Devuelve la fecha
+function alcanza(s, p, asOf) {
+  const falta = p.lay.short.find(x => x.name === 'Por pagar de tarjetas')?.missing || 0, f = s.accounts.filter(a => a.type === 'credito' && !a.archived).map(a => (!a.cutDay || !a.payDay || C.cardOverdue(s, a.id, asOf) ? null : (c => (c.toPay > 0 ? c.payDate : c.nextPayDate))(C.cardStatus(s, a.id, asOf)))); if (!falta || !f.length || f.includes(null) || p.z.need == null) return null;
+  const antes = f.sort()[0], n = diffDays(asOf, antes); if (n <= PRONTO) return null; const entra = C.matchRecurring(s, addDays(asOf, 1), addDays(antes, -1)).pending.filter(q => q.r.kind === 'ingreso').reduce((t, q) => t + q.amt, 0); return entra - p.z.need / 30.4 * n >= falta ? antes : null;
+}
 // ¿Choca con una meta tuya? Amarrar dinero más allá de la fecha de una meta que todavía no está cubierta en otra parte
 function compatible(s, o, asOf) {
   if (!(o.days > 0) || !o.uses.length) return null; const fin = addDays(asOf, o.days), lay = K.layers(s, asOf), g = s.goals.filter(q => !q.del && q.date > asOf && q.date <= fin).map(q => ({ q, falta: pos(r2(q.cost - (lay.goals.find(z => z.id === q.id)?.covered || 0))) })).filter(x => x.falta > 0); if (!g.length) return null;

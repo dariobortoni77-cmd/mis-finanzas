@@ -1452,12 +1452,12 @@ function reconSheet() {
 // ================= MOTOR DE RENDIMIENTOS =================
 const W3 = wealthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, txSheet, accSheet, acc, mark: (id, back) => DX.markSheet(id, back), mine: () => PX.mineSheet() });
 const DX = decisionsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, goPractice: () => GX.toleranceSheet() });
-const CX = growthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, abre: corrige, dev: () => { let d = localStorage.getItem('mf-dev-v1'); if (!d) { d = C.uid(); localStorage.setItem('mf-dev-v1', d); } return d; } });
+const CX = growthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, fecha: dShort, abre: corrige, dev: () => { let d = localStorage.getItem('mf-dev-v1'); if (!d) { d = C.uid(); localStorage.setItem('mf-dev-v1', d); } return d; } });
 // Lleva al lugar donde se corrige un dato
 function corrige(f = {}) {
   const a = f.acc && acc(f.acc); if (a && ['saldo', 'conciliar', 'tasa', 'tarjeta'].includes(f.type)) return accSheet(a);
   if (f.type === 'fijos') { const p = C.overdueRecurring(S, todayStr())[0]; return p ? lateSheet(p) : dispSheet(); }
-  if (f.type === 'tasa') return PX.mineSheet(); if (f.type === 'condiciones') return PX.cardsSheet(); if (['precio', 'dolar'].includes(f.type)) return priceSheet(); if (['isr', 'udi', 'inflacion'].includes(f.type)) return W3.paramSheet();
+  if (f.type === 'capas') return DX.layersSheet(); if (f.type === 'tasa') return PX.mineSheet(); if (f.type === 'condiciones') return PX.cardsSheet(); if (['precio', 'dolar'].includes(f.type)) return priceSheet(); if (['isr', 'udi', 'inflacion'].includes(f.type)) return W3.paramSheet();
   if (f.type === 'revisar') { location.hash = 'inicio'; return render(); } if (['inversion', 'dividendo'].includes(f.type)) return go('inv'); if (['fondo', 'indispensable'].includes(f.type)) return DX.wizard(0); go('mov');
 }
 const GX = guideUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, goLimits: () => DX.wizard(0) });
