@@ -168,7 +168,7 @@ function adoptState(next) {
     toast(n ? `Llegó una restauración de otro dispositivo. ${n} movimiento${n > 1 ? 's' : ''} de aquí no ${n > 1 ? 'están' : 'está'} en ella: sigue${n > 1 ? 'n' : ''} en Copias automáticas.` : 'Llegó una restauración de otro dispositivo.');
   }
   if (!$('#sheetWrap').hidden && !reset) alAbrir ||= prevJSON; else if (reset) alAbrir = null;
-  const antes = H.lista(S).length; S = migrate(next); prevJSON = JSON.stringify(S);
+  const antes = H.lista(S).length; const n1 = migrate(next); if (S && S !== n1) { for (const k of Object.keys(S)) delete S[k]; Object.assign(S, n1); } else S = n1; prevJSON = JSON.stringify(S); // mismo objeto: una hoja abierta no puede guardar en un estado viejo
   if (!reset && H.lista(S).length > antes) toast('Cambiaste lo mismo en dos dispositivos. Está en Sincronización.');
   if ($('#sheetWrap').hidden) render(); else renderAfterSheet = true;
   return true;
@@ -947,7 +947,7 @@ function accSheet(a) {
 function txSheet(t, preText = '', preset = null, opts = {}) {
   if (t?.kind === 'posicion' || preset?.kind === 'posicion') return posInitSheet(t);
   if ((t && C.isUsdOp(t)) || preset?.cur === 'USD') return usdSheet(t, preset);
-  const isNew = !t;
+  const isNew = !t, abierto = t ? JSON.parse(JSON.stringify(t)) : null;
   let f = t ? { ...t } : { kind: 'gasto', amt: null, acc: S.settings.defaultAcc || S.accounts.find(a => a.type === 'debito')?.id, cat: 'Comida', date: todayStr(), desc: '', ...(preset || {}) };
   let usedText = false, dupOk = false;
   openSheet(isNew ? 'Registrar' : KIND_LABEL[f.kind], `
@@ -1039,6 +1039,8 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
         const p = rest().find(p => !had.has(p.date + p.amt)); if (p) restSheet(p, x.amt);
         else toast(`${KIND_LABEL[x.kind]} de ${fmt(x.amt)} guardado`, () => { opts.onUndo ? opts.onUndo() : C.deleteTx(S, saved.id); rerender(); });
       } else {
+        // Lo que no tocaste no se regresa: si otro dispositivo lo cambió con esta hoja abierta, queda lo suyo
+        const ya = S.tx.find(q => q.id === t.id), g = v => JSON.stringify(v === '' || v == null ? null : v); if (ya) { for (const k of new Set([...Object.keys(ya), ...Object.keys(abierto)])) if (!['id', 'hist', 'ts', 'upd', 'del', 'price'].includes(k) && g(x[k]) === g(abierto[k]) && g(ya[k]) !== g(abierto[k])) x[k] = ya[k]; if (['compra', 'venta'].includes(x.kind) && x.qty > 0 && x.amt > 0) x.price = r2(x.amt / x.qty); const e2 = C.validateTx(S, x); if (e2.length) return $('#te', sh).textContent = `Otro dispositivo cambió este movimiento. ${e2[0]}`; }
         const ok = C.updateTx(S, t.id, x); if (ok?.del) C.restoreTx(S, t.id); // otro dispositivo lo borró mientras lo editabas: manda tu edición
         closeSheet(); rerender(); toast(ok ? 'Cambios guardados' : 'Ese movimiento ya no existe: otro dispositivo restauró una copia. Regístralo de nuevo.');
       }
