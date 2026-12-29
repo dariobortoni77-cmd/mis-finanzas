@@ -15,6 +15,8 @@ import * as D from './decisiones.js';
 import * as M from './dinero.js';
 import * as X from './camino.js';
 import { conDestino } from './distribucion.js';
+import * as CO from './confianza.js';
+import { learned } from './preferencias.js';
 const { r2, todayStr, addDays, monthOf } = C, pos = n => Math.max(0, n), sum = (l, f) => r2(l.reduce((t, x) => t + (f(x) || 0), 0)), uniq = l => [...new Set(l.filter(Boolean))];
 const $ = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('es-MX', { maximumFractionDigits: 0 });
 
@@ -56,7 +58,7 @@ export function fuentes(s, p = panorama(s)) {
 const NAT = { ocioso: 'rendimiento_extra', mejora: 'rendimiento_extra', vence: 'rendimiento_extra', comision: 'gasto_evitado', riesgo: 'proteccion', dato: 'proteccion' };
 export function deMiDinero(s, asOf = todayStr(), r = M.myMoney(s, { asOf })) {
   const toOp = (x, listo) => { const prot = x.area === 'riesgo' || x.first && !x.benefit, b = x.benefit, dias = Math.max(0, ...(x.moves || []).map(v => s.accounts.find(a => a.id === v.to)?.termDays || (s.wealth?.products || []).find(q => q.id === v.to)?.termDays || 0));
-    return oportunidad({ id: 'dinero:' + x.id, ref: x.id, source: 'Mi dinero', title: x.title, kind: x.area, nature: prot ? 'proteccion' : NAT[x.area] || 'rendimiento_extra', days: dias, uses: (x.moves || []).map(v => ({ pool: saldo(v.from), amt: v.amt })), now: { text: x.keepIt || 'Todo sigue igual.' }, benefit: { gross: b?.gross ?? null, tax: b?.tax ?? null, cost: b?.cost ?? 0, net: b ? b.yearly : null, certainty: x.grade === 'confirmada' ? 'hecho' : 'estimado' }, risk: { loss: null, why: x.risks?.[0] || null }, needs: uniq((x.moves || []).flatMap(v => [saldo(v.from), 'tasa:' + v.from, 'tasa:' + v.to])), hecho: x.moves?.length === 1 ? { from: x.moves[0].from, to: x.moves[0].to, amt: x.moves[0].amt } : null, pendiente: x.needs || [], conds: [...(x.guess || []), ...(x.risks || [])], todo: x.todo || [], due: x.due, lista: listo, soloDato: x.area === 'dato' || !b && !prot, urgente: !!x.first || x.id === 'limite:emergencia', antesIsr: !!b && !b.afterTax, desde: x.due && x.moves?.length ? addDays(x.due, 1) : null }); };
+    return oportunidad({ id: 'dinero:' + x.id, ref: x.id, source: 'Mi dinero', title: x.title, kind: x.area, nature: prot ? 'proteccion' : NAT[x.area] || 'rendimiento_extra', days: dias, uses: (x.moves || []).map(v => ({ pool: saldo(v.from), amt: v.amt })), now: { text: x.keepIt || 'Todo sigue igual.' }, benefit: { gross: b?.gross ?? null, tax: b?.tax ?? null, cost: b?.cost ?? 0, net: b ? b.yearly : null, certainty: x.grade === 'confirmada' ? 'hecho' : 'estimado' }, risk: { loss: null, why: x.risks?.[0] || null }, needs: M.datosDe(s, x.moves), hecho: x.moves?.length === 1 ? { from: x.moves[0].from, to: x.moves[0].to, amt: x.moves[0].amt } : null, pendiente: x.needs || [], conds: [...(x.guess || []), ...(x.risks || [])], todo: x.todo || [], due: x.due, lista: listo, soloDato: x.area === 'dato' || !b && !prot && x.trust?.level !== 'bloqueada', urgente: !!x.first || x.id === 'limite:emergencia', antesIsr: !!b && !b.afterTax, desde: x.due && x.moves?.length ? addDays(x.due, 1) : null }); };
   return [...r.hoy.map(x => toOp(x, true)), ...r.vigilar.map(x => toOp(x, false))];
 }
 // Pagar lo que vence y juntar tu fondo no "ganan" pesos: evitan un problema. Van antes que cualquier rendimiento
@@ -93,8 +95,10 @@ export function combina(l, f, fijas = []) {
 }
 
 // ---------- Recomendación ----------
-// extra: oportunidades de otros módulos con la misma forma. gate(needs) → { level, block, weak } dice si los datos alcanzan (confianza.js). prefs solo ordena o esconde.
-export function recomienda(s, { asOf = todayStr(), extra = [], ideas = R.cfg(s, 'ideas') || [], gate = null, prefs = null } = {}) {
+// extra: oportunidades de otros módulos con la misma forma. gate(needs) → { level, block, weak } dice si los datos alcanzan; prefs solo esconde lo que deja poco.
+// Sin decirlos se usan confianza.js y preferencias.js: así ninguna pantalla puede olvidarse de preguntar. null los apaga (pruebas).
+export function recomienda(s, { asOf = todayStr(), extra = [], ideas = R.cfg(s, 'ideas') || [], gate, prefs } = {}) {
+  if (gate === undefined) { const list = CO.facts(s, { asOf }); gate = (n, o) => CO.gate(s, n, { ...o, list }); } if (prefs === undefined) prefs = learned(s, { asOf });
   const p = panorama(s, asOf), f = fuentes(s, p), min = Math.max(M.minYear(s), prefs?.minBenefit?.value ? prefs.minBenefit.value * 12 : 0), hora = R.cfg(s, 'horaValor') || null, fuera = [], di = (o, motivo, why) => fuera.push({ ...o, motivo, why2: why });
   const proteger = primero(s, p, asOf), todas = [...deMiDinero(s, asOf), ...ideas.filter(i => !i.del && i.d).map(i => deDecision(s, { ...i.d, id: i.id }, { id: 'idea:' + i.id, title: i.name || D.TYPES[i.d.type] })), ...extra.map(oportunidad)], vistos = new Set(proteger.map(o => o.id)), listas = [], inciertas = [];
   for (const o of todas) {
@@ -103,6 +107,8 @@ export function recomienda(s, { asOf = todayStr(), extra = [], ideas = R.cfg(s, 
     if (o.nature === 'proteccion') { if (o.ref === 'limite:emergencia' && proteger.some(x => x.id === 'fondo')) continue; if (o.lista) proteger.push(o); else di(o, 'vigilar', 'Solo hay que tenerlo presente.'); continue; }
     if (o.soloDato) { di(o, 'dato', o.pendiente?.[0] || 'Falta un dato.'); continue; }
     if (gate && o.needs.length) { const g = gate(o.needs, { asOf }); o.datos = g; if (g.level === 'bloqueada') { di(o, 'datos', g.why || 'Falta un dato importante.'); continue; } if (g.level === 'reserva' && o.benefit.certainty === 'hecho') o.benefit.certainty = 'estimado'; }
+    // Sin saber el impuesto la cifra es bruta: compararla con otra neta sería suponer que no pagas nada
+    if (o.antesIsr && o.uses.length) { di(o, 'confirmar', 'Falta saber cuánto ISR te retendrían: sin eso, la ganancia parecería mayor de lo que es.'); continue; }
     if (o.benefit.net == null) { di(o, 'sin_beneficio', o.why || 'No se puede calcular cuánto dejaría.'); continue; }
     if (o.lista === false) { di(o, 'confirmar', o.pendiente?.[0] || 'Falta confirmar algo.'); continue; }
     if (o.bloqueo?.length) { di(o, 'no_cabe', o.bloqueo.filter(Boolean).join(' ')); continue; }

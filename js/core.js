@@ -543,9 +543,9 @@ export function extraIncome(s, asOf = todayStr()) {
   out.guess = none ? [...new Set(l.filter(t => t.date > year && !out.has(t.id)).map(t => t.cat))] : [];
   return out;
 }
-export function monthStats(s, ym, uptoDay = null) {
-  const from = monthStart(ym);
-  const to = uptoDay ? ym + '-' + pad(Math.min(uptoDay, daysInMonth(ym))) : monthEnd(ym);
+export const monthStats = (s, ym, uptoDay = null) => rangeStats(s, monthStart(ym), uptoDay ? ym + '-' + pad(Math.min(uptoDay, daysInMonth(ym))) : monthEnd(ym));
+// Las mismas reglas para cualquier periodo: el mes, la semana y los meses completos siempre cuadran entre sí
+export function rangeStats(s, from, to) {
   const st = { income: 0, expense: 0, refunds: 0, saved: 0, invested: 0, capOut: 0, direct: 0, fromSavings: 0, fromPatrimony: 0, byCat: {}, incByCat: {}, txs: [] };
   for (const t of liveTx(s)) {
     if (t.date < from || t.date > to) continue;

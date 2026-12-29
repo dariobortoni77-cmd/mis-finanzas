@@ -6,6 +6,7 @@ import * as O from './optimizador.js';
 import * as K from './capas.js';
 import * as G from './riesgo.js';
 import * as B from './reparto.js';
+import * as T from './tarjetas.js';
 import { proyecta, mesesA, aporteExtra, tasaNecesaria, enTexto, MAX } from './tiempo.js';
 const { r2, todayStr, addDays, monthOf } = C, pos = n => Math.max(0, n), sum = (l, f = x => x) => r2(l.reduce((t, x) => t + (f(x) || 0), 0));
 export const HORIZONTES = [3, 6, 12, 36, 60, 120, 240];           // meses
@@ -48,29 +49,42 @@ export function rendimientoHoy(s, base = 'neto', varPct = null, asOf = todayStr(
   return { total, variable, y1: sum(rows, r => r.y1), y2: sum(rows, r => r.y2), tasa1: pct('y1'), tasa2: pct('y2'), tasas: Array.from({ length: años }, (_, i) => (total > 0 ? sum(rows, r => r.y[i]) / total * 100 : 0)), neto, rows, falta, notas: [...notas] };
 }
 
+// ---------- Deuda que cobra intereses ----------
+// Solo la que tú registraste como saldo que financias, con su tasa e IVA. Sin tasa no se proyecta: se avisa. Nunca más de lo que hoy debe esa tarjeta.
+// ya: intereses que ya están entre tus gastos típicos; se devuelven al ahorro para no descontarlos dos veces
+export const esInteres = (s, t) => t.kind === 'gasto' && (t.tag === 'interes' || C.blockOf(s, t.acc) != null && s.accounts.find(a => a.id === t.acc)?.type === 'credito' && /\binteres/.test(C.normTxt(t.desc || '')));
+export function deudaCara(s, asOf = todayStr(), rows = B.record(s, asOf).rows) {
+  const bal = C.balances(s, asOf), iva = T.ivaOf(s), l = [], falta = [], mine = T.cards(s).filter(c => c.acc && s.accounts.some(a => a.id === c.acc && !a.archived));
+  for (const c of mine) { const debe = pos(-(bal[c.acc] || 0)), amt = r2(Math.min(debe, c.carry || 0)); if (!(amt > 0)) continue; if (c.rate == null) falta.push(`La tasa de interés de ${c.name}: sus intereses no se descuentan y la proyección sale mejor de lo que será.`); else l.push({ id: c.acc, name: c.name, amt, tasa: r2(c.rate * (1 + iva / 100)) }); }
+  const pago = R.cfg(s, 'payFull'), debe = s.accounts.some(a => a.type === 'credito' && !a.archived && bal[a.id] < 0);
+  if (pago === false && !l.length && !falta.length && debe) falta.push('Cuánto financias de tus tarjetas y a qué tasa: esos intereses no se descuentan.'); else if (pago == null && !l.length && !falta.length && debe) falta.push('Si pagas intereses de tarjeta: aquí no se descuentan.');
+  const ids = new Set(l.map(d => d.id)), n = rows.length, ya = l.length && n ? r2(sum(C.liveTx(s).filter(t => ids.has(t.acc) && esInteres(s, t) && rows.some(r => r.ym === monthOf(t.date))), t => t.amt) / n) : 0;
+  return { list: l, total: sum(l, d => d.amt), anual: r2(sum(l, d => d.amt * d.tasa / 100)), ya, falta };
+}
+
 // ---------- Supuestos completos ----------
 export function supuestos(s, { asOf = todayStr(), base = conf(s).base } = {}) {
-  const c = conf(s), lay = K.layers(s, asOf), infl = R.inflation(s), ah = ahorroMensual(s, base, asOf), falta = [], esc = {}, ini = base === 'patrimonio' ? lay.patrimonio : lay.neto;
+  const c = conf(s), lay = K.layers(s, asOf), infl = R.inflation(s), ah = ahorroMensual(s, base, asOf), falta = [], esc = {}, ini = base === 'patrimonio' ? lay.patrimonio : lay.neto, cara = base === 'patrimonio' ? { list: [], total: 0, anual: 0, ya: 0, falta: [] } : deudaCara(s, asOf);
   const rinde = { cons: rendimientoHoy(s, base, Math.min(0, c.varPct ?? 0), asOf, lay), base: rendimientoHoy(s, base, c.varPct, asOf, lay), fav: rendimientoHoy(s, base, Math.max(c.varFav ?? -Infinity, c.varPct ?? 0), asOf, lay) };
   // Si cambias solo el escenario base, los otros dos se mueven con él y conservan su distancia: nunca queda el favorable debajo del base
   const ub = c.esc.base || {}, dA = ub.aporte == null ? 0 : ub.aporte - (ah.base ?? 0), dT = [1, 2].map(i => (ub.tasa == null ? 0 : ub.tasa - rinde.base['tasa' + i]));
   for (const k of Object.keys(ESCENARIOS)) {
     const u = c.esc[k] || {}, q = rinde[k], tuyo = [];
     for (const [f, n] of [['aporte', 'aportación'], ['tasa', 'rendimiento'], ['infl', 'inflación']]) if (u[f] != null) tuyo.push(n);
-    esc[k] = { tasas: q.tasas.map((t, i) => u.tasa ?? (ub.tasa == null ? t : t + ub.tasa - rinde.base.tasas[i])), name: ESCENARIOS[k], monthly: u.aporte ?? r2((ah[k] ?? 0) + dA), tasa1: u.tasa ?? q.tasa1 + dT[0], tasa2: u.tasa ?? q.tasa2 + dT[1], infl: u.infl ?? ub.infl ?? infl, tuyo };
+    esc[k] = { tasas: q.tasas.map((t, i) => u.tasa ?? (ub.tasa == null ? t : t + ub.tasa - rinde.base.tasas[i])), name: ESCENARIOS[k], monthly: u.aporte ?? r2((ah[k] ?? 0) + dA + (ub.aporte == null ? cara.ya : 0)), tasa1: u.tasa ?? q.tasa1 + dT[0], tasa2: u.tasa ?? q.tasa2 + dT[1], infl: u.infl ?? ub.infl ?? infl, tuyo };
   }
   if (!ah.n && Object.values(c.esc).every(u => u?.aporte == null)) falta.push(ah.why); else if (ah.poco) falta.push(`Solo hay ${ah.n} ${ah.n === 1 ? 'mes completo' : 'meses completos'}: tu ahorro mensual todavía no es confiable.`);
   if (infl == null) falta.push('La inflación anual: sin ella no se puede decir cuánto compraría ese dinero.');
   falta.push(...rinde.base.falta); if (lay.estimated) falta.push('El precio de alguna inversión: se usó su costo.');
-  if (lay.debt > 0 && !R.cfg(s, 'payFull')) falta.push('Si pagas intereses de tarjeta: aquí no se descuentan.');
+  falta.push(...cara.falta); if (rinde.base.variable > 0 && c.varPct > 0) falta.push('El impuesto al vender tus inversiones: depende de tu caso y no se descuenta.');
   // Lo que más limita manda: sin saber cuánto sumas, lo demás es solo una ilustración
   const nivel = !(ini > 0) && !ah.n ? 'sin_datos' : !ah.n || infl == null ? 'parcial' : falta.length ? 'provisional' : 'completo';
-  return { asOf, base, ini, ah, rinde, esc, infl: esc.base.infl, falta: [...new Set(falta)], nivel, disfruta: c.disfruta, conf: c, lay };
+  return { asOf, base, ini, ah, rinde, esc, infl: esc.base.infl, falta: [...new Set(falta)], nivel, disfruta: c.disfruta, conf: c, lay, deuda: cara, antesIsr: !rinde.base.neto };
 }
 // Entrada del proyector para un escenario. cambio: { monthly, once, rate, desde, enjoyPct, monthlyFn } se SUMA a lo que ya hay
 export function entrada(z, k = 'base', cambio = {}) {
   const e = z.esc[k], d = cambio.desde || 1, dr = cambio.rate || 0;
-  return { start: z.ini, rate: m => e.tasas[Math.min(e.tasas.length - 1, Math.floor((m - 1) / 12))] + (m >= d ? dr : 0), monthly: m => e.monthly + (m >= d ? cambio.monthly || 0 : 0) + (cambio.monthlyFn ? cambio.monthlyFn(m) : 0), infl: cambio.infl ?? e.infl, once: cambio.once || [], enjoyPct: cambio.enjoyPct ?? z.disfruta };
+  return { start: r2(z.ini + (z.deuda?.total || 0)), deudas: z.deuda?.list || [], rate: m => e.tasas[Math.min(e.tasas.length - 1, Math.floor((m - 1) / 12))] + (m >= d ? dr : 0), monthly: m => e.monthly + (m >= d ? cambio.monthly || 0 : 0) + (cambio.monthlyFn ? cambio.monthlyFn(m) : 0), infl: cambio.infl ?? e.infl, once: cambio.once || [], enjoyPct: cambio.enjoyPct ?? z.disfruta };
 }
 
 // ---------- Edad ----------

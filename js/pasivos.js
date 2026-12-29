@@ -37,12 +37,14 @@ const pesos = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('es-MX', { 
 // ---------- Cuánto recibes hoy al mes ----------
 // cobrado: lo que de verdad cobraste, promedio mensual de hasta un año (sin ventas, que no se repiten). esperado: con tus tasas de hoy, después de ISR si se sabe.
 // sostenible: lo que pagan tus cuentas con tasa menos lo que TODO tu capital pierde con la inflación. No cuenta lo que supones que subirán tus inversiones: eso no es un ingreso.
+// Sin saber el ISR no se dice cuánto es sostenible: contarlo en cero prometería de más.
+// extraordinario: lo ganado al vender en el mismo periodo; papel: lo que valen de más hoy sin vender. Ninguno se repite solo, así que no son ingreso pasivo.
 // conSupuesto: la misma cuenta si se cumpliera tu supuesto de rendimiento.
 export function hoy(s, asOf = todayStr(), varPct = X.conf(s).varPct) {
   const infl = R.inflation(s), q = X.rendimientoHoy(s, 'patrimonio', varPct, asOf), desde = C.liveTx(s).filter(t => C.blockOf(s, t.acc) === 'patrimonio').map(t => t.date).sort()[0] || null;
-  const dias = desde ? Math.min(365, diffDays(desde, asOf) + 1) : 0, c = dias ? R.confirmedBetween(s, addDays(asOf, 1 - dias), asOf) : null, poco = dias < 90;
+  const dias = desde ? Math.min(365, diffDays(desde, asOf) + 1) : 0, c = dias ? R.confirmedBetween(s, addDays(asOf, 1 - dias), asOf) : null, poco = dias < 90, unaVez = dias ? sum(C.liveTx(s).filter(t => ['rendimiento', 'dividendo'].includes(t.kind) && t.once === true && t.date > addDays(asOf, -dias) && t.date <= asOf && C.blockOf(s, t.acc) === 'patrimonio' && t.cur !== 'USD'), t => t.amt) : 0; // un bono de bienvenida no es un ingreso que se repita
   const fijo = r2(q.y1 - sum(q.rows.filter(r => r.tipo === 'variable'), r => r.y1)), esperado = r2(fijo / 12), erosion = infl == null ? null : r2(q.total * infl / 1200);
-  return { capital: q.total, cobrado: !c || poco ? null : r2((c.interest + c.dividends - c.costs) / dias * 365 / 12), dias, poco, esperado, supuesto: r2(q.y1 / 12), neto: q.neto, erosion, sostenible: erosion == null ? null : pos(r2(sum(q.rows.filter(r => r.tipo !== 'variable'), r => r.y2) / 12 - erosion)), conSupuesto: erosion == null ? null : pos(r2(q.y2 / 12 - erosion)), tasa: q.tasa2, tasa1: q.tasa1, infl, falta: q.falta, rinde: q };
+  return { capital: q.total, cobrado: !c || poco ? null : r2((c.interest + c.dividends - c.costs - unaVez) / dias * 365 / 12), dias, poco, esperado, supuesto: r2(q.y1 / 12), neto: q.neto, erosion, sostenible: erosion == null || !q.neto ? null : pos(r2(sum(q.rows.filter(r => r.tipo !== 'variable'), r => r.y2) / 12 - erosion)), extraordinario: c ? c.realized : null, papel: (y => (y.unrealizedPending.length ? null : r2(y.unrealizedGain + y.unrealizedLoss)))(R.yields(s, asOf)), conSupuesto: erosion == null || !q.neto ? null : pos(r2(q.y2 / 12 - erosion)), tasa: q.tasa2, tasa1: q.tasa1, infl, falta: q.falta, rinde: q };
 }
 
 // ---------- Capital necesario ----------
@@ -67,7 +69,7 @@ export function metas(s, { asOf = todayStr(), meses = null, propias = R.cfg(s, '
 }
 export function meta(z, alMes, { tasa = z.esc.base.tasa2, segura = null, meses = null, infl = z.infl } = {}) {
   const c = capital(alMes, tasa, infl), k = c.real, p = X.entrada(z), e = Object.fromEntries(Object.keys(X.ESCENARIOS).map(q => { const cq = capital(alMes, z.esc[q].tasa2, z.esc[q].infl).real, m = cq == null ? null : mesesA(cq, X.entrada(z, q), { enReal: true }); return [q, { capital: cq, m, texto: cq == null ? 'no se sostiene' : enTexto(m) }]; }));
-  const o = { alMes, tasa, realPct: c.realPct, capital: k, nominal: c.nominal, avance: k ? Math.min(1, pos(z.ini) / k) : null, esc: e, avisos: [], conSegura: segura ? (q => ({ ...segura, capital: q, m: q == null ? null : mesesA(q, { ...p, rate: segura.tasa }, { enReal: true }) }))(capital(alMes, segura.tasa, infl).real) : null };
+  const o = { alMes, tasa, realPct: c.realPct, capital: k, nominal: c.nominal, avance: k ? Math.min(1, pos(z.ini) / k) : null, esc: e, antesIsr: !!z.antesIsr, avisos: z.antesIsr ? ['Falta saber cuánto ISR te retienen: el capital necesario será mayor que este.'] : [], conSegura: segura ? (q => ({ ...segura, capital: q, m: q == null ? null : mesesA(q, { ...p, rate: segura.tasa }, { enReal: true }) }))(capital(alMes, segura.tasa, infl).real) : null };
   if (infl == null) o.avisos.push('Falta la inflación: solo se sabe el capital en pesos, que cada año compraría menos.');
   else if (k == null) o.avisos.push(`Tu dinero gana ${pc(tasa)} neto y la inflación es ${pc(infl)}: con esa diferencia ningún capital sostiene un retiro para siempre. Primero hay que mejorar dónde está.`);
   if (meses > 0 && k) { const x = aporteExtra(k, meses, p, { enReal: true }), t = tasaNecesaria(k, meses, p, { enReal: true }); Object.assign(o, { meses, extra: x, aporte: x == null ? null : r2(z.esc.base.monthly + x), tasaPedida: x > 0 ? t : null });
