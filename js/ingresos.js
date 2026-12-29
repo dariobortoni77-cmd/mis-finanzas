@@ -2,11 +2,17 @@
 import * as C from './core.js';
 import * as B from './reparto.js';
 import * as X from './camino.js';
-import { proyecta, enTexto } from './tiempo.js';
+import { proyecta, enTexto, saldo } from './tiempo.js';
 const { r2, todayStr } = C, pos = n => Math.max(0, n), sum = (l, f = x => x) => r2(l.reduce((t, x) => t + (f(x) || 0), 0)), med = l => { const a = l.slice().sort((x, y) => x - y), m = a.length >> 1; return a.length ? (a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2) : null; }, $ = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('es-MX', { maximumFractionDigits: 0 });
 
-export function analiza(s, asOf = todayStr()) {
-  const h = B.record(s, asOf), z = B.situation(s, asOf), n = h.months, falta = []; if (!n) return { n: 0, fuentes: [], falta: ['Falta un mes completo con ingresos.'] };
+// Las ventas y gastos dentro de tu negocio no son tuyos: cuenta solo lo que te pagas y registras como ingreso personal. Los saldos personales no cambian
+export const AVISO_NEGOCIO = 'Las ventas y gastos dentro de tu negocio no se cuentan. Lo que te pagas solo cuenta si lo registras como "Negocio – sueldo" o "Negocio – utilidades".';
+export function soloPersonal(s) { const n = new Set(s.accounts.filter(a => a.block === 'negocio').map(a => a.id)), va = t => !(['ingreso', 'gasto', 'reembolso'].includes(t.kind) && n.has(t.acc)); return n.size && !s.tx.every(va) ? { ...s, tx: s.tx.filter(va) } : s; }
+// Solo hace falta avisarlo si pasas dinero del negocio a tus cuentas: puede ser tu pago o una devolución, y la app no lo sabe
+export const avisoNegocio = (s0, s) => (s !== s0 && s0.tx.some(t => !t.del && t.kind === 'transfer' && t.sub !== 'negocio_dev' && C.blockOf(s0, t.acc) === 'negocio' && C.blockOf(s0, t.to) !== 'negocio') ? [AVISO_NEGOCIO] : []);
+export function analiza(s0, asOf = todayStr()) {
+  const s = soloPersonal(s0);
+  const h = B.record(s, asOf), z = B.situation(s, asOf), n = h.months, falta = avisoNegocio(s0, s); if (!n) return { n: 0, fuentes: [], falta: ['Falta un mes completo con ingresos.', ...falta] };
   const tot = sum(h.sources, x => x.avg), fuentes = h.sources.map(f => { const v = h.rows.filter(r => !r.empty).map(r => r.by[f.name] || 0), m = med(v), dev = m > 0 ? med(v.map(x => Math.abs(x - m))) / m * 100 : null; return { ...f, pct: tot > 0 ? f.avg / tot * 100 : 0, de: n, variacion: dev, minimo: Math.min(...v), cada: f.months === n ? 'Todos los meses' : `${f.months} de ${n} meses` }; });
   const inc = h.rows.filter(r => !r.empty).map(r => r.income), mid = med(inc), varia = mid > 0 ? med(inc.map(x => Math.abs(x - mid))) / mid * 100 : null; if (n < B.GOOD_MONTHS) falta.push(`Con ${n} ${n === 1 ? 'mes' : 'meses'} no se puede saber si tus ingresos crecen: hacen falta ${B.GOOD_MONTHS}.`);
   // Crecimiento: mitad reciente contra mitad anterior. Con ingresos semanales, un mes de cinco pagos no es crecer: se compara por pago
@@ -19,7 +25,7 @@ export function analiza(s, asOf = todayStr()) {
 // Mismo esfuerzo en pesos al mes para las dos primeras; un punto de rendimiento para la tercera. impuestoPct: el que tú pagas sobre un ingreso nuevo
 export function compara(s, { alMes = 1000, puntos = 1, impuestoPct = null, meses = 120, asOf = todayStr() } = {}) {
   const z = X.supuestos(s, { asOf }), base = proyecta({ ...X.entrada(z), months: meses }), neto = r2(alMes * (1 - (impuestoPct || 0) / 100)), h = B.record(s, asOf), gusto = h.fun || 0, metas = X.metas(s, z).filter(m => !m.why && !m.falta), meta = metas.find(m => !m.hito) || metas[0];
-  const f = (id, name, c, nota) => { const l = proyecta({ ...X.entrada(z, 'base', c), months: meses }); return { id, name, año: meses < 12 ? null : r2(l[12].v - base[12].v), fin: r2(l.at(-1).v - base.at(-1).v), ...(meta ? { retraso: X.efecto(z, c, meta) } : {}), nota }; };
+  const f = (id, name, c, nota) => { const l = proyecta({ ...X.entrada(z, 'base', c), months: meses }); return { id, name, año: meses < 12 ? null : r2(saldo(l[12]) - saldo(base[12])), fin: r2(saldo(l.at(-1)) - saldo(base.at(-1))), ...(meta ? { retraso: X.efecto(z, c, meta) } : {}), nota }; };
   const rows = [f('ingreso', `Ganar ${$(alMes)} más al mes`, { monthly: neto }, impuestoPct == null ? 'Antes de impuestos: escribe tu tasa si aplica.' : `${$(neto)} después de impuestos.`), f('ahorro', `Gastar ${$(alMes)} menos al mes`, { monthly: Math.min(alMes, gusto) }, gusto < alMes ? `Solo gastas ${$(gusto)} fuera de lo indispensable: ese es el máximo.` : 'No paga impuestos y empieza hoy, pero tiene un límite: lo que gastas.'), f('rendimiento', `${puntos} ${puntos === 1 ? 'punto' : 'puntos'} más de rendimiento`, { rate: puntos }, 'Más rendimiento suele exigir más riesgo o más plazo.')];
   // Cuánto dinero necesitas para que un punto de rendimiento pese lo mismo que ese ingreso
   const igual = r2(neto * 12 / (puntos / 100)), mejor = rows.slice().sort((a, b) => b.fin - a.fin || a.id.localeCompare(b.id))[0]; return { rows, meta: meta || null, igual, tengo: z.ini, equivale: z.ini > 0 ? r2(neto * 12 / z.ini * 100) : null, mejor: mejor.fin > 0 ? mejor.id : null, meses, plazo: enTexto(meses), nivel: z.nivel, falta: z.falta, aviso: X.AVISO, texto: z.ini > 0 ? `Con ${$(z.ini)}, ganar ${$(neto)} más al mes equivale el primer año a ${r2(neto * 12 / z.ini * 100)} puntos más de rendimiento. Un punto pesaría lo mismo cuando tengas ${$(igual)}.` : 'Con poco capital, lo que más pesa es cuánto sumas cada mes.' };
