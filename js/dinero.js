@@ -1,6 +1,7 @@
 // Mi dinero: una sola lista de qué mejorar hoy, qué vigilar y qué conviene dejar igual.
 // No repite cálculos: junta lo que ya encuentran cuentas.js, tarjetas.js, optimizador.js y riesgo.js, quita lo repetido y pone
 // el beneficio en pesos después de impuestos y costos. Solo lee: no mueve saldos ni cambia límites.
+import { liquidez, amarra } from './liquidez.js';
 import * as C from './core.js';
 import * as R from './rendimientos.js';
 import * as O from './optimizador.js';
@@ -71,7 +72,7 @@ export function myMoney(s, { asOf = todayStr(), seen = R.cfg(s, 'moneySeen', [])
   const reserve = (o, v) => { usedOpt[o.id] = r2((usedOpt[o.id] || 0) + v); usedIns[insKey(o)] = r2((usedIns[insKey(o)] || 0) + v); usedAt[place(o)] = r2((usedAt[place(o)] || 0) + v); };
   // Depósitos que cuentan contra un mismo seguro: también las cuentas sin institución escrita y las que no dicen su protección
   const depAt = o => sum(s.accounts.filter(a => !a.archived && ['ahorro', 'debito'].includes(a.type) && place(a) === place(o) && (!a.guarantee || a.guarantee === o.guarantee)), a => pos(bal[a.id] || 0));
-  const act = G.activeLimits(s), L = act?.usable ? act.values : null, x0 = L ? G.exposures(s, asOf) : null, instNow = o => (x0 ? sum(Object.entries(x0.inst).filter(([n]) => norm(n) === place(o)), e => e[1]) : 0); let lock = L ? pos(r2(spare(lay) - (L.liquidMin || 0))) : Infinity;
+  const act = G.activeLimits(s), L = act?.usable ? act.values : null, x0 = L ? G.exposures(s, asOf) : null, instNow = o => (x0 ? sum(Object.entries(x0.inst).filter(([n]) => norm(n) === place(o)), e => e[1]) : 0); const traba = amarra(liquidez(s, { asOf })); let lock = L || traba > 0 ? pos(r2(spare(lay) - Math.max(L?.liquidMin || 0, traba))) : Infinity; // ni tu mínimo ni lo que hoy falta para tus pagos se amarra
   // Cuánto cambia un año (o los días que se pidan) si se hacen esos movimientos, contando desde una fecha
   const worth = (rows, moves, net, from = asOf, days = 365) => {
     const at = new Map(rows.map(r => [r.o.id, { o: r.o, v: r.amount }])), total = () => { let g = 0, n = 0; for (const q of at.values()) if (q.v > 0) { const e = O.earn(q.o, q.v, days, m, from); g += e.gross || 0; n = n == null || e.net == null ? null : n + e.net; } return { g, n }; }, a = total();

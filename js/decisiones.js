@@ -3,6 +3,7 @@
 // Dos preguntas que no son la misma:
 //   ¿cuánto CABE?          el menor de tus límites aprobados (puede ser $0)
 //   ¿cuánto TIENE SENTIDO? depende de tu tesis y de ganarle a no hacer nada
+import { comprometible } from './liquidez.js';
 import * as C from './core.js';
 import * as R from './rendimientos.js';
 import * as O from './optimizador.js';
@@ -131,7 +132,7 @@ export function maxAllowed(s, d, act = G.activeLimits(s)) {
 function topCap(s, d, act) {
   const no = (why, code) => ({ amount: null, caps: [], limit: null, why, code });
   if (d.type === 'mantener') return no('No hacer nada no usa dinero.', 'nada');
-  const src = acc(s, d.from), lay = K.layers(s), cash = src ? Math.min(K.freeIn(lay, src.id, ['gasto', 'retirar'].includes(d.type) ? K.SPEND : K.FREE), pos(C.balances(s)[src.id] || 0)) : 0;
+  const src = acc(s, d.from), lay = K.layers(s), cash = src ? Math.min(K.freeIn(lay, src.id, ['gasto', 'retirar'].includes(d.type) ? K.SPEND : K.FREE), pos(C.balances(s)[src.id] || 0), src.block === 'cotidiano' && !['gasto', 'retirar'].includes(d.type) ? comprometible(s, lay) : Infinity) : 0;
   const caps = [], cap = (label, v) => caps.push({ label, v: pos(r2(v)) });
   const unsure = [], done = (code = 'ok') => { const m = caps.reduce((a, b) => (b.v < a.v ? b : a)); return { unsure, amount: Math.floor(m.v + 1e-6), caps: caps.sort((a, b) => a.v - b.v), limit: m.label, why: null, code }; };
   if (d.type === 'vender') { const p = held(s, d.ticker); if (!p) return no('Elige una posición que tengas.', 'dato'); if (p.value == null) return no(`Falta el precio de ${d.ticker}.`, 'dato'); return { amount: p.value, caps: [{ label: 'Lo que vale tu posición', v: p.value }], limit: 'Lo que vale tu posición', why: null, code: 'ok' }; }

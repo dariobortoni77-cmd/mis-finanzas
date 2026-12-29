@@ -630,7 +630,7 @@ export function available(s, date = todayStr()) {
   const daysLeft = diffDays(date, end) + 1;
   const dow = parseD(date).getDay();
   const daysToSunday = dow === 0 ? 1 : 8 - dow;
-  const week = Math.max(0, r2(Math.min(projected, projected / daysLeft * Math.min(daysToSunday, daysLeft))));
+  const week = Math.max(0, r2(Math.min(now, projected, projected / daysLeft * Math.min(daysToSunday, daysLeft)))) /* nunca más de lo que ya tienes */;
   lines.push(['Dinero cotidiano en cuentas', r2(liquid)]);
   if (cardDebt) lines.push(['Por pagar de tarjetas', -r2(cardDebt)]);
   if (lateExp) lines.push(['Gastos fijos vencidos sin registrar', -lateExp]);

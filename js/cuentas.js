@@ -4,7 +4,8 @@
 import * as C from './core.js';
 import * as O from './optimizador.js';
 import { cfg, wealth } from './rendimientos.js';
-import { layers, spare, adelanto } from './capas.js';
+import { layers, spare } from './capas.js';
+import { liquidez, amarra } from './liquidez.js';
 import { activeLimits, exposures } from './riesgo.js';
 const { r2, todayStr, addDays, diffDays, uid, now } = C;
 const pos = n => Math.max(0, n), norm = t => C.normTxt(t || '').trim(), sum = (l, f) => r2(l.reduce((a, x) => a + f(x), 0));
@@ -75,19 +76,19 @@ export function review(s, { days = 365, asOf = todayStr(), hold = {} } = {}) {
   const asOpt = a => { const o = { ...alive(O.fromAccount(s, a), asOf), ...kept(a) }; return a.type === 'debito' && o.rate == null ? { ...o, rate: 0, tax: o.tax || 'exento', assumed: true } : o; };
   const mine = new Map(live.map(a => [a.id, asOpt(a)])); for (const a of live) put0(mine.get(a.id), pos(bal[a.id] || 0));
   const unprotected = live.filter(a => !a.guarantee && pos(bal[a.id] || 0) >= 1).map(a => ({ id: a.id, name: a.name, amount: pos(bal[a.id]) }));
-  const used = {}, out = [], ownAll = [...mine.values()]; let lock = act?.usable ? pos(r2(spare(lay) - (act.values.liquidMin || 0))) : Infinity; // lo que puede dejar de estar a la mano sin romper tu mínimo aprobado
+  const used = {}, out = [], ownAll = [...mine.values()]; const liq = liquidez(s, { asOf }), traba = amarra(liq); let lock = act?.usable || traba > 0 ? pos(r2(spare(lay) - Math.max(act?.usable ? act.values.liquidMin || 0 : 0, traba))) : Infinity; // lo que puede dejar de estar a la mano sin romper tu mínimo aprobado
   const plansEmergency = lay.rows.some(r => r.purpose === 'emergencia');
 
   // fresh: solo destinos con todo vigente. Se usa cuando lo mejor depende de un dato por confirmar pero hay algo bueno que no
   const plan = (block, fresh) => {
-    const daily = block === 'cotidiano', accs = live.filter(a => a.block === block && (daily || a.type === 'ahorro')), notes = [], missing = [], locked = [], cur = [];
+    let hoyLibre = liq.hoy; const daily = block === 'cotidiano', accs = live.filter(a => a.block === block && (daily || a.type === 'ahorro')), notes = [], missing = [], locked = [], cur = [];
     for (const a of accs) {
       const o = mine.get(a.id); let v = pos(bal[a.id] || 0); if (v < 1) continue;
       if (daily) {
         const f = floor(s, a.id, asOf); if (f == null) { notes.push(`Aún no hay 90 días de historia en ${a.name} para saber qué parte no usas.`); continue; }
         // Tampoco cuenta lo que ya tiene destino: pagos de tarjetas, gastos fijos o compromisos
-        // Un fijo recién dado de alta no está en esos 90 días: también se descuenta
-        v = r2(Math.min(f - adelanto(s, asOf, r => (r.start || r.created || '') > C.addDays(asOf, -90)), sum(lay.rows.filter(r => r.acc === a.id && r.purpose === 'cotidiano'), r => r.amt) - (lay.luego?.[a.id] || 0))); if (v < 1) continue;
+        // Y nunca más de lo que sobra hoy sin contar ingresos que todavía no llegan
+        v = r2(Math.min(f, hoyLibre, sum(lay.rows.filter(r => r.acc === a.id && r.purpose === 'cotidiano'), r => r.amt))); hoyLibre = r2(hoyLibre - Math.max(0, v)); if (v < 1) continue;
       }
       if (o.termDays > 0) { locked.push({ o, amount: v }); continue; }
       if (hold[a.id]) { v = pos(r2(v - hold[a.id])); if (v < 1) continue; }

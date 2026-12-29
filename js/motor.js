@@ -15,6 +15,7 @@ import * as D from './decisiones.js';
 import * as M from './dinero.js';
 import * as X from './camino.js';
 import { conDestino } from './distribucion.js';
+import { liquidez, amarra, DIAS } from './liquidez.js';
 import * as CO from './confianza.js';
 import { learned } from './preferencias.js';
 const { r2, todayStr, addDays, monthOf } = C, pos = n => Math.max(0, n), sum = (l, f) => r2(l.reduce((t, x) => t + (f(x) || 0), 0)), uniq = l => [...new Set(l.filter(Boolean))];
@@ -48,10 +49,12 @@ export function panorama(s, asOf = todayStr()) {
 // ---------- Cuánto dinero hay de verdad en cada lugar ----------
 // Efectivo sin otro destino por cuenta; en el flujo del mes, lo que queda de tus ingresos después de vivir y pagar. Nunca se suman entre sí
 export function fuentes(s, p = panorama(s)) {
-  const f = {}, plan = conDestino(s, p.asOf, ['crecimiento']); /* lo aprobado para crecer sí puede ir a una opción que lo haga crecer */ for (const a of s.accounts) { const v = K.freeIn(p.lay, a.id, a.block === 'cotidiano' ? ['cotidiano'] : K.FREE) - (plan[a.id] || 0); if (v > 0) f[saldo(a.id)] = r2(v); }
+  // De tu cuenta de gastos, solo lo que puedes comprometer hoy sin contar ingresos que faltan. Lo aprobado para crecer sí puede ir a una opción que lo haga crecer
+  const f = {}, plan = conDestino(s, p.asOf, ['crecimiento']), liq = liquidez(s, { asOf: p.asOf, z: p.z }); let hoy = r2(liq.hoy + (liq.falta > 0 ? 0 : liq.crecer));
+  for (const a of s.accounts) { let v = K.freeIn(p.lay, a.id, a.block === 'cotidiano' ? ['cotidiano'] : K.FREE) - (plan[a.id] || 0); if (a.block === 'cotidiano') { v = Math.min(v, hoy); hoy = r2(hoy - pos(v)); } if (v > 0) f[saldo(a.id)] = r2(v); }
   // De lo que ahorras al mes ya están comprometidas tus mensualidades. Del mes en curso solo cuenta lo que falta por llegar: lo recibido ya está en tus saldos
   const mes = pos(r2((p.by.capacidad ?? 0) - p.z.duties.monthly)), ym = monthOf(p.asOf), once = C.extraIncome(s, p.asOf), llego = sum(C.liveTx(s).filter(t => t.kind === 'ingreso' && monthOf(t.date) === ym && t.date <= p.asOf && !once.has(t.id)), t => t.amt), esteMes = Math.min(mes, pos(r2((p.z.income?.mid || 0) - llego)));
-  return { de: k => (k.startsWith('flujo:') ? (k.slice(6) > ym ? mes : k.slice(6) === ym ? esteMes : 0) : f[k] || 0), saldos: f, mes, esteMes };
+  return { de: k => (k.startsWith('flujo:') ? (k.slice(6) > ym ? mes : k.slice(6) === ym ? esteMes : 0) : f[k] || 0), saldos: f, mes, esteMes, liq, movible: pos(r2(K.spare(p.lay) - amarra(liq))) };
 }
 
 // ---------- De dónde salen ----------
@@ -114,6 +117,9 @@ export function recomienda(s, { asOf = todayStr(), extra = [], ideas = R.cfg(s, 
     if (o.bloqueo?.length) { di(o, 'no_cabe', o.bloqueo.filter(Boolean).join(' ')); continue; }
     if (o.desde && o.desde > asOf) { di(o, 'despues', `Conviene a partir del ${o.desde}.`); continue; }
     const mal = o.uses.find(u => sum(o.uses.filter(w => w.pool === u.pool), w => w.amt) > f.de(u.pool) + .01); if (mal) { di(o, 'dinero', `Pide ${$(mal.amt)} y ahí hay ${$(f.de(mal.pool))} sin otro destino.`); continue; }
+    // Con dinero que todavía no llega no se recomienda nada hoy: queda como capacidad futura
+    if (o.uses.some(u => u.pool.startsWith('flujo:'))) { di(o, 'condicionado', 'Depende de dinero que todavía no recibes.'); continue; }
+    const fijo = o.days > 0 || o.benefit.certainty === 'incierto', deAhorro = sum(o.uses.filter(u => s.accounts.find(a => saldo(a.id) === u.pool)?.block !== 'cotidiano'), u => u.amt); if (fijo && amarra(f.liq) > 0 && deAhorro > f.movible + .01) { di(o, 'liquidez', `Hoy te faltan ${$(f.liq.falta)} para cubrir ${DIAS} días con dinero que ya existe: ese ahorro no conviene amarrarlo ni arriesgarlo.`); continue; }
     // El tiempo solo se cobra si dijiste cuánto vale tu hora; si no, se muestra
     const h = (o.effort.once || 0) + (o.effort.monthly || 0) * 12; o.horas = o.effort.once == null && o.effort.monthly == null ? null : h; if (hora && h) { o.tiempo = r2(h * hora); o.benefit = { ...o.benefit, antesDeTiempo: o.benefit.net, net: r2(o.benefit.net - o.tiempo) }; }
     if (o.benefit.certainty === 'incierto') { inciertas.push(o); continue; }

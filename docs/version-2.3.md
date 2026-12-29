@@ -47,7 +47,7 @@ Empieza donde terminó el anterior. Al terminar guarda una foto de totales (`cie
 - Una distribución alta con pérdida de precio se señala como pérdida total.
 
 ## Límites conocidos
-- El reparto da por hecho que tus ingresos fijos llegan. Si uno falta, la cuenta de gastos puede quedar corta: el plan lo dice.
+- Apartar 35 días protege poco más de un pago mensual atrasado: con retrasos de 15 días o más hay que usar el fondo o el ahorro. La app lo dice antes.
 - Un plan aprobado y movido no marca solo tu fondo de emergencia; hay que decir qué cuenta lo guarda.
 - Cada cuenta se sincroniza completa (igual que en la 2.2.1). Si cambias su nombre, tasa o fechas en un dispositivo y, antes de sincronizar, confirmas su saldo en otro, gana lo último y el primer cambio se pierde sin aviso. Mientras se corrige: sincroniza antes de cambiar de dispositivo.
 - Probado en Chromium con medidas de iPhone y Mac. Falta Safari en un iPhone real.
@@ -74,3 +74,22 @@ Otro agente intentó demostrar que las recomendaciones se equivocan. Encontró 1
 | Un ingreso con impuestos por aclarar daba un plan definitivo | Es provisional |
 
 Archivar una tarjeta con deuda ya no se permite.
+
+## Reparto responsable
+
+`js/liquidez.js` separa cuatro cifras que nunca se suman:
+
+| Cifra | Qué es |
+|---|---|
+| Existe | Saldo de las cuentas de gastos |
+| Previsto | Ingresos fijos de los próximos 35 días. Los atrasados no cuentan |
+| Hoy | Lo que existe, menos deuda, pagos, compromisos e indispensables de 35 días, con cero ingresos nuevos |
+| Condicionado | Lo que cada ingreso previsto abriría si llega |
+
+- El reparto, el motor, Mi dinero, las decisiones con riesgo y el próximo paso usan solo "Hoy".
+- Una opción que se paga con ingresos futuros queda fuera como `condicionado`.
+- Si faltan pagos por cubrir, el ahorro que haría falta (después del fondo) no se propone a plazo ni a riesgo.
+- "Esta semana" nunca pasa de lo que ya hay.
+- `pruebas()` calcula, día por día, retrasos de 7, 15, 30 y 60 días, la pérdida de cada fuente y un gasto inesperado: cuánto falta, desde cuándo, por qué y con qué se cubre.
+
+`tests/liquidez.test.mjs` compara con sumas hechas aparte y sigue los planes 100 días en 96 casos inventados: ningún plan deja menos de 35 días cubiertos, y cuando la cuenta de gastos se vacía es porque no había dinero ni sin ahorrar, o lo ahorrado alcanza para cubrirlo.
