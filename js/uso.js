@@ -38,7 +38,7 @@ export function medidor({ box = globalThis.localStorage, clock = () => performan
 
 // ---------- Resumen de 30 días ----------
 // how: medido (con reloj o contando tus registros) · calculado · estimado. v null = todavía no se sabe, y falta dice por qué.
-// conservado: lo que devuelve conservado.js, si está. Aquí no se vuelve a calcular el ahorro
+// conservado: lo que devuelve conservado(s). Aquí no se vuelve a calcular el ahorro
 export function resumen(s, uso = null, { asOf = todayStr(), dias = DAYS, conservado = null } = {}) {
   const from = addDays(asOf, -dias), T = k => (uso?.t || []).filter(x => x.k === k && x.d > from && x.d <= asOf), dayOf = ms => { const d = new Date(ms); return `${d.getFullYear()}-${C.pad(d.getMonth() + 1)}-${C.pad(d.getDate())}`; }, inWin = d => d > from && d <= asOf, out = {}, put = (k, name, v, how, x = {}) => { out[k] = { name, v, how, n: null, unidad: '', falta: v == null ? 'Todavía no hay datos.' : null, ...x }; };
   const reg = T('registro'), cie = T('cierre'), apagado = uso?.on ? null : 'La medición está apagada en este dispositivo.';
@@ -59,7 +59,8 @@ export function resumen(s, uso = null, { asOf = todayStr(), dias = DAYS, conserv
   const ps = I.proposals(s).filter(p => inWin(p.date)), is = k => ps.filter(p => p.status === k).length;
   put('recomendaciones', 'Recomendaciones útiles', ps.length ? ps.filter(p => p.applied).length : null, 'medido', { n: ps.length, aceptadas: is('aceptada'), rechazadas: is('rechazada'), aplazadas: is('aplazada'), sinRespuesta: is('pendiente'), unidad: 'recomendaciones', ...(ps.length ? {} : { falta: 'Norte no te ha propuesto nada en este periodo.' }) });
 
-  const c = conservado == null ? null : typeof conservado === 'number' ? conservado : conservado.v ?? conservado.conservado ?? null; put('conservado', 'Ahorro que sigue guardado', c, 'calculado', { unidad: '$', ...(c == null ? { falta: 'Falta calcularlo con tus ahorros aprobados.' } : {}) });
+  const q = conservado?.rows?.length ? conservado.total.queda : null, c = q ? q.min : null; put('conservado', 'Ahorro que sigue guardado', c, 'calculado', { unidad: '$', hasta: q && !q.firme ? q.max : null, aprobado: conservado?.total?.aprobado ?? null, // la lectura prudente; hasta = la amplia
+    ...(c == null ? { falta: 'Falta calcularlo con tus ahorros aprobados.' } : {}) });
   // Solo resultados que empezaron en el periodo. Lo comprobado y lo estimado nunca se suman
   const v = I.value(s, { asOf, from: addDays(from, 1) }), hay = v.lines.length > 0;
   put('comprobado', 'Beneficio comprobado', hay ? v.proven : null, 'medido', { unidad: '$', costo: v.cost.known ? v.cost.money : null, perdidas: v.losses.length, falta: hay ? null : v.unmeasured ? 'Aplicaste algo, pero aún no se mide.' : 'Todavía no hay resultados.' });

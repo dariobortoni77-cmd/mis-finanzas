@@ -35,6 +35,14 @@ export function atCheck(s, acc, rep) {
   return r2(v - C.liveTx(s).filter(t => t.date === rep.date && (t.ts || 0) > rep.at).reduce((x, t) => x + C.txEffects(t).filter(e => e[0] === acc).reduce((y, e) => y + e[1], 0), 0));
 }
 
+// Ajustes que se hicieron para que el saldo cuadrara
+export const esAjuste = t => (t.kind === 'ajuste' && t.sub === 'conciliacion') || (t.kind !== 'ajuste' && /\(cuadre con saldo real\)/.test(t.desc || ''));
+const effect = (t, acc) => { try { return r2(C.txEffects(t).filter(e => e[0] === acc).reduce((x, e) => x + e[1], 0)); } catch (e) { return 0; } };
+// Ajustes recientes que siguen sin explicación: cuadraron la cifra, pero el movimiento perdido sigue perdido
+export function ajustes(s, acc, { asOf = todayStr(), dias = 90 } = {}) { const ok = R.cfg(s, 'ajustesVistos') || {}; return C.liveTx(s).filter(t => esAjuste(t) && t.date > addDays(asOf, -dias) && t.date <= asOf && !ok[t.id] && effect(t, acc) && (t.acc === acc || t.kind !== 'transfer')).map(t => ({ tx: t.id, date: t.date, amt: effect(t, acc), rendimiento: t.kind === 'rendimiento', aclarado: t.kind === 'transfer' })).filter(x => !x.aclarado && !(x.rendimiento && creible(s, acc, x))); }
+// "Rendimiento" para cuadrar es creíble si la tasa de la cuenta lo alcanza
+function creible(s, acc, x) { const a = s.accounts.find(q => q.id === acc), rate = C.rateAt(a, x.date); if (!(rate > 0)) return false; const prev = C.liveTx(s).filter(t => t.kind === 'rendimiento' && t.acc === acc && t.date < x.date).map(t => t.date).sort().at(-1) || C.liveTx(s).filter(t => effect(t, acc)).map(t => t.date).sort()[0], base = Math.max(0, C.balances(s, prev)[acc] || 0, (C.balances(s, x.date)[acc] || 0) - x.amt); return x.amt <= base * rate / 100 * Math.max(1, diffDays(prev, x.date)) / 365 * 1.3 + 1; }
+
 // ---------- Todos los datos ----------
 export function facts(s, { asOf = todayStr() } = {}) {
   const out = [], bal = C.balances(s, asOf), live = C.liveTx(s).filter(t => t.date <= asOf), accs = s.accounts.filter(a => !a.archived);
@@ -52,6 +60,9 @@ export function facts(s, { asOf = todayStr() } = {}) {
       add(`saldo:${a.id}`, `Saldo de ${a.name}`, v, x);
     } else if (a.type !== 'credito' && v < -0.01) add(`saldo:${a.id}`, `Saldo de ${a.name}`, v, { state: 'contradictorio', src: 'Tus movimientos', at: asOf, why: 'Quedó en negativo: falta un ingreso o sobra un cargo.', weight: w, fix });
     else add(`saldo:${a.id}`, `Saldo de ${a.name}`, v, { state: 'calculado', src: 'Tus movimientos', at: asOf, why: 'Nunca se ha comparado con el saldo real.', weight: w, fix });
+
+    // Un ajuste que cuadró la cifra sin decir qué faltaba: el saldo es el del banco, pero hay un movimiento perdido
+    if (a.type !== 'inversion') { const l = ajustes(s, a.id, { asOf }), f = out.at(-1); if (l.length && WEAK[f.state] < 3) Object.assign(f, { state: 'pendiente', tapado: true, why: `${l.length === 1 ? 'Un ajuste' : `${l.length} ajustes`} por ${T.pesos(r2(l.reduce((x, q) => x + Math.abs(q.amt), 0)))} ${l.length === 1 ? 'cuadró' : 'cuadraron'} la cuenta sin explicar qué faltaba.`, fix: { type: 'ajuste', acc: a.id, tx: l.at(-1).tx } }); }
 
     // Movimientos: están completos solo hasta donde llegue un estado de cuenta conciliado
     const st = statements(s, a.id), last = st.at(-1), wait = review.filter(r => r.pre?.acc === a.id || r.pre?.to === a.id), fx = { type: 'conciliar', acc: a.id }, sum = r2(wait.reduce((x, r) => x + (r.pre?.amt || 0), 0));
@@ -157,11 +168,11 @@ const ASK = { saldo: f => `¿Tu banco dice ${T.pesos(Math.abs(f.value || 0))} en
 export function weekly(s, { asOf = todayStr(), max = 5, secs = 180, list = facts(s, { asOf }) } = {}) {
   const later = R.cfg(s, 'revisionLuego', {}) || {}, l = list.filter(f => WEAK[f.state] >= 3 || (f.area === 'saldo' && f.state === 'calculado' && f.weight > 0)).filter(f => !(later[f.id] > asOf) && f.area !== 'dividendos');
   l.sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id));
-  const items = []; let t = 0; for (const f of l) { const c = SECS[f.area] || 30; if (items.length >= max || (items.length && t + c > secs)) continue; t += c; items.push({ id: f.id, ask: (ASK[f.area] || (x => x.what))(f), why: f.why, state: f.state, value: f.value, fix: f.fix, quick: canConfirm(f), secs: c }); }
+  const items = []; let t = 0; for (const f of l) { const c = SECS[f.area] || 30; if (items.length >= max || (items.length && t + c > secs)) continue; t += c; items.push({ id: f.id, ask: f.tapado ? `¿Ya sabes qué faltaba en ${f.what.replace('Saldo de ', '')}?` : (ASK[f.area] || (x => x.what))(f), why: f.why, state: f.state, value: f.value, fix: f.fix, quick: canConfirm(f), secs: c }); }
   return { items, secs: t, left: l.length - items.length, done: !l.length };
 }
 const score = f => Math.sqrt(50 + (f.weight || 0)) * (1 + WEAK[f.state]);
-const canConfirm = f => f.value != null && ['saldo', 'tasa', 'precio', 'dolar', 'inflacion', 'isr', 'udi'].includes(f.area) && f.state !== 'contradictorio';
+const canConfirm = f => f.value != null && ['saldo', 'tasa', 'precio', 'dolar', 'inflacion', 'isr', 'udi'].includes(f.area) && f.state !== 'contradictorio' && !f.tapado;
 
 // "Sí, sigue igual": pone la fecha de hoy en el dato original. No crea otra copia. Devuelve cómo deshacerlo, o null si no se puede
 export function confirm(s, id, { asOf = todayStr(), value } = {}) {
