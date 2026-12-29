@@ -140,7 +140,10 @@ function save(fromSync = false) {
   // Datos que mueven tus límites (inflación, clasificación, seguros): cada cambio queda en el historial
   const noted = new Set(G.track(S).map(r => r.id)), eased = noted.size && !fromSync ? G.waiting(S).filter(w => w.until && noted.has(w.id)) : [];
   if (eased.length) setTimeout(() => toast(eased.every(w => w.key === 'protect') ? 'Ese cambio aplica en 7 días' : 'Ese cambio permite más riesgo: aplica en 7 días'), 400);
+  // Lo que mostraba la hoja abierta, con lo que acabas de cambiar: es el punto de partida si vuelves a cambiarlo sin cerrarla
+  const mostraba = alAbrir && !fromSync ? JSON.stringify(S) : null;
   if (!fromSync) { try { C.stampChanges(prevJSON ? JSON.parse(prevJSON) : null, S, alAbrir && JSON.parse(alAbrir)); } catch (e) { /* sin versión previa */ } S.savedAt = Date.now(); }
+  if (mostraba) alAbrir = mostraba;
   prevJSON = JSON.stringify(S);
   persistState();
   clearTimeout(saveT); saveT = setTimeout(snapshot, 1500);

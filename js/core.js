@@ -4,7 +4,7 @@
 
 // ---------- Utilidades de fecha y dinero ----------
 import * as CA from './campos.js';
-export { datosDe as camposDe } from './campos.js';
+export { datosDe as camposDe, conRenglon, necesitaVerificar } from './campos.js';
 export const pad = n => String(n).padStart(2, '0');
 export const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 export const parseD = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -1117,8 +1117,12 @@ const sansUpd = x => JSON.stringify({ ...x, upd: 0, fu: 0 });
 export function stampChanges(prev, cur, abierto = null) {
   if (!prev) return;
   const de = (s, k) => (['products', 'plans', 'cards', 'insts'].includes(k) ? s?.wealth?.[k] : s?.[k]) || [], porId = l => new Map(l.map(x => [x.id, x]));
-  if (abierto) for (const k of CA.TIPOS) { const a = porId(de(abierto, k)), p = porId(de(prev, k)); for (const x of de(cur, k)) if (a.has(x.id) && p.has(x.id)) CA.respeta(k, a.get(x.id), p.get(x.id), x); }
-  if (abierto) for (const [a, p, c] of [...STAMP_KEYED.map(k => [abierto[k], prev[k], cur[k]]), [abierto.wealth?.cfg, prev.wealth?.cfg, cur.wealth?.cfg]]) if (a && p && c) CA.respetaMapa(a, p, c);
+  if (abierto) {
+    const nota = (tipo, id, campo, v, l, at, clave, x) => { const w = cur.wealth ||= { refs: [], reserves: [], products: [], cfg: {} }, k = `choque:${tipo}:${id}:${campo}:${clave}`; if (!w.cfg?.[k]) w.cfg = { ...w.cfg, [k]: { v: { tipo, id, campo, nombre: x?.name || null, gano: v ?? null, perdio: l ?? null, at, ...(x?.fecha ? { fecha: x.fecha } : {}) }, date: null, upd: now() } }; };
+    for (const k of CA.TIPOS) { const a = porId(de(abierto, k)), p = porId(de(prev, k)); for (const x of de(cur, k)) if (a.has(x.id) && p.has(x.id)) CA.respeta(k, a.get(x.id), p.get(x.id), x, (...c) => nota(k, x.id, ...c)); }
+    for (const k of STAMP_KEYED) if (abierto[k] && prev[k] && cur[k]) CA.respetaMapa(abierto[k], prev[k], cur[k], CA.SECCIONES.includes(k) ? (i, v, l, _, h) => nota('seccion', k, i, v, l, now(), h) : null);
+    if (abierto.wealth?.cfg && prev.wealth?.cfg && cur.wealth?.cfg) CA.respetaMapa(abierto.wealth.cfg, prev.wealth.cfg, cur.wealth.cfg, (k, v, l, fecha, h) => { if (CA.avisaCfg(k)) nota('cfg', k, '=', v, l, now(), h, { fecha }); });
+  }
   const t = now(), after = old => Math.max(t, (old || 0) + 1), last = x => Math.max(x.upd || 0, x.ts || 0, x.del || 0);
   const each = (a, b, f) => { const m = new Map((a || []).map(x => [x.id, x])); for (const x of b || []) { const o = m.get(x.id); if (o !== x && (!o || sansUpd(o) !== sansUpd(x))) f(x, o); } };
   for (const k of STAMP_ARRAYS) each(prev[k], cur[k], (x, o) => { x.upd = after(o?.upd); });

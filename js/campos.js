@@ -8,33 +8,36 @@
 // Los datos que solo tienen sentido juntos forman un grupo y viajan juntos (corte, día de pago y lo que debías con esas fechas).
 const canon = x => JSON.stringify(x, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(i => [i, v[i]])) : v));
 const vacio = v => v == null || v === false || v === '' || (Array.isArray(v) && !v.length);
+// "No", "nada escrito" y "no se sabe" son respuestas distintas: solo null y undefined valen igual
 export function huella(v) { // cyrb53, recortada a 8 letras
-  if (vacio(v)) return '0'; const s = canon(v); let a = 0xdeadbeef, b = 0x41c6ce57;
+  if (v == null) return '0'; const s = canon(v); let a = 0xdeadbeef, b = 0x41c6ce57;
   for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
   a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36).slice(-8);
 }
 export const MAX = 12; // valores anteriores que se recuerdan por dato
-const PURGA = 180 * 864e5;
 
 // ---------- Qué viaja junto ----------
 const JUNTOS = {
-  accounts: { fechas: ['cutDay', 'payDay', 'debido'], tasa: ['rate', 'rateDate', 'rateHist', 'rateAfter', 'promo', 'promoEnd'], limite: ['limit', 'rateOver'], clase: ['type', 'block'], capital: ['capKnown', 'capUnknown'], plazo: ['liq', 'maturity'] },
+  accounts: { fechas: ['cutDay', 'payDay', 'debido'], tasa: ['rate', 'rateDate', 'rateHist', 'rateAfter', 'promo', 'promoEnd'], limite: ['limit', 'rateOver'], clase: ['type', 'block'], capital: ['capKnown', 'capUnknown'], requisito: ['req', 'reqMonth', 'rateNoReq'], plazo: ['liq', 'maturity'] },
   recurring: { cobro: ['amt', 'freq', 'day'], clase: ['kind', 'cat'] },
   goals: {},
-  products: { tasa: ['rate', 'rateAfter', 'promo', 'promoEnd'], limite: ['limit', 'rateOver'] },
-  plans: { monto: ['amt', 'was'], origen: ['kind', 'acc', 'goal'] },
-  cards: { anualidad: ['fee', 'feePer', 'feeIva', 'feeAt', 'waive'] },
+  products: { tasa: ['rate', 'rateAfter', 'promo', 'promoEnd'], limite: ['limit', 'rateOver'], requisito: ['req', 'reqOk', 'rateNoReq'] },
+  plans: { origen: ['acc', 'goal', 'amt', 'was'], destino: ['kind', 'date'] }, // con meta no lleva monto; con cuenta, sí
+  cards: { anualidad: ['fee', 'feePer', 'feeIva', 'feeAt', 'waive', 'feeUndated', 'feeUrl'], recompensa: ['reward', 'base', 'pointValue', 'rules', 'exclude', 'capMonth', 'capYear', 'minRedeem'], requisito: ['reqs', 'reqOk'] },
   insts: {}
 };
 export const TIPOS = Object.keys(JUNTOS);
 // Un dato "verificado" vale para la versión que se verificó: si ganó la tasa del otro lado, gana también su fecha de verificación
-const VERIFICA = { accounts: g => g === 'tasa', products: g => g === 'tasa' || g === 'limite', cards: g => !['hist', 'verified'].includes(g) };
+const VERIFICA = { accounts: g => g === 'tasa', products: g => g === 'tasa' || g === 'limite', cards: g => !['hist', 'verified', 'name', 'note', 'acc', 'carry', 'useShare', 'del'].includes(g) };
+export const necesitaVerificar = (tipo, g) => !!VERIFICA[tipo]?.(g);
+const HIST = { products: 24, cards: 12 }; // historiales: se juntan los renglones de los dos lados
 const META = new Set(['id', 'upd', 'fu']);
 const INV = Object.fromEntries(TIPOS.map(k => [k, Object.fromEntries(Object.entries(JUNTOS[k]).flatMap(([g, l]) => l.map(f => [f, g])))]));
 export const datosDe = (tipo, g) => JUNTOS[tipo]?.[g] || [g];
 const grupoDe = (tipo, f) => INV[tipo]?.[f] || f;
-const valor = (x, tipo, g) => { const l = datosDe(tipo, g); return l.length === 1 ? x?.[l[0]] : l.every(f => vacio(x?.[f])) ? null : l.map(f => (vacio(x?.[f]) ? null : x[f])); };
+const crudo = (x, tipo, g) => { const l = datosDe(tipo, g); return l.length === 1 ? x?.[l[0]] : l.every(f => x?.[f] == null) ? null : l.map(f => x?.[f] ?? null); };
+const valor = (x, tipo, g) => (g === 'del' ? (x?.del ? true : null) : crudo(x, tipo, g)); // borrarlo a distinta hora es lo mismo
 const grupos = (tipo, ...xs) => [...new Set(xs.flatMap(x => (x ? [...Object.keys(x).filter(f => !META.has(f)).map(f => grupoDe(tipo, f)), ...Object.keys(x.fu || {})] : [])))];
 
 // ---------- Una entrada por dato ----------
@@ -54,7 +57,7 @@ const sabe = (a, b) => {
   return a.anc.length >= MAX && b.t < horaDe(a.anc[0]);
 };
 // Devuelve { lado: 0 | 1, e, choque }
-function elige(a, b, va, vb) {
+function elige(a, b, va, vb) { // va, vb: el valor tal cual, para desempatar igual en los dos dispositivos
   const anc = orden([...a.anc, ...b.anc]), mayor = canon(vb ?? null) > canon(va ?? null) ? 1 : 0;
   if (a.h === b.h) { const l = b.t > a.t ? 1 : a.t > b.t ? 0 : mayor, w = l ? b : a; return { lado: l, e: { t: w.t, h: w.h, anc: orden([...anc, ...(a.t !== b.t ? [id(l ? a : b)] : [])]) } }; }
   const ab = sabe(a, b), ba = sabe(b, a), l = ab !== ba ? (ab ? 0 : 1) : b.t > a.t ? 1 : a.t > b.t ? 0 : mayor, w = l ? b : a, p = l ? a : b;
@@ -63,6 +66,10 @@ function elige(a, b, va, vb) {
 
 // Confirmar el mismo día con cifras distintas sí es un choque; en otro día o con la misma cifra, solo manda la más reciente
 const CONFIRMA = (g, a, b) => g === 'confirmed' || g === 'verified' || (g === 'reported' && !!a && !!b && (a.date !== b.date || a.amt === b.amt));
+
+const GUARDO = 5000; // una restauración se guarda un instante después de su hora: eso no es una edición
+const nada = v => v == null || v === '' || (Array.isArray(v) && !v.length);
+const juntaHist = (a, b, max) => [...new Map([...(a || []), ...(b || [])].map(h => [canon(h), h])).entries()].sort((p, q) => String(p[1].until || '').localeCompare(String(q[1].until || '')) || (p[0] < q[0] ? -1 : 1)).map(p => p[1]).slice(-max);
 
 // ---------- Unir un elemento ----------
 const limpio = x => { const { upd, ...r } = x; return canon(r); };
@@ -73,14 +80,17 @@ const horaFinal = (x, y, out) => { const m = Math.max(x.upd || 0, y.upd || 0), c
 export function une(tipo, x, y, { antes, piso = 0, anota = null }) {
   if (x === y || canon(x) === canon(y)) return x; if (!x.fu && !y.fu) return antes(x, y);
   if (piso && !y.fu) return antes(x, y);
-  const out = { id: x.id }, fu = {}, lados = {}, dif = [], choques = [];
+  const out = { id: x.id }, fu = {}, lados = {}, dif = [], choques = [], vals = {};
   for (const g of grupos(tipo, x, y)) {
     const va = valor(x, tipo, g), vb = valor(y, tipo, g), a = entrada(x.fu, g, va, x.upd || 0), b = entrada(y.fu, g, vb, y.upd || 0);
-    const r = piso && b.t <= piso ? { lado: 0, e: a } : elige(a, b, va, vb); lados[g] = r.lado; fu[g] = r.e; if (a.h !== b.h) dif.push([g, r.e.t]);
-    if (r.choque && !piso && !CONFIRMA(g, va, vb)) choques.push([g, r.lado ? vb : va, r.lado ? va : vb, Math.max(a.t, b.t), id(r.lado ? a : b)]);
+    if (g === 'hist' && HIST[tipo] && [va, vb].every(v => v == null || Array.isArray(v)) && !(piso && b.t <= piso) && a.h !== b.h) { const v = juntaHist(va, vb, HIST[tipo]), h = huella(v), w = h === a.h ? a : h === b.h ? b : { t: Math.max(a.t, b.t) }; vals.hist = v; lados.hist = 0; fu.hist = { t: w.t, h, anc: orden([...a.anc, ...b.anc, ...[a, b].filter(e => e !== w).map(id)]) }; continue; }
+    const r = piso && b.t <= piso ? { lado: 0, e: a } : elige(a, b, crudo(x, tipo, g), crudo(y, tipo, g)); lados[g] = r.lado; fu[g] = r.e; if (a.h !== b.h) dif.push([g, r.e.t]);
+    const trae = piso && r.lado && datosDe(tipo, g).filter(f => huella(x[f]) !== huella(y[f])).length > 1; // el grupo editado después trae datos de antes de la copia
+    if (((r.choque && (!piso || a.t > piso + GUARDO)) || trae) && !CONFIRMA(g, va, vb) && !(nada(va) && nada(vb))) choques.push([g, r.lado ? vb : va, r.lado ? va : vb, Math.max(a.t, b.t), id(r.lado ? a : b)]);
   }
-  const dep = VERIFICA[tipo], cual = dep && dif.filter(([g]) => dep(g)).sort((p, q) => q[1] - p[1] || (p[0] < q[0] ? -1 : 1))[0];
-  if (cual && 'verified' in lados) { const l = lados[cual[0]], z = l ? y : x; lados.verified = l; fu.verified = entrada(z.fu, 'verified', z.verified, z.upd || 0); }
+  // Si ganaron datos de los dos lados, nadie verificó la mezcla: queda la fecha más antigua (o ninguna)
+  const dep = VERIFICA[tipo], de = new Set(dep ? dif.filter(([g]) => dep(g)).map(([g]) => lados[g]) : []);
+  if (de.size && 'verified' in lados) { const l = de.size === 1 ? [...de][0] : String(x.verified || '') === String(y.verified || '') ? lados.verified : String(x.verified || '') < String(y.verified || '') ? 0 : 1, z = l ? y : x; lados.verified = l; fu.verified = entrada(z.fu, 'verified', z.verified, z.upd || 0); }
   // Borrado en un lado y editado después en el otro: se queda, como siempre; si la edición fue antes, queda borrado. En los dos casos se anota
   if (vacio(x.del) !== vacio(y.del) && fu.del) {
     const l = vacio(x.del) ? 1 : 0, borra = l ? y : x, sigue = l ? x : y, eb = entrada(borra.fu, 'del', borra.del, borra.upd || 0), es = entrada(sigue.fu, 'del', sigue.del, sigue.upd || 0);
@@ -90,7 +100,7 @@ export function une(tipo, x, y, { antes, piso = 0, anota = null }) {
     }
   }
   for (const g of Object.keys(lados)) for (const f of datosDe(tipo, g)) { const v = (lados[g] ? y : x)[f]; if (v != null) out[f] = v; else if (x[f] === null || y[f] === null) out[f] = null; }
-  out.fu = Object.fromEntries(Object.keys(fu).sort().map(g => [g, saca(fu[g])])); out.upd = horaFinal(x, y, out);
+  Object.assign(out, vals); out.fu = Object.fromEntries(Object.keys(fu).sort().map(g => [g, saca(fu[g])])); out.upd = horaFinal(x, y, out);
   if (anota) for (const c of choques) anota(...c, out);
   return out;
 }
@@ -102,18 +112,19 @@ export function marca(tipo, antes, x, t) {
   for (const [, e] of l) max = Math.max(max, e.t + 1);
   let cambio = false;
   for (const [g, e, v] of l) { const h = huella(v); if (h === e.h) { if (e.t || e.h !== '0') fu[g] = e; } else { cambio = true; fu[g] = { t: max, h, anc: orden([...e.anc, id(e)]) }; } }
-  for (const g in fu) if (fu[g].h === '0' && fu[g].t < t - PURGA) delete fu[g];
+  // Lo que se quitó también se recuerda, sin caducar: si no, un dispositivo que vuelve meses después lo reviviría
   if (!cambio && !antes.fu) { delete x.fu; return; }
   x.fu = Object.fromEntries(Object.keys(fu).sort().map(g => [g, saca(fu[g])])); if (cambio) x.upd = max;
 }
 // Con una hoja abierta llegaron cambios de otro dispositivo y al guardar el formulario se reescribe todo.
-// Lo que quedó igual que al abrir la hoja no lo cambiaste tú: se respeta lo que llegó.
-export function respeta(tipo, abierto, llego, x) {
-  for (const g of grupos(tipo, llego, { ...x, fu: null })) { const h = huella(valor(x, tipo, g)); if (h !== huella(valor(llego, tipo, g)) && h === huella(valor(abierto, tipo, g))) for (const f of datosDe(tipo, g)) { if (llego[f] === undefined) delete x[f]; else x[f] = llego[f]; } }
+// Lo que quedó igual que al abrir la hoja no lo cambiaste tú: se respeta lo que llegó. Si cambiaste justo eso, manda lo tuyo y lo que llegó se anota.
+export function respeta(tipo, abierto, llego, x, anota = null) {
+  for (const g of grupos(tipo, llego, { ...x, fu: null })) { const v = valor(x, tipo, g), l = valor(llego, tipo, g), a = huella(valor(abierto, tipo, g)), h = huella(v); if (h === huella(l)) continue; if (h !== a) { if (anota && huella(l) !== a && !['hist', 'verified'].includes(g) && !CONFIRMA(g, v, l)) { const e = entrada(llego.fu, g, l, llego.upd || 0); anota(g, v, l, e.t, id(e), x); } continue; } for (const f of datosDe(tipo, g)) { if (llego[f] === undefined) delete x[f]; else x[f] = llego[f]; } }
 }
 
 const solo = z => (z && typeof z === 'object' && 'v' in z ? z.v : z);
-export function respetaMapa(abierto, llego, x) { for (const k in llego) { const h = huella(solo(x[k])); if (h !== huella(solo(llego[k])) && h === huella(solo(abierto[k]))) x[k] = llego[k]; } }
+export function respetaMapa(abierto, llego, x, anota = null) { for (const k in llego) { const h = huella(solo(x[k])), l = huella(solo(llego[k])), a = huella(solo(abierto[k])); if (h === l) continue; if (h === a) x[k] = llego[k]; else if (anota && l !== a) anota(k, solo(x[k]) ?? null, solo(llego[k]) ?? null, llego[k]?.date || null, l); } }
+export const avisaCfg = k => !CALLA.test(k) && !forma(k);
 
 // ---------- Configuración (wealth.cfg) ----------
 // Mapas y listas donde cada renglón es independiente. Lo demás se une completo, y si los dos lo cambiaron, se anota
@@ -123,7 +134,7 @@ const esObj = v => v && typeof v === 'object' && !Array.isArray(v);
 const forma = k => (MAPAS[k] ? 'mapa' : LISTAS[k] || (k.startsWith('saldos:') ? 'date' : null));
 const abreCfg = (k, x) => {
   const f = forma(k), v = x?.v, base = { id: k, upd: x?.upd || 0, ...(x?.fu ? { fu: x.fu } : {}) };
-  if (f === 'mapa' && (v == null || esObj(v))) { const o = {}; for (const i in v || {}) if (k !== 'reparto' || !RITMO[i]) o['_' + i] = k === 'reparto' && ['pace', 'years'].includes(i) ? (vacio(v[i]) ? null : [v[i], v[i + 'From'] ?? null]) : v[i]; return { ...base, ...o }; }
+  if (f === 'mapa' && (v == null || esObj(v))) { const o = {}; for (const i in v || {}) if (k !== 'reparto' || !RITMO[i]) o['_' + i] = k === 'reparto' && ['pace', 'years'].includes(i) ? (v[i] == null || v[i] === '' ? null : [v[i], v[i + 'From'] ?? null]) : v[i]; return { ...base, ...o }; }
   if (f && f !== 'mapa' && (v == null || Array.isArray(v)) && !(v || []).some(z => !z || z[f] == null)) return { ...base, ...Object.fromEntries((v || []).map(z => ['_' + z[f], z])) };
   return { ...base, '=': v ?? null };
 };
@@ -138,12 +149,14 @@ export const CON_HORA = k => !/^(choque:|campos$|cierre:|refsBefore$|wiped$)/.te
 export function uneCfg(k, x, y, { antes, piso = 0, anota = null }) {
   if (canon(x) === canon(y)) return x; if (!CON_HORA(k) || (!x.fu && !y.fu) || (piso && !y.fu)) return antes(x, y);
   const a = abreCfg(k, x), b = abreCfg(k, y); if (('=' in a) !== ('=' in b)) return antes(x, y);
-  const u = une('cfg', a, b, { antes: (p, q) => (antes(x, y) === x ? p : q), piso, anota: CALLA.test(k) ? null : anota }), m = antes(x, y);
+  const u = une('cfg', a, b, { antes: (p, q) => (antes(x, y) === x ? p : q), piso, anota: !anota || CALLA.test(k) || (k === 'infl' && x.v?.pct === y.v?.pct) ? null : (g, gana, pierde, at, clave) => anota(g, gana, pierde, at, clave, { fecha: g === '=' ? (canon(pierde ?? null) === canon(x.v ?? null) ? x : y).date || null : null }) }), m = antes(x, y);
   const date = [x, y].filter(z => (z.date || '') > '').map(z => z.date).sort(), igual = canon(x.v ?? null) === canon(y.v ?? null);
   const out = { v: cierraCfg(k, u), date: igual ? date.at(-1) ?? null : '=' in u ? (canon(u['=']) === canon(x.v ?? null) ? x : y).date ?? null : date.at(-1) ?? null, upd: 0, fu: u.fu };
   if (out.v == null && Array.isArray(m.v)) out.v = []; else if (out.v == null && esObj(m.v)) out.v = {};
   out.upd = horaFinal(x, y, out); return out;
 }
+// Pone un solo renglón de un mapa o lista (para recuperar el otro valor de un cambio cruzado)
+export const conRenglon = (k, v, campo, valor) => { const o = abreCfg(k, { v }); if ('=' in o || campo[0] !== '_') return undefined; delete o.id; delete o.upd; if (valor == null) delete o[campo]; else o[campo] = valor; return cierraCfg(k, o) ?? (Array.isArray(v) ? [] : {}); };
 export function marcaCfg(k, antes, x, t) {
   if (!CON_HORA(k)) return; if (!antes) { if (CALLA.test(k) || x.fu) return; antes = { v: null, upd: 0 }; } const a = abreCfg(k, antes), b = abreCfg(k, x), mezcla = ('=' in a) !== ('=' in b); if (mezcla) { delete x.fu; return; }
   marca('cfg', a, b, t); if (b.fu) x.fu = b.fu; else delete x.fu; x.upd = Math.max(x.upd || 0, b.upd || 0);
@@ -161,7 +174,7 @@ export function uneSecciones(x, y, out, anota) {
     const i = n.indexOf('/'), k = n.slice(0, i), c = n.slice(i + 1), va = x[k]?.[c], vb = y[k]?.[c], vo = out[k]?.[c];
     const E = (z, cz, v) => { const t = (z.stamps || {})[n] || 0; return cz[n] ? entrada({ x: cz[n] }, 'x', v, t) : { t, h: huella(v), anc: [] }; }, a = E(x, ca, va), b = E(y, cb, vb), h = huella(vo);
     const w = a.h !== h ? b : b.h !== h ? a : b.t > a.t ? b : a, p = w === a ? b : a; o[n] = [w.t, w.h, ...orden([...a.anc, ...b.anc, ...(p.t !== w.t || p.h !== w.h ? [id(p)] : [])])];
-    if (anota && a.h !== b.h && !sabe(a, b) && !sabe(b, a) && !SIN_AVISO.test(n)) anota(k, c, vo, w === a ? vb : va, Math.max(a.t, b.t), id(p));
+    if (anota && a.h !== b.h && !sabe(a, b) && !sabe(b, a) && !SIN_AVISO.test(n) && !(n === 'settings/infl' && va?.pct === vb?.pct)) anota(k, c, vo, w === a ? vb : va, Math.max(a.t, b.t), id(p));
   }
   const z = { v: o, date: null }; z.upd = horaFinal(A || {}, B || {}, z); return z;
 }

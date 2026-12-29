@@ -1,7 +1,7 @@
 import { guardedFetch } from './net.js';
 import { intact } from './diario.js';
 import { STAMP_KEYED, keyFloor } from './core.js';
-import { TIPOS, une, uneCfg, uneSecciones } from './campos.js';
+import { TIPOS, SECCIONES, une, uneCfg, uneSecciones } from './campos.js';
 // Sincronización cifrada entre dispositivos usando un repositorio PRIVADO de GitHub.
 // Los datos se cifran en el dispositivo (AES-GCM 256, llave derivada de tu
 // contraseña con PBKDF2) antes de salir. GitHub solo guarda texto cifrado.
@@ -87,6 +87,10 @@ function unionBy(a = [], b = [], pick) {
 // Solo un borrado total (marca 'wiped') elimina lo anterior.
 // Si la app se configuró de nuevo (aun desde una versión anterior, que no deja la marca), lo de antes de ese día tampoco vuelve.
 const born = s => { const t = Date.parse((s.created || '') + 'T00:00:00'); return t > 0 ? t - 864e5 : 0; };
+// Cambios cruzados: el valor que no quedó se guarda en la configuración, donde viaja cifrado y una versión anterior lo conserva
+export const claveChoque = (tipo, id, campo, clave) => `choque:${tipo}:${id}:${campo}:${clave}`;
+export const choque = (tipo, id, campo, gano, perdio, at, x = null) => ({ v: { tipo, id, campo, nombre: x?.name || null, gano: gano ?? null, perdio: perdio ?? null, at, ...(x?.fecha ? { fecha: x.fecha } : {}) }, date: null, upd: at });
+const apunta = () => { const l = {}; return { anota: (tipo, id, campo, gano, perdio, at, clave, x = null) => { l[claveChoque(tipo, id, campo, clave)] = choque(tipo, id, campo, gano, perdio, at, x); }, pon: s => { const k = Object.keys(l).filter(k => !s.wealth?.cfg?.[k]).sort(); return k.length ? { ...s, wealth: { ...s.wealth, cfg: { ...s.wealth?.cfg, ...Object.fromEntries(k.map(i => [i, l[i]])) } } } : s; } }; };
 const history = (win, w) => { const W = win.setupDone ? Math.max(win.wealth?.cfg?.wiped?.v || 0, born(win)) : win.resetAt || 0, keep = l => (l || []).filter(x => (x.at || 0) > W); return { limits: keep(w?.limits), journal: keep(w?.journal) }; };
 // Las referencias que contaban antes de restaurar (la vigente y las que seguían en espera) cuentan 7 días más:
 // un respaldo tampoco libera dinero de golpe
@@ -97,18 +101,20 @@ const refsBefore = (next, prev) => {
 };
 export const keepHistory = (next, prev) => (prev?.wealth && next.setupDone ? { ...next, wealth: mergeWealth(next.wealth, { refs: [], reserves: [], products: [], cfg: refsBefore(next, prev), ...history(next, prev.wealth) }) } : next);
 function adopt(win, lose) {
-  const R = win.resetAt || 0;
+  const R = win.resetAt || 0, { anota, pon } = apunta();
   const ids = new Set((win.tx || []).map(t => t.id));
   const accs = new Set((win.accounts || []).map(a => a.id));
   // Tras una restauración también cuenta lo que el otro dispositivo cambió después: cuentas nuevas, ediciones, metas y preferencias
   const fix = win.setupDone && (win.wealth?.cfg?.wiped?.v || 0) < R, more2 = {};
   if (fix) {
-    for (const k of ['accounts', 'recurring', 'goals', 'review']) { const l = (lose[k] || []).filter(x => (x.upd || 0) > R); if (l.length) more2[k] = unionBy(win[k], l, porDato(k, byUpd(top), R)); }
+    for (const k of ['accounts', 'recurring', 'goals', 'review']) { const l = (lose[k] || []).filter(x => (x.upd || 0) > R); if (l.length) more2[k] = unionBy(win[k], l, porDato(k, byUpd(top), R, anota)); }
     // Un movimiento posterior a la restauración trae consigo su cuenta, aunque la copia restaurada no la tuviera
     const need = new Set((lose.tx || []).filter(t => (t.ts || 0) > R && !ids.has(t.id)).flatMap(t => [t.acc, t.to])), got = more2.accounts || win.accounts || [], miss = (lose.accounts || []).filter(a => need.has(a.id) && !got.some(b => b.id === a.id));
     if (miss.length) more2.accounts = [...got, ...miss];
     for (const a of more2.accounts || []) accs.add(a.id);
     const ls = lose.stamps || {}, ws = win.stamps || {}, late = Object.fromEntries(Object.entries(ls).filter(([n, t]) => n.includes('/') && !n.endsWith('/*') && t > R && t > (ws[n] || 0)));
+    // Los dos lo cambiaron después de restaurar
+    for (const k of SECCIONES) for (const [n, t] of Object.entries(ls)) if (n.startsWith(k + '/') && !n.endsWith('/*') && t > R && (ws[n] || 0) > R + 5000 && t !== ws[n]) { const i = n.slice(k.length + 1), a = win[k]?.[i], b = lose[k]?.[i]; if (JSON.stringify(a ?? null) !== JSON.stringify(b ?? null)) { const g = t > ws[n]; anota('seccion', k, i, g ? b : a, g ? a : b, Math.max(t, ws[n]), `r@${Math.min(t, ws[n]).toString(36)}`); } }
     for (const k of STAMP_KEYED) if (Object.keys(late).some(n => n.startsWith(k + '/'))) {
       const o = { ...win[k] }; for (const n of Object.keys(late)) if (n.startsWith(k + '/')) { const i = n.slice(k.length + 1); if (lose[k]?.[i] === undefined) delete o[i]; else o[i] = lose[k][i]; }
       more2[k] = o; more2.stamps = joinStamps(ws, late);
@@ -124,7 +130,11 @@ function adopt(win, lose) {
   };
   const more = late && (late.refs.length || late.reserves.length || late.products.length || late.plans.length || late.cards.length || late.insts.length || late.limits.length || late.journal.length || Object.keys(late.cfg).length);
   if (!extra.length && !more && !Object.keys(more2).length) return win;
-  return { ...win, ...more2, ...(extra.length ? { tx: [...(more2.tx || win.tx), ...extra] } : {}), ...(more ? { wealth: mergeWealth(win.wealth, late, R) } : {}) };
+  const out = { ...win, ...more2, ...(extra.length ? { tx: [...(more2.tx || win.tx), ...extra] } : {}), ...(more ? { wealth: mergeWealth(win.wealth, late, R, anota) } : {}) };
+  // La historia de lo que entró (límites, preferencias) viene con ello
+  const cl = lose.wealth?.cfg?.campos, v = more2.stamps && cl ? Object.fromEntries(Object.entries(cl.v || {}).filter(([n]) => more2.stamps[n] !== (win.stamps || {})[n])) : {};
+  if (Object.keys(v).length) { const campos = uneSecciones(win, { ...lose, wealth: { ...lose.wealth, cfg: { ...lose.wealth.cfg, campos: { ...cl, v } } } }, out); if (campos) out.wealth = { ...out.wealth, cfg: { ...out.wealth?.cfg, campos } }; }
+  return pon(out);
 }
 // Elementos con hora por dato (campos.js). Sin ella, el elemento completo más reciente, como siempre
 const porDato = (k, antes, piso = 0, anota = null) => (TIPOS.includes(k) ? (x, y) => une(k, x, y, { antes, piso, anota: anota && ((...c) => anota(k, x.id, ...c)) }) : antes);
@@ -167,7 +177,7 @@ export function merge(local, remote) {
   const preferNewer = (x, y) => (newer === remote ? x : y);
   // Cuentas, fijos, metas y pendientes: gana la edición más reciente de CADA elemento
   // y, si los dos lados la editaron, dato por dato. Lo que ambos cambiaron distinto queda anotado en wealth.cfg['choque:…']
-  const choques = {}, anota = (tipo, id, campo, gano, perdio, at, clave, x = null) => { choques[`choque:${tipo}:${id}:${campo}:${clave}`] = { v: { tipo, id, campo, nombre: x?.name || null, gano: gano ?? null, perdio: perdio ?? null, at }, date: null, upd: at }; };
+  const { anota, pon } = apunta();
   for (const k of ['accounts', 'recurring', 'goals', 'review']) out[k] = unionBy(remote[k], local[k], porDato(k, byUpd(preferNewer), 0, anota));
   // Secciones de configuración: gana la que se modificó más recientemente
   const ls = local.stamps || {}, rs = remote.stamps || {};
@@ -183,10 +193,9 @@ export function merge(local, remote) {
   out.log = [...(local.log || []), ...(remote.log || [])].filter(l => { const k = l.at + l.op + l.id; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.at - b.at || String(a.id).localeCompare(String(b.id)) || String(a.op).localeCompare(String(b.op))).slice(-1000);
   const campos = uneSecciones(local, remote, out, (k, c, ...z) => anota('seccion', k, c, ...z));
   out.wealth = mergeWealth(local.wealth, remote.wealth, 0, anota); if (campos) out.wealth = { ...out.wealth, cfg: { ...out.wealth.cfg, campos } };
-  const nuevos = Object.keys(choques).filter(k => !out.wealth.cfg?.[k]).sort(); if (nuevos.length) out.wealth = { ...out.wealth, cfg: { ...out.wealth.cfg, ...Object.fromEntries(nuevos.map(k => [k, choques[k]])) } };
   out.created = [local.created, remote.created].filter(Boolean).sort()[0];
   out.savedAt = Math.max(local.savedAt || 0, remote.savedAt || 0);
-  return out;
+  return pon(out);
 }
 
 // Firma estable para saber si algo cambió
