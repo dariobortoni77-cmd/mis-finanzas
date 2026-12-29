@@ -13,20 +13,20 @@ export function avisosUI(ctx) {
   }
   const bind = v => { const b = $('#avVer', v); if (b) b.onclick = resumen; $$('[data-av]', v).forEach(b => b.onclick = () => abre(hoy.en[+b.dataset.av].ir)); };
   function resumen() {
-    const r = A.resumen(S()), l = r.pendientes, corto = l.slice(0, 5), item = (x, i) => `<div>${fila(x, 'ab', i)}${x.luego ? `<div class="lnks"><button class="link" data-lu="${i}" aria-label="Dejar para después: ${esc(x.titulo)}">Después</button></div>` : ''}</div>`;
+    const p0 = ctx.paso?.(), r = A.resumen(S(), p0?.asOf === todayStr() ? { paso: p0 } : {}), l = r.pendientes, corto = l.slice(0, 5), item = (x, i) => `<div>${fila(x, 'ab', i)}${x.luego ? `<div class="lnks"><button class="link" data-lu="${i}" aria-label="Dejar para después: ${esc(x.titulo)}">Después</button></div>` : ''}</div>`;
     openSheet('Resumen de hoy', `${r.ayer.n ? `<p class="note" style="margin-top:0">Ayer: ${M(r.ayer.total)} en ${r.ayer.n} gasto${r.ayer.n > 1 ? 's' : ''}.</p>` : ''}
       ${h3('Por atender')}${l.length ? corto.map(item).join('') + (l.length > 5 ? `<details class="more"><summary>Ver ${l.length - 5} más</summary>${l.slice(5).map((x, i) => item(x, i + 5)).join('')}</details>` : '') : `<p class="note">${r.paso.info.ok ? 'Nada pendiente.' : 'No veo nada pendiente, pero me faltan datos para asegurarlo.'}</p>`}
       ${r.ocultos ? `<p class="small">Elegiste ver menos avisos: ${r.ocultos} sin mostrar.</p>` : ''}
       ${h3('Próximos siete días')}${r.proximos.length ? r.proximos.map(p => `<div class="kv"><span>${esc(p.nombre)}<br><span class="small">${esc(fecha(p.fecha))}${p.enTarjeta ? ' · se carga a tu tarjeta' : ''}</span></span>${p.monto == null ? '<span class="mut">Aún no cierra</span>' : M(p.monto)}</div>`).join('') + (r.total ? `<div class="kv total"><span>Por pagar${r.sinMonto ? ', sin contar lo que aún no cierra' : ''}</span>${M(r.total)}</div>` : '') : '<p class="note">Sin pagos con fecha.</p>'}
+      ${r.incompletas.length ? `<p class="note warn">Falta la fecha de corte o de pago de ${r.incompletas.map(esc).join(', ')}: sin ella no puedo avisarte de todos sus pagos.</p>` : ''}
       ${r.despues.length ? `<details class="more"><summary>Para después · ${r.despues.length}</summary>${r.despues.map((x, i) => `<div class="kv"><span>${tx(x.titulo)}<br><span class="small">Vuelve el ${esc(fecha(x.hasta))}</span></span><button class="link" data-re="${i}">Ver ya</button></div>`).join('')}</details>` : ''}
       <button class="btn sec2" id="avCal" style="margin-top:16px">Recordatorios en mi Calendario</button>`, sh => {
       $$('[data-ab]', sh).forEach(b => b.onclick = () => { closeSheet(); abre(l[+b.dataset.ab].ir); }); $$('[data-lu]', sh).forEach(b => b.onclick = () => despues(l[+b.dataset.lu])); $('#avCal', sh).onclick = calendario;
       $$('[data-re]', sh).forEach(b => b.onclick = () => { A.recupera(S(), r.despues[+b.dataset.re]); rerender(); resumen(); });
     });
-    if (A.vistos(S(), l)) save();
   }
   function despues(x) {
-    openSheet('¿Cuándo te lo recuerdo?', `<p>${tx(x.titulo)}</p><p class="small">Si se vuelve más urgente, aparece antes.</p><div class="btns">${Object.entries(A.LUEGO).map(([d, n]) => `<button class="btn sec2" data-d="${d}">${n}</button>`).join('')}</div>`, sh => $$('[data-d]', sh).forEach(b => b.onclick = () => { const u = A.pospon(S(), x, +b.dataset.d); closeSheet(); rerender(); toast('Te lo recuerdo después', () => { u?.(); rerender(); }); }));
+    openSheet('¿Cuándo te lo recuerdo?', `<p>${tx(x.titulo)}</p>${x.ir.paso ? '' : '<p class="small">Si empeora, aparece antes.</p>'}<div class="btns">${Object.entries(A.LUEGO).map(([d, n]) => `<button class="btn sec2" data-d="${d}">${n}</button>`).join('')}</div>`, sh => $$('[data-d]', sh).forEach(b => b.onclick = () => { A.pospon(S(), x, +b.dataset.d); closeSheet(); rerender(); toast('Te lo recuerdo después', () => { A.recupera(S(), x); rerender(); }); }));
   }
   function calendario() {
     const t = todayStr(), ya = !!S().wealth?.cfg?.calendario?.v;

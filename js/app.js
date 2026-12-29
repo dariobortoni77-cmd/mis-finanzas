@@ -1481,7 +1481,7 @@ function abreAviso(ir) {
   if (ir?.paso) return CX.detalle(ir.paso); if (ir?.rec) { const r = ir.rec; if (r.quick) return txSheet(null, r.quick); if (r.filter) return go('mov', r.filter); return r.to ? go(r.to) : undefined; }
   ({ bandeja: REG.bandeja, choques: choquesSheet, cierre: () => CX.open('cierre'), atajo: REG.trae, calendario: AX.calendario })[ir]?.();
 }
-const AX = avisosUI({ S: () => S, $, $$, esc, M, openSheet, closeSheet, rerender, save, toast, fecha: dShort, abre: abreAviso, comparte: shareFile });
+const AX = avisosUI({ S: () => S, $, $$, esc, M, openSheet, closeSheet, rerender, save, toast, fecha: dShort, abre: abreAviso, comparte: shareFile, paso: () => CX.hoy() });
 const CX = growthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, fecha: dShort, abre: corrige, dev: () => { let d = localStorage.getItem('mf-dev-v1'); if (!d) { d = C.uid(); localStorage.setItem('mf-dev-v1', d); } return d; } });
 // Lleva al lugar donde se corrige un dato
 function corrige(f = {}) {

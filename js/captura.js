@@ -26,18 +26,24 @@ export function lee(texto) {
   }
   return { capturas: out, malas, ajenas };
 }
-// De un aviso, correo o SMS se guarda solo monto, comercio y si pasó o no. El texto completo nunca entra a Norte:
-// ahí podría venir un código de seguridad, un saldo o el nombre de otra persona
-const AJENO = {}, BANCO = ['aviso', 'correo', 'sms'], SECRETO = /c[oó]digo|contrase|\bnip\b|\bpin\b|\btok[eé]n\b|\botp\b|\bcvv\b|verificaci[oó]n|iniciar? sesi[oó]n|dispositivo/i;
-const COMPRA = /\bcompr(?:a|as|aste|ó|o)\b|cargo|consumo|pagaste|\bpago (?:en|con|de|por)\b|purchase|charge/i, NOCOMPRA = /(?:recibimos|registramos|recibido|abonamos) (?:tu|el|un) pago|pago (?:a|de) tu tarjeta|pagaste tu tarjeta|fecha l[ií]mite|estado de cuenta|oferta|promoci|preaprobad|l[ií]nea de cr[eé]dito|aumentamos|pr[eé]stamo/i;
+// De un aviso, correo o SMS se guarda solo monto, comercio, tarjeta y si pasó o no. El texto completo nunca entra a Norte:
+// ahí podría venir un código de seguridad, un saldo o el nombre de otra persona. Lo dudoso con monto no se tira: queda por revisar
+const AJENO = {}, BANCO = ['aviso', 'correo', 'sms'], DUDA = 'Aviso por revisar';
+const SECRETO = /\b(?:tu|su) (?:nuevo )?(?:c[oó]digo|clave|nip|pin|tok[eé]n)\b|c[oó]digo (?:es|de (?:seguridad|verificaci|acceso|confirmaci))|clave din[aá]mica|para (?:autorizar|confirmar)|no (?:lo |la )?compartas|verification code|one.?time|contraseñ|inici(?:o|aste|ar) (?:de )?sesi/i;
+const OTRO = /\btransfer(?:i|encia)|\bspei\b|te envi[oó]|\benviaste\b|\btu env[ií]o de\b|\b(?:recibiste|recibimos|registramos|abonamos)\b|\babono\b|te deposit|\bpag(?:o|aste)\b.{0,60}(?:(?<!cargo )\ba|\bde|\bde la|\ba la) (?:tu )?(?:tarjeta|tdc)\b/i;
+const HECHA = /\bcompraste\b|\bcompra (?:aprobada|autorizada|realizada|(?:[a-záéíóú]+ )?(?:por|de|en|con|fue))\b|\b(?:tu|una|la) compra\b|\busaste\b|transacci[oó]n|\boperaci[oó]n|\bautoriz(?:ó|amos|ad)|domiciliaci|\bcargo (?:de|por|en|a)\b|\bpagaste\b|\bpago (?:de|por|en|con)\b|\bconsumo\b|\bpurchase\b|\bcharge/i, ANUNCIO = /descuento|pr[oó]xim[oa]|oferta|promoci|preaprobad|pr[eé]st[ao]mo|l[ií]nea de cr[eé]dito|gana(?:r|ste)?\b|sorteo|estado de cuenta|fecha l[ií]mite/i;
 function minimo(c) {
-  const t = `${c.texto} ${c.comercio || ''}`, m = montoEn(c.texto) || c.monto || '', est = RE.fallo.test(t) ? 'Compra rechazada' : RE.cancel.test(t) ? 'Compra cancelada' : RE.dev.test(t) ? 'Devolución' : 'Compra'; if (SECRETO.test(t) || NOCOMPRA.test(t) || !m || (est === 'Compra' && !COMPRA.test(t))) return false;
-  const lugar = (c.comercio || lugarEn(c.texto)).slice(0, 80); if (lugar) c.comercio = lugar; c.monto = m; c.texto = est; return true;
+  const lugar = lugarEn(c.texto) || (c.comercio || '').slice(0, 80), quita = lugar.length > 2 ? lugar : null, t = quita ? `${c.texto || ''} ${c.comercio || ''}`.split(quita).join(' ') : `${c.texto || ''} ${c.comercio || ''}`, dev = RE.dev.test(t);
+  if (SECRETO.test(`${t} ${c.monto || ''}`) || SECRETO.test(c.comercio || '') || (OTRO.test(t) && !dev)) return false; // un comercio puede llamarse "El Código"; una entrega de código, no
+  const m = montoEn(c.texto) || montoEn(c.monto) || (/^\s*\$?\s*-?[\d.,]+\s*$/.test(c.monto || '') ? c.monto : ''), hecha = !c.texto || HECHA.test(t); if (!hecha && !dev && ANUNCIO.test(t)) return false;
+  if (!m && !(hecha && lugar)) return false; const est = !hecha && !dev ? DUDA : RE.fallo.test(t) ? 'Compra rechazada' : RE.cancel.test(t) ? 'Compra cancelada' : dev ? 'Devolución' : 'Compra';
+  const sano = x => (/\$|\d{5,}|saldo/i.test(x) || /^[\d\s]*$/.test(x) ? '' : x), pon = (k, v) => { if (v) c[k] = v; else delete c[k]; }; pon('comercio', est === DUDA ? '' : sano(lugar)); pon('monto', m); pon('tarjeta', (q => (q.length <= 40 && !/\$|saldo/i.test(q) && !SECRETO.test(q) ? q.replace(/\d{5,}/g, d => d.slice(-4)) : ''))(c.tarjeta || '')); if (c.cuenta && !/^[\w-]{1,48}$/.test(c.cuenta)) delete c.cuenta; if (c.categoria && /\$|\d{4}/.test(c.categoria)) delete c.categoria;
+  c.texto = est; return true;
 }
 function limpia(o) {
   const c = {}; for (const k of CAMPOS) { const v = o[k]; if (v != null && typeof v !== 'object') { const t = String(v).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, MAX.campo); if (t) c[k] = t; } }
-  if (!ORIGEN[c.origen] || !(c.monto || c.texto || c.comercio)) return null; const at = Date.parse(c.fecha || ''); if (!isFinite(at)) return null; if (BANCO.includes(c.origen) && c.texto && !minimo(c)) return AJENO;
-  c.id = 'cap-' + (c.id ? c.id.replace(/[^\w-]/g, '').slice(0, 48) : huella(JSON.stringify(c))); return c;
+  if (!ORIGEN[c.origen] || !(c.monto || c.texto || c.comercio)) return null; const at = Date.parse(c.fecha || ''); if (!isFinite(at)) return null;
+  c.id = 'cap-' + (c.id ? c.id.replace(/[^\w-]/g, '').slice(0, 48) : huella(JSON.stringify(c))); if (BANCO.includes(c.origen) && !minimo(c)) return AJENO; return c;
 }
 const huella = s => { let a = 5381, b = 0x811c9dc5; for (const c of s) { const k = c.charCodeAt(0); a = ((a << 5) + a + k) >>> 0; b = Math.imul(b ^ k, 0x01000193) >>> 0; } return a.toString(36) + b.toString(36); };
 
@@ -47,8 +53,9 @@ export const moneda = t => (/mx\$|\bmxn\b|\$\s*mx/i.test(t || '') ? 'MXN' : MON.
 const cifra = t => { const m = String(t || '').match(/-?\d[\d.,']*/); return m ? money(m[0].replace(/[.,]$/, '')) : null; };
 const RE = { fallo: /rechazad|declinad|no (?:fue )?(?:aprobad|autorizad)|declined|fondos insuficientes|no pudimos/i, cancel: /cancelad|anulad|reversad|reverso|voided/i, dev: /devoluci|reembols|refund|te devolvi|bonificaci/i };
 // En un aviso el monto suele ser el que lleva "$"; así no se confunde con los últimos cuatro dígitos de la tarjeta
-const montoEn = t => { const m = String(t || '').match(/(?:[a-z]{0,3}\$|€|£|¥)\s*\d[\d.,]*|\d[\d.,]*\s*(?:€|mxn|usd|eur|pesos|d[oó]lares)/i); return m ? m[0] : ''; };
-const lugarEn = t => String(t || '').match(/\ben\s+(?!tu\b|la\b|el\b)([^.,;\n]{2,40}?)(?=\s+(?:con|por|el|a las|fue|usando)\b|[.,;\n]|$)/i)?.[1]?.trim() || '';
+// Un saldo, un límite o una comisión no son la compra
+const montoEn = t => { const x = String(t || ''), CIF = /(?:(?:mxn|usd|eur|[a-z]{0,3}\$|€|£|¥)\s*\d[\d.,]*|\d[\d.,]*\s*(?:€|mxn\b|usd\b|eur\b|pesos\b|d[oó]lares))|\b\d[\d,]*\.\d\d\b/gi; for (const m of x.matchAll(CIF)) if (!/(?:saldo|disponible|l[ií]mite|te quedan?|m[ií]nimo|comisi[oó]n|cashback)[^.$\d]{0,25}$/i.test(x.slice(0, m.index))) return m[0].replace(/[.,]+$/, ''); return ''; };
+const lugarEn = t => String(t || '').match(/\ben\s+(?!tu\b|la\b|el\b|favor\b|cuenta\b|l[ií]nea\b|tarjeta\b)([^.,;\n]{2,40}?)(?=\s+(?:con|por|el|a las|fue|usando)\b|[.,;\n]|$)/i)?.[1]?.trim() || '';
 // Qué cuenta es cada tarjeta, como la nombra Apple Pay o el banco. Solo se aprende cuando tú confirmas
 const PAGO = t => 'pago:' + t; export const cuentaDeTarjeta = (s, t) => R.cfg(s, PAGO(norm(t)));
 // La clave de una categoría nunca cambia; renombrarla solo cambia su etiqueta (cfg 'cat:<clave>')
@@ -67,6 +74,7 @@ export function entiende(s, c) {
   if (p) { if (p.kind !== 'gasto' && p.kind !== 'reembolso') { for (const k of ['kind', 'cat', 'acc', 'to', 'sub', 'recur', 'ticker', 'qty']) if (p[k] != null) tx[k] = p[k]; } else { tx.kind = p.kind; tx.cat ||= p.confidence === 'baja' ? null : p.cat; tx.acc ||= nombrada(s, libre) || null; if (p.recur) tx.recur = p.recur; } }
   const todo = `${libre} ${c.comercio || ''}`; let estado = 'ok';
   if (aviso && RE.fallo.test(todo)) estado = 'rechazada'; else if (aviso && RE.cancel.test(todo)) estado = 'cancelada'; else if ((aviso && RE.dev.test(todo)) || (n < 0 && c.origen === 'applepay')) tx.kind = 'reembolso';
+  if (aviso && c.texto === DUDA) { estado = 'duda'; notas.push('No quedó claro si fue una compra.'); }
   if (estado === 'rechazada') notas.push('El banco dice que no pasó.'); if (estado === 'cancelada') notas.push('Se canceló: revisa si la compra sigue pendiente.');
   if (cur !== 'MXN') { notas.push(`Fue en ${cur}: escribe los pesos que te cobró el banco.`); tx.amt = null; }
   if (['gasto', 'reembolso'].includes(tx.kind)) { if (!tx.cat && lugar) { const q = parse(s, `gasté 1 en ${lugar.toLowerCase()}`, date); if (q.confidence === 'alta' && q.kind === 'gasto') tx.cat = q.cat; } if (tx.cat) tx.cat = clave(s, tx.cat); }

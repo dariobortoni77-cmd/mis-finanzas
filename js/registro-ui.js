@@ -150,13 +150,13 @@ export function registroUI(ctx) {
     });
   }
   // Lo que juntó el atajo entra con un toque; nada viaja por internet
-  const llego = r => { const n = r.nuevas.length; ctx.save(); r.limpia?.(); closeSheet(); rerender(); const x = [r.repetidas ? `${r.repetidas} ya estaban` : '', r.viejas ? `${r.viejas} muy antiguos` : '', r.ajenas ? `${r.ajenas} avisos no eran compras` : '', r.malas.length ? `${r.malas.length} no se pudieron leer` : ''].filter(Boolean).join(', '); if (n) bandeja(); toast(`${n ? `${n} por confirmar` : 'Nada nuevo'}${x ? `. ${x}` : ''}`); };
+  const llego = r => { const n = r.nuevas.length; ctx.save(); r.limpia?.(); closeSheet(); rerender(); const x = [r.repetidas ? `${r.repetidas} ya estaban` : '', r.viejas ? `${r.viejas} muy antiguos` : '', r.ajenas ? `${r.ajenas} ${r.ajenas === 1 ? 'aviso no parecía compra' : 'avisos no parecían compras'}` : '', r.malas.length ? `${r.malas.length} no se pudieron leer` : ''].filter(Boolean).join(', '); if (n) bandeja(); toast(`${n ? `${n} por confirmar` : 'Nada nuevo'}${x ? `. ${x}` : ''}`); };
   // Desde Inicio, sin pasar por otra pantalla. Si no hay nada copiado, se abren las demás opciones con el motivo
-  const directo = async () => { const r = await Ent.pega(S()); if (r.error) return trae(r.error); llego(r); };
+  let pegando = false; const directo = async () => { if (pegando) return; pegando = true; try { const r = await Ent.pega(S); if (r.error) return trae(r.error); llego(r); } finally { setTimeout(() => { pegando = false; }, 600); } };
   function trae(motivo) {
     openSheet('Gastos de mi atajo', `<p class="note" style="margin-top:0">En prueba. Tu atajo junta los gastos en tu iPhone y aquí entran como pendientes: no cambian tus saldos hasta que los confirmes.</p><p class="err" id="ge2"></p><div class="btns"><button class="btn" id="gp1">Pegar lo que copió mi atajo</button><label class="btn sec2" style="display:grid;place-items:center">Elegir el archivo<input type="file" id="gf1" accept=".txt,.json,text/plain,application/json" multiple hidden></label><button class="btn sec2" id="gl1">Copiar mis categorías y cuentas para el atajo</button></div>${Cap.listaVieja(S()) ? '<p class="small">Cambiaste categorías o cuentas: vuelve a copiarlas en tu atajo.</p>' : ''}`, sh => {
       const fin = r => { if (r.error) return $('#ge2', sh).textContent = r.error; llego(r); }; if (typeof motivo === 'string') $('#ge2', sh).textContent = motivo;
-      $('#gp1', sh).onclick = async () => fin(await Ent.pega(S())); $('#gf1', sh).onchange = async e => { if (e.target.files.length) fin(await Ent.archivos(S(), e.target.files)); }; $('#gl1', sh).onclick = () => Ent.copiaListas(S()).then(() => toast('Copiado'), () => { $('#ge2', sh).textContent = 'No se pudo copiar.'; });
+      $('#gp1', sh).onclick = async () => fin(await Ent.pega(S)); $('#gf1', sh).onchange = async e => { if (e.target.files.length) fin(await Ent.archivos(S, e.target.files)); }; $('#gl1', sh).onclick = () => Ent.copiaListas(S()).then(() => toast('Copiado'), () => { $('#ge2', sh).textContent = 'No se pudo copiar.'; });
     });
   }
   return { rapido, detalles, organiza, bandeja, trae, directo, linea, borraFotos: () => F.borraTodo().catch(() => {}) };

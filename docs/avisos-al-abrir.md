@@ -16,10 +16,12 @@ No hay motor nuevo: `avisos.js` junta, quita repetidos y recuerda lo pospuesto. 
 
 ## Reglas
 - Lo que dice "Tu próximo mejor paso" no se repite como otro aviso.
-- Pagos y deudas caras no se pueden posponer. Lo demás vuelve en su fecha, o antes si se hizo más importante o creció más de 1.5 veces.
+- Pagos y deudas caras no se pueden posponer. Lo demás vuelve en su fecha. Presupuestos y avisos del mes vuelven antes si empeoran más de 1.5 veces; lo de "Tu próximo mejor paso" respeta la fecha.
 - Mejoras y datos menores no entran: ya tienen su pantalla.
 - Con "Solo lo importante", se dice cuántos no se muestran.
 - Un aviso desaparece solo cuando se resuelve su causa.
+
+- Una tarjeta sin fecha de corte solo muestra su siguiente pago, y el resumen lo dice.
 
 ## Calendario (opcional)
 Un evento por día de pago, con aviso un día antes y el mismo día. Nunca lleva montos; los nombres, solo si se piden. Los eventos no se actualizan solos: por eso van en un calendario aparte, y Norte avisa si aparece una fecha nueva o faltan 14 días para que se acaben. Una fecha ya pagada queda como recordatorio de más.
@@ -30,4 +32,4 @@ Un evento por día de pago, con aviso un día antes y el mismo día. Nunca lleva
 Solo los da el Calendario, o un atajo a una hora fija que muestre "Abre Norte". Una app web no puede programar avisos por sí misma; hacerlo desde un servidor espera a N2.
 
 ## Pruebas
-`tests/avisos.test.mjs` (13 grupos, uno con 150 situaciones al azar) y `tests/avisos-navegador.mjs` (Chromium).
+`tests/avisos.test.mjs` (15 grupos, uno con 150 situaciones al azar) y `tests/avisos-navegador.mjs` (Chromium).

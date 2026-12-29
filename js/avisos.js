@@ -18,9 +18,11 @@ const K = id => 'aviso:' + id, plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
 export function pagos(s, asOf = todayStr(), dias = DIAS) {
   const fin = addDays(asOf, dias), tipo = id => s.accounts.find(a => a.id === id)?.type, l = C.pendingRecurring(s, asOf, fin).filter(p => p.r.kind === 'gasto').map(p => ({ id: `${p.r.id}-${p.date}`, nombre: p.r.name, fecha: p.date, monto: p.amt, enTarjeta: tipo(p.r.acc) === 'credito' }));
   for (const a of s.accounts) {
-    if (a.type !== 'credito' || a.archived || !a.cutDay || !a.payDay) continue;
+    if (a.type !== 'credito' || a.archived || !a.payDay) continue;
+    if (!a.cutDay) { const d = r2(-(C.balances(s, asOf)[a.id] || 0)), dia = m => `${m}-${String(Math.min(a.payDay, C.daysInMonth(m))).padStart(2, '0')}`; let f = dia(C.monthOf(asOf)); if (f < asOf) f = dia(C.nextMonth(C.monthOf(asOf))); if (d > 0 && f <= fin) l.push({ id: `${a.id}-${f}`, nombre: a.name, fecha: f, monto: d, enTarjeta: false }); continue; } // sin corte solo se conoce la siguiente fecha
     const c = C.cardStatus(s, a.id, asOf), q = C.debido(s, a.id, asOf), ya = new Set(), pon = (fecha, monto) => { if (fecha >= asOf && fecha <= fin && !ya.has(fecha)) { ya.add(fecha); l.push({ id: `${a.id}-${fecha}`, nombre: a.name, fecha, monto, enTarjeta: false }); } };
-    if (q) pon(q.payDate, q.amt); if (c.toPay > 0) pon(c.payDate, c.toPay); if (c.nextStatement > 0) pon(c.nextPayDate, null); for (const u of c.upcoming) if (u.amt > 0) pon(u.payDate, null); // sin monto: ese estado de cuenta aún no cierra
+    // Si cambiaste sus fechas, lo ya cobrado conserva la suya y no se suma dos veces
+    const mas = q ? r2(c.toPay - q.amt) : c.toPay; if (q) pon(q.payDate, q.payDate === c.payDate ? Math.max(q.amt, c.toPay) : q.amt); if (mas > 0) pon(c.payDate, mas); if (c.nextStatement > 0) pon(c.nextPayDate, null); for (const u of c.upcoming) if (u.amt > 0) pon(u.payDate, null); // sin monto: ese estado de cuenta aún no cierra
     // Una tarjeta en uso tendrá más estados de cuenta; una guardada en el cajón no genera recordatorios
     if (C.liveTx(s).some(t => t.acc === a.id && t.kind === 'gasto' && t.date > addDays(asOf, -90) && t.date <= asOf)) for (let k = c.nextCut, f; (f = C.payDateFor(a, k)) <= fin; k = C.nextCut(a, k)) pon(f, null);
   }
@@ -32,26 +34,26 @@ export function pagos(s, asOf = todayStr(), dias = DIAS) {
 function fuentes(s, asOf, p) {
   const l = [], add = x => l.push({ cuerpo: '', monto: null, luego: true, ...x });
   // Mejoras y datos menores ya tienen su pantalla: aquí solo lo que pide atención
-  for (const x of p.todas) if (x.nivel <= 5 || x.nivel === 7 || x.nivel === 9) add({ id: 'paso:' + x.id, prio: x.nivel <= 3 ? 3 : x.nivel <= 5 ? 2 : 1, titulo: x.title, cuerpo: x.why, monto: x.monto, luego: PS.POSPONE.includes(x.tipo), ir: { paso: x } });
+  for (const x of p.todas) if (x.nivel <= 5 || x.nivel === 7 || x.nivel === 9) add({ id: 'paso:' + x.id, prio: x.nivel <= 3 ? 3 : x.nivel <= 5 ? 2 : 1, pago: x.tipo === 'obligacion', titulo: x.title, cuerpo: x.why, monto: x.monto, luego: PS.POSPONE.includes(x.tipo), ir: { paso: x } });
   const de = new Set(p.todas.filter(x => x.nivel <= 2).flatMap(x => [x.id, 'tarjeta:' + x.cuenta])), hayTarjeta = p.todas.some(x => x.nivel <= 2 && /^(tarjeta:|compromiso:Por pagar)/.test(x.id));
   for (const r of recommendations(s, asOf, 99)) {
     // Lo mismo dicho por "Tu próximo mejor paso" no se repite; tasas y precios sin fecha los pide el cierre de la semana
-    if (['tasa', 'precios'].includes(r.id) || de.has(r.id) || (r.id === 'vencidos' && p.todas.some(x => x.id === 'vencidos')) || (r.id.startsWith('tarjeta:') && hayTarjeta && p.todas.some(x => x.nivel <= 2 && (x.cuenta === r.id.slice(8) || x.id === r.id)))) continue;
-    const pago = /^(tarjeta:|vencidos$)/.test(r.id); add({ id: 'app:' + r.id, prio: r.kind === 'alerta' ? 3 : r.kind === 'aviso' ? 2 : 1, titulo: r.title, cuerpo: r.why, monto: r.monto ?? null, luego: !pago, ir: { rec: r } });
+    if (['tasa', 'precios'].includes(r.id) || de.has(r.id) || (r.id === 'vencidos' && p.todas.some(x => x.id === 'vencidos')) || (r.id.startsWith('tarjeta:') && hayTarjeta && p.todas.some(x => x.nivel <= 2 && (x.cuenta === r.id.slice(8) || x.id === r.id))) || (r.id === 'cierre-mes' && p.todas.some(x => x.nivel <= 2 && /^(compromiso:|liquidez$)/.test(x.id)))) continue;
+    const pago = /^(tarjeta:|vencidos$)/.test(r.id); add({ id: 'app:' + r.id, pago, prio: pago || r.kind === 'alerta' ? 3 : r.kind === 'aviso' ? 2 : 1, titulo: r.title, cuerpo: r.why, monto: r.monto ?? null, luego: !pago, ir: { rec: r } });
   }
   const b = P.pendientes(s); if (b.length) { const q = P.resumen(b); add({ id: 'bandeja', prio: 2, titulo: plural(b.length, 'movimiento por confirmar', 'movimientos por confirmar'), cuerpo: `${q.total ? `Suman ${fmt(q.total)}. ` : ''}No cambian tus saldos hasta que los confirmes.`, monto: b.length, ir: 'bandeja' }); }
   const ch = H.lista(s).length; if (ch) add({ id: 'choques', prio: 2, titulo: 'Cambiaste lo mismo en dos dispositivos', cuerpo: `${plural(ch, 'dato', 'datos')} por revisar.`, monto: ch, ir: 'choques' });
   const f = CI.fotos(s).filter(x => x.date <= asOf).at(-1); if (f && diffDays(f.date, asOf) >= 7) add({ id: 'cierre', prio: 1, titulo: 'Toca el cierre de la semana', cuerpo: `El último fue hace ${diffDays(f.date, asOf)} días.`, ir: 'cierre' });
   if (Cap.listaVieja(s)) add({ id: 'atajo', prio: 1, titulo: 'Tu atajo usa una lista vieja', cuerpo: 'Cambiaste categorías o cuentas: vuelve a copiarlas.', ir: 'atajo' });
-  const k = faltaCalendario(s, asOf); if (k) add({ id: 'calendario', prio: 1, titulo: k === 'vence' ? 'Tus recordatorios están por terminarse' : 'Tus fechas de pago cambiaron', cuerpo: 'Vuelve a agregarlas a tu Calendario.', ir: 'calendario' });
+  const k = faltaCalendario(s, asOf); if (k) add({ id: 'calendario', prio: 1, titulo: k === 'vence' ? 'Tus recordatorios se acaban' : 'Tus fechas de pago cambiaron', cuerpo: 'Vuelve a agregarlas a tu Calendario.', ir: 'calendario' });
   return l;
 }
 // Vuelve antes de tiempo si se hizo más importante o creció a más de una vez y media
 const callado = (x, m, asOf) => !!m && m.hasta > asOf && x.prio <= m.prio && !(x.monto > 0 && m.monto > 0 && x.monto > m.monto * 1.5);
 export function avisos(s, { asOf = todayStr(), paso = PS.paso(s, { asOf }) } = {}) {
-  const vistos = new Set(R.cfg(s, 'avisosVistos') || []), nivel = learned(s, { asOf }).noticeRate?.value, min = nivel === 'minimo' ? 3 : nivel === 'menos' ? 2 : 1, orden = (a, b) => b.prio - a.prio; // dentro de cada importancia se respeta el orden de su origen
+  const nivel = learned(s, { asOf }).noticeRate?.value, min = nivel === 'minimo' ? 3 : nivel === 'menos' ? 2 : 1, orden = (a, b) => b.prio - a.prio || !!b.pago - !!a.pago; // dentro de cada importancia se respeta el orden de su origen
   const todos = fuentes(s, asOf, paso), marca = x => (x.luego && !x.ir.paso ? R.cfg(s, K(x.id)) : null), pend = [], despues = [];
-  for (const x of todos) { const m = marca(x); if (callado(x, m, asOf)) despues.push({ ...x, hasta: m.hasta }); else if (x.prio >= min) pend.push({ ...x, nuevo: !vistos.has(x.id) }); }
+  for (const x of todos) { const m = marca(x); if (callado(x, m, asOf)) despues.push({ ...x, hasta: m.hasta }); else if (x.prio >= min) pend.push(x); }
   for (const x of paso.fuera) if (x.luego) despues.push({ id: 'paso:' + x.id, prio: 2, titulo: x.title, cuerpo: '', hasta: x.luego, ir: { paso: x } });
   return { pendientes: pend.sort(orden), despues: despues.sort((a, b) => a.hasta.localeCompare(b.hasta)), ocultos: todos.filter(x => x.prio < min && !despues.some(d => d.id === x.id)).length, frecuencia: nivel || 'normal' };
 }
@@ -61,13 +63,13 @@ export function pospon(s, x, dias, asOf = todayStr()) {
   const k = K(x.id), was = R.cfg(s, k), at = R.cfgDate(s, k); R.setCfg(s, k, { hasta: addDays(asOf, dias), prio: x.prio, monto: x.monto ?? null }, asOf); return () => R.setCfg(s, k, was, at || asOf);
 }
 export function recupera(s, x, asOf = todayStr()) { if (x.id.startsWith('paso:')) return PS.retoma(s, x.id.slice(5), asOf); R.setCfg(s, K(x.id), null, asOf); }
-// Solo guarda (y sube) si apareció algo que no habías visto
-export function vistos(s, l) { const was = R.cfg(s, 'avisosVistos') || [], ids = l.map(x => x.id).sort(); if (ids.every(i => was.includes(i))) return false; R.setCfg(s, 'avisosVistos', ids); return true; }
 
 // ---------- Resumen ----------
 export function resumen(s, { asOf = todayStr(), paso = PS.paso(s, { asOf }) } = {}) {
-  const a = avisos(s, { asOf, paso }), prox = pagos(s, asOf), ayer = addDays(asOf, -1), g = C.liveTx(s).filter(t => t.kind === 'gasto' && t.date === ayer && C.blockOf(s, t.acc) !== 'negocio'), de = prox.filter(p => !p.enTarjeta);
-  return { asOf, ...a, paso, proximos: prox, total: r2(de.reduce((t, p) => t + (p.monto || 0), 0)), sinMonto: de.filter(p => p.monto == null).length, ayer: { n: new Set(g.map(t => t.grp || t.id)).size, total: r2(g.reduce((t, x) => t + x.amt, 0)) } };
+  const a = avisos(s, { asOf, paso }), prox = pagos(s, asOf), ayer = addDays(asOf, -1), g = C.liveTx(s).filter(t => t.kind === 'gasto' && t.date === ayer && C.blockOf(s, t.acc) !== 'negocio'), de = prox.filter(p => !p.enTarjeta), bal = C.balances(s, asOf);
+  // Sin estas fechas no se puede avisar a tiempo: se dice, no se calla
+  const incompletas = s.accounts.filter(c => c.type === 'credito' && !c.archived && bal[c.id] < -.01 && !(c.cutDay && c.payDay)).map(c => c.name);
+  return { asOf, ...a, paso, incompletas, proximos: prox, total: r2(de.reduce((t, p) => t + (p.monto || 0), 0)), sinMonto: de.filter(p => p.monto == null).length, ayer: { n: new Set(g.map(t => t.grp || t.id)).size, total: r2(g.reduce((t, x) => t + x.amt, 0)) } };
 }
 
 // ---------- Calendario (opcional) ----------
