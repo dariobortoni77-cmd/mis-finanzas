@@ -1294,8 +1294,11 @@ function posInitSheet(t) {
       } else if (av > 0) x.cost = r2(q * av);
       if (price > 0) x.valIni = r2(q * price * rate); else if (t?.valIni) x.valIni = t.valIni;
       const ad = $('#iad', sh).value; if (ad) x.acqDate = ad; return { x, tk, price, cur, fx };
-    }, antes = isNew ? null : arma().x;
+    }, campos = ['it', 'iq', 'ia', 'iavg', 'iad', 'ifxb'], lee = () => Object.fromEntries(campos.map(k => [k, $('#' + k, sh).value])), pon = o => { for (const k of campos) $('#' + k, sh).value = o[k]; }, abrio = lee();
+    const deTx = y => ({ it: y.ticker || '', iq: String(y.qty ?? ''), ia: y.acc, iavg: String(y.cur === 'USD' ? (y.costUSD > 0 && y.qty ? +(y.costUSD / y.qty).toFixed(4) : '') : y.cost > 0 && y.qty ? r2(y.cost / y.qty) : ''), iad: y.acqDate || '', ifxb: String(y.fxBuy ?? '') });
     $('#is', sh).onclick = () => {
+      // Lo que no tocaste se toma como está ahora, no como estaba al abrir: el costo total sale de títulos por promedio y los dos deben ser del mismo momento
+      const ya = !isNew && S.tx.find(q => q.id === t.id && !q.del); let antes = null; if (ya) { const v = lee(), hoy = deTx(ya); pon(hoy); antes = arma().x; pon(Object.fromEntries(campos.map(k => [k, v[k] === abrio[k] ? hoy[k] : v[k]]))); }
       const { err, x, tk, price, cur, fx } = arma(); if (err) return $('#ie', sh).textContent = err; if (antes) respeta(t.id, x, antes);
       const errs = C.validateTx(S, x); if (errs.length) return $('#ie', sh).textContent = errs[0];
       if (!(x.cost > 0) && !(x.valIni > 0)) return $('#ie', sh).textContent = 'Escribe el costo promedio o el precio actual.';
