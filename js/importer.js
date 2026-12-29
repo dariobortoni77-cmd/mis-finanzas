@@ -6,6 +6,7 @@
 //    (quedan por revisar). Abonos: sueldo, intereses o "por revisar" (puede ser una transferencia tuya).
 //  - Duplicados: misma huella exacta (mismo archivo dos veces) o mismo monto, cuenta y efecto
 //    a ±3 días de algo ya registrado (por ejemplo, lo que capturaste a mano).
+//  - Dos renglones idénticos en el mismo archivo son dos movimientos: se conservan los dos.
 import * as C from './core.js';
 import { parse } from './parser.js';
 
@@ -35,21 +36,24 @@ export function planImport(s, accId, rows, opts = {}) {
   const live = C.liveTx(s);
   const usedIds = new Set();
   const out = { add: [], review: [], dups: 0, skipped: 0 };
-  const reviewIds = new Set((s.review || []).map(r => r.id));
+  // Los renglones por revisar se cuentan: dos cargos iguales el mismo día son dos cargos, no uno repetido.
+  // El primero conserva el identificador de siempre; los siguientes llevan -2, -3… (igual que en la conciliación).
+  const reviewIds = new Map((s.review || []).map(r => [r.id, r.pre?.imp || null])), seen = new Map();
+  const reviewId = (key, nth) => { let id = 'imp-' + hash(key) + (nth > 1 ? '-' + nth : ''); while (reviewIds.get(id) && reviewIds.get(id) !== key) id += 'b'; return id; };
   for (const r of rows) {
     if (!r || !r.date || !r.v) { out.skipped++; continue; }
-    const key = importKey(accId, r);
+    const key = importKey(accId, r), nth = (seen.get(key) || 0) + 1; seen.set(key, nth);
     // 1) Mismo renglón ya importado (o ya mandado a revisar)
     const exact = live.find(t => t.imp === key && !usedIds.has(t.id));
     if (exact) { usedIds.add(exact.id); out.dups++; continue; }
-    const rid = 'imp-' + hash(key);
+    const rid = reviewId(key, nth);
     if (reviewIds.has(rid)) { out.dups++; continue; }
     // 2) Ya registrado a mano o desde el otro estado de cuenta (mismo efecto, ±3 días)
     const fuzzy = live.find(t => !usedIds.has(t.id) && !(t.imp || '').startsWith(accId + '|') && Math.abs(C.diffDays(t.date, r.date)) <= 3 && effectOn(t, accId) === C.r2(r.v));
     if (fuzzy) { usedIds.add(fuzzy.id); out.dups++; continue; }
     const d = norm(r.desc), amt = Math.abs(C.r2(r.v));
     const base = { date: r.date, desc: String(r.desc || '').trim().slice(0, 80), src: 'import', imp: key };
-    const toReview = (why, pre) => { out.review.push({ id: rid, text: `${base.desc || 'Sin descripción'} · ${r.v < 0 ? '−' : '+'}$${amt.toLocaleString('es-MX')}`, date: r.date, at: Date.parse(r.date + 'T12:00:00'), why, src: 'import', pre: { ...pre, ...base, amt } }); reviewIds.add(rid); };
+    const toReview = (why, pre) => { out.review.push({ id: rid, text: `${base.desc || 'Sin descripción'} · ${r.v < 0 ? '−' : '+'}$${amt.toLocaleString('es-MX')}`, date: r.date, at: Date.parse(r.date + 'T12:00:00'), why, src: 'import', pre: { ...pre, ...base, amt } }); reviewIds.set(rid, key); };
     const gasto = () => ({ kind: 'gasto', amt, cat: parse(s, 'gasté ' + (r.desc || '')).cat || 'Otros gastos', acc: accId, ...base });
     let t = null;
     if (isCard) {
