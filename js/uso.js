@@ -27,7 +27,7 @@ export function medidor({ box = globalThis.localStorage, clock = () => performan
     inicio(k) { if (CLAVES.includes(k) && read()?.on) on.set(k, { at: clock(), off: 0 }); },
     // n: cuántos movimientos quedaron. Devuelve los segundos, o null si no se midió
     fin(k, { n = 1 } = {}) { const o = on.get(k); on.delete(k); const x = o && read(); if (!x?.on) return null; const sec = r2((clock() - o.at - o.off - (hidden == null ? 0 : clock() - Math.max(hidden, o.at))) / 1000); if (!(sec >= 0) || sec > MAX[k]) return null; x.t.push({ k, d: hoy(), s: Math.round(sec * 10) / 10, n: Math.max(1, Math.round(n) || 1) }); return write(x) ? sec : null; },
-    deja(k) { on.delete(k); },
+    deja(k) { on.delete(k); }, corre: k => on.has(k),
     // La app se ocultó o volvió: ese rato no cuenta
     oculta(si) { if (si) hidden ??= clock(); else if (hidden != null) { for (const o of on.values()) o.off += clock() - Math.max(hidden, o.at); hidden = null; } },
     // Avisos: se cuenta una vez por día. hecho = lo atendiste; cerrado = lo quitaste sin atender
@@ -60,7 +60,7 @@ export function resumen(s, uso = null, { asOf = todayStr(), dias = DAYS, conserv
   put('recomendaciones', 'Recomendaciones útiles', ps.length ? ps.filter(p => p.applied).length : null, 'medido', { n: ps.length, aceptadas: is('aceptada'), rechazadas: is('rechazada'), aplazadas: is('aplazada'), sinRespuesta: is('pendiente'), unidad: 'recomendaciones', ...(ps.length ? {} : { falta: 'Norte no te ha propuesto nada en este periodo.' }) });
 
   const q = conservado?.rows?.length ? conservado.total.queda : null, c = q ? q.min : null; put('conservado', 'Ahorro que sigue guardado', c, 'calculado', { unidad: '$', hasta: q && !q.firme ? q.max : null, aprobado: conservado?.total?.aprobado ?? null, // la lectura prudente; hasta = la amplia
-    ...(c == null ? { falta: 'Falta calcularlo con tus ahorros aprobados.' } : {}) });
+    ...(c == null ? { falta: (conservado ? 'Todavía no apruebas ningún reparto.' : 'Falta calcularlo con tus ahorros aprobados.') } : {}) });
   // Solo resultados que empezaron en el periodo. Lo comprobado y lo estimado nunca se suman
   const v = I.value(s, { asOf, from: addDays(from, 1) }), hay = v.lines.length > 0;
   put('comprobado', 'Beneficio comprobado', hay ? v.proven : null, 'medido', { unidad: '$', costo: v.cost.known ? v.cost.money : null, perdidas: v.losses.length, falta: hay ? null : v.unmeasured ? 'Aplicaste algo, pero aún no se mide.' : 'Todavía no hay resultados.' });

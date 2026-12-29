@@ -10,6 +10,8 @@ import { wealthUI } from './patrimonio-ui.js';
 import { decisionsUI } from './decisiones-ui.js';
 import { guideUI } from './guia-ui.js';
 import { growthUI } from './crecimiento-ui.js';
+import { medidor } from './uso.js';
+import { usoUI } from './uso-ui.js';
 import { productsUI } from './productos-ui.js';
 import * as G from './riesgo.js';
 import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer } from './insights.js';
@@ -417,7 +419,7 @@ function openSheet(title, html, mount, opts = {}) {
   sheetClose = opts.onClose || null;
   mount && mount(sh);
 }
-function closeSheet() { $('#sheetWrap').hidden = true; document.body.style.overflow = ''; $('#sheet').innerHTML = ''; const f = sheetClose; sheetClose = null; f && f(); if (renderAfterSheet) { renderAfterSheet = false; render(); } }
+function closeSheet() { mide.deja('registro'); setTimeout(() => { if ($('#sheetWrap').hidden) mide.deja('cierre'); }); $('#sheetWrap').hidden = true; document.body.style.overflow = ''; $('#sheet').innerHTML = ''; const f = sheetClose; sheetClose = null; f && f(); if (renderAfterSheet) { renderAfterSheet = false; render(); } }
 $('#scrim').onclick = closeSheet;
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheetWrap').hidden) closeSheet(); });
 
@@ -929,6 +931,7 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
   const isNew = !t;
   let f = t ? { ...t } : { kind: 'gasto', amt: null, acc: S.settings.defaultAcc || S.accounts.find(a => a.type === 'debito')?.id, cat: 'Comida', date: todayStr(), desc: '', ...(preset || {}) };
   let usedText = false, dupOk = false;
+  if (isNew) mide.inicio('registro');
   openSheet(isNew ? 'Registrar' : KIND_LABEL[f.kind], `
     ${isNew ? `<label class="field"><input id="nl" placeholder="Ej. gasté 350 en comida con débito" autocomplete="off" enterkeyhint="done" value="${esc(preText || '')}" aria-label="Describe el movimiento"></label><p class="small" id="nlh" style="margin:-6px 0 12px">Escribe como hablas y reviso los campos por ti.</p>` : ''}
     <div id="tf"></div>
@@ -1009,7 +1012,7 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
       if (isNew) {
         // Un pago que deja un resto nuevo: se pregunta si ese era el total
         const rest = () => { if (!x.recur || x.kind !== 'gasto') return []; const m = C.matchRecurring(S, todayStr(), C.addDays(todayStr(), 31)); return [...m.late, ...m.pending].filter(p => p.r.id === x.recur && p.full); }, had = new Set(rest().map(p => p.date + p.amt));
-        const saved = C.addTx(S, x);
+        const saved = C.addTx(S, x); mide.fin('registro');
         if (usedText && (x.kind === 'gasto') && x.desc) learn(S, x.desc, x.cat, x.acc);
         opts.onSaved?.(saved);
         closeSheet(); rerender();
@@ -1454,7 +1457,8 @@ function reconSheet() {
 // ================= MOTOR DE RENDIMIENTOS =================
 const W3 = wealthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, txSheet, accSheet, acc, mark: (id, back) => DX.markSheet(id, back), mine: () => PX.mineSheet() });
 const DX = decisionsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, goPractice: () => GX.toleranceSheet() });
-const CX = growthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, fecha: dShort, abre: corrige, dev: () => { let d = localStorage.getItem('mf-dev-v1'); if (!d) { d = C.uid(); localStorage.setItem('mf-dev-v1', d); } return d; } });
+const mide = medidor(), UX = usoUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, toast, fecha: dShort, mide });
+const CX = growthUI({ mide, S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, fecha: dShort, abre: corrige, dev: () => { let d = localStorage.getItem('mf-dev-v1'); if (!d) { d = C.uid(); localStorage.setItem('mf-dev-v1', d); } return d; } });
 // Lleva al lugar donde se corrige un dato
 function corrige(f = {}) {
   const a = f.acc && acc(f.acc); if (a && ['saldo', 'conciliar', 'tasa', 'tarjeta'].includes(f.type)) return accSheet(a);
@@ -1483,6 +1487,7 @@ function vPlan() {
   </div>
 
   ${CX.section()}
+  ${UX.section()}
 
   ${GX.section()}
 
@@ -1531,7 +1536,7 @@ function goalStatus(g) {
   return { expected, text: `Faltan ${fmt(left)} · separa ${fmt(Math.ceil(monthly))} al mes hasta ${dShort(g.date)}${behind ? ' · vas atrasado' : ''}` };
 }
 function bPlan(v) {
-  W3.bind(v); DX.bind(v); GX.bind(v); PX.bind(v); CX.bind(v);
+  W3.bind(v); DX.bind(v); GX.bind(v); PX.bind(v); CX.bind(v); UX.bind(v);
   const go2 = () => {
     const n = num($('#buyP', v).value); if (!(n > 0)) return $('#buyP', v).focus();
     const r = canIBuy(S, n);
@@ -2022,6 +2027,7 @@ function restoreFlow(text) {
 let lastAct = Date.now(), hiddenAt = 0;
 ['pointerdown', 'keydown', 'touchstart'].forEach(ev => addEventListener(ev, () => { lastAct = Date.now(); }, { passive: true, capture: true }));
 document.addEventListener('visibilitychange', () => {
+  mide.oculta(document.visibilityState === 'hidden');
   if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); document.body.classList.add('shield'); }
   else {
     document.body.classList.remove('shield');
