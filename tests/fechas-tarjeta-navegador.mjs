@@ -19,7 +19,8 @@ for (const [cual, vp, movil] of [['iphone', { width: 390, height: 844 }, true], 
   await abre(); assert.match(await txt('#sheet'), /vence 9 ene\s*\$700/i); assert.equal(await p.evaluate(() => document.querySelector('#aciclo').hidden), true, 'sin cambios no pregunta');
   await p.fill('#acut', '26'); await p.fill('#apay', '15'); assert.equal(await p.evaluate(() => document.querySelector('#aciclo').hidden), false); await foto('1-pregunta'); await toca('#as'); assert.match(await txt('#ae'), /por qué cambian/); await p.selectOption('#acic', 'banco'); await toca('#as'); await w(500);
   await abre(); const x = await txt('#sheet'); assert.match(x, /vence 9 ene\s*\$700/i, 'lo ya cortado conserva su fecha'); assert.match(x, /Fechas anteriores: corte 20 pago 9/); await foto('2-despues');
-  await p.fill('#acut', '25'); await p.fill('#apay', '14'); await p.selectOption('#acic', 'corrige'); await toca('#as'); await w(500); await abre(); const y = await txt('#sheet'); assert.match(y, /vence 14 ene\s*\$790/i, 'corregidas: se recalcula'); assert.ok(!/Fechas anteriores/.test(y));
+  await p.fill('#acut', '25'); await p.fill('#apay', '14'); await p.selectOption('#acic', 'corrige'); await toca('#as'); await w(500); await abre(); const y = await txt('#sheet'); assert.match(y, /vence 9 ene\s*\$700/i, 'corregir las nuevas no toca lo que ya cortó con las anteriores'); assert.match(y, /Fechas anteriores: corte 20 pago 9/);
+  await p.fill('#acut', '20'); await p.fill('#apay', '9'); await p.selectOption('#acic', 'corrige'); await toca('#as'); await w(500); await abre(); const zz = await txt('#sheet'); assert.match(zz, /vence 9 ene\s*\$700/i); assert.ok(!/Fechas anteriores/.test(zz), 'si vuelve a las de antes, el cambio nunca existió');
   console.log('✓', cual); await c.close();
 }
 await b.close(); srv.close(); assert.deepEqual(errs, []); assert.deepEqual(fuera, []); console.log('BIEN: fechas de tarjeta en pantalla');
