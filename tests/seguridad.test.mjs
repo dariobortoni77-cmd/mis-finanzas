@@ -1,5 +1,6 @@
 // Pruebas de la fase 1.5 (seguridad). Ejecutar: node tests/seguridad.test.mjs
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import * as V from '../js/vault.js';
 import * as C from '../js/core.js';
@@ -98,8 +99,11 @@ await test('Sincronización entre una versión cifrada y una 1.6 sigue siendo co
 });
 await test('Código público sin datos personales ni credenciales', () => {
   const files = ['index.html', 'README.md', ...fs.readdirSync('js').map(f => 'js/' + f)];
-  const bad = /fuelnow|ironman|banorte|bbva|cajita|\bgbm\b|apoyo de (tu )?mam|dario|bortoni|github_pat_[A-Za-z0-9]{10}|ghp_[A-Za-z0-9]{10}/i;
-  const hits = files.filter(f => bad.test(fs.readFileSync(f, 'utf8')));
+  const bad = /banorte|bbva|cajita|\bgbm\b|github_pat_[A-Za-z0-9]{10}|ghp_[A-Za-z0-9]{10}/i;
+  // Palabras personales, solo como huella: escribirlas aquí las publicaría. [largo, huella]
+  const own = new Map([[7, ['60613709235bbb88', 'e3a238f9a7b13951', 'a49b3c2f50f17656']], [5, ['04e1e4f3a435309c']], [10, ['732da84f3b68a0e5']], [12, ['4488742ac625690b']]]);
+  const personal = text => { const t = text.toLowerCase().replace(/[^a-z0-9]+/g, ''), seen = new Set(); for (const [n, set] of own) for (let i = 0; i + n <= t.length; i++) { const w = t.slice(i, i + n); if (seen.has(w)) continue; seen.add(w); if (set.includes(createHash('sha256').update('norte:' + w).digest('hex').slice(0, 16))) return true; } return false; };
+  const hits = files.filter(f => { const t = fs.readFileSync(f, 'utf8'); return bad.test(t) || personal(t); });
   assert.deepEqual(hits, []);
 });
 await test('Solo se permite conectar con la API de GitHub', async () => {

@@ -19,7 +19,7 @@ function setup() {
   acc('efe', 'Efectivo', 'efectivo', 'cotidiano');
   acc('caj', 'Cajita Nu', 'ahorro', 'patrimonio', { rate: 10 });
   acc('gbm', 'GBM', 'inversion', 'patrimonio');
-  acc('fuel', 'FuelNow', 'negocio', 'negocio');
+  acc('neg', 'Tiendita', 'negocio', 'negocio');
   C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'deb', amt: 10000, date: '2026-12-01' });
   return s;
 }
@@ -217,11 +217,11 @@ await test('Tarjeta al empezar: el pago del estado de cuenta capturado manda', (
 });
 
 // ---------- Separación patrimonial ----------
-await test('Capital patrimonial y FuelNow nunca entran al disponible', () => {
+await test('Capital patrimonial y Tiendita nunca entran al disponible', () => {
   const s = setup();
   C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'caj', amt: 300000, date: '2026-12-01' });
   C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'gbm', amt: 50000, date: '2026-12-01' });
-  C.addTx(s, { kind: 'transfer', sub: 'negocio_prest', amt: 2000, acc: 'deb', to: 'fuel', date: D });
+  C.addTx(s, { kind: 'transfer', sub: 'negocio_prest', amt: 2000, acc: 'deb', to: 'neg', date: D });
   assert.equal(av(s), 8000);
   const t = C.blockTotals(s, D);
   assert.equal(t.patrimonio, 350000); assert.equal(t.negocio, 2000);
@@ -383,9 +383,9 @@ await test('Capital de Cajita desconocido: rendimiento histórico desconocido', 
   delete s.accounts.find(a => a.id === 'caj').capUnknown;
   assert.equal(C.patrimony(s, D).histUnknown, false);
 });
-await test('FuelNow fuera del patrimonio neto; vista consolidada a costo aparte', () => {
+await test('Tiendita fuera del patrimonio neto; vista consolidada a costo aparte', () => {
   const s = setup();
-  C.addTx(s, { kind: 'transfer', sub: 'negocio_aport', amt: 3000, acc: 'deb', to: 'fuel', date: D });
+  C.addTx(s, { kind: 'transfer', sub: 'negocio_aport', amt: 3000, acc: 'deb', to: 'neg', date: D });
   const t = C.blockTotals(s, D);
   assert.equal(t.neto, 7000); assert.equal(t.netoConNegocio, 10000); assert.equal(t.negocio, 3000);
   assert.equal(C.patrimony(s, D).value, 0);
@@ -408,7 +408,7 @@ await test('Posiciones en USD y MXN: una sola conversión y sin ganancias fictic
   s.prices.MSFT = { price: 600, cur: 'USD', date: D };
   assert.equal(C.holdings(s).MSFT.unrealized, null);
 });
-await test('Compatibilidad 1.5: datos viejos (GBM con compra inicial, FuelNow en patrimonio) siguen cuadrando', () => {
+await test('Compatibilidad 1.5: datos viejos (GBM con compra inicial, Tiendita en patrimonio) siguen cuadrando', () => {
   const s = setup();
   // Así guardaba la 1.5 una posición inicial: ajuste = efectivo + costo y compra que descuenta el costo
   C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'gbm', amt: 3000 + 18000, date: '2026-12-01' });
