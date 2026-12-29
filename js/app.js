@@ -882,7 +882,9 @@ function accSheet(a) {
           }
         }
       } else {
-        const t = S.accounts.find(y => y.id === a.id);
+        const t = S.accounts.find(y => y.id === a.id), pide = $('#aa', sh).checked;
+        if (pide && !t.archived && t.type === 'credito' && C.balances(S)[t.id] < -.01) return $('#ae', sh).textContent = `Todavía debes ${fmt(-C.balances(S)[t.id])} en esta tarjeta. Registra el pago antes de archivarla.`;
+        if (t.type === 'credito' && x.type === 'credito') C.cambiaFechas(S, t.id, x.cutDay, x.payDay);
         Object.assign(t, x, { hidden: $('#ah', sh).checked, archived: $('#aa', sh).checked });
         const rv = $('#arec', sh).value.trim();
         if (rv !== '' && !t.needsBal && num(rv) != null && r2((t.type === 'credito' ? -Math.abs(num(rv)) : num(rv)) - C.balances(S)[t.id]) === 0) C.confirmBalance(S, t.id, t.type === 'credito' ? -Math.abs(num(rv)) : num(rv));

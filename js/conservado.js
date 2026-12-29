@@ -25,7 +25,7 @@ export function planes(s, asOf = todayStr()) {
 function flujos(s, asOf) {
   const out = []; for (const t of C.liveTx(s)) {
     if (t.date > asOf) continue; const a = C.blockOf(s, t.acc), b = t.to ? C.blockOf(s, t.to) : null, base = { id: t.id, date: t.date, ts: t.ts || 0, acc: t.acc, to: t.to };
-    if (t.kind === 'transfer') { if (GUARDA(b) && !GUARDA(a)) out.push({ ...base, x: t.amt, a: b, dudoso: a !== 'cotidiano' }); else if (GUARDA(a) && !GUARDA(b)) { if (t.sub !== 'retiro_rend') out.push({ ...base, x: -t.amt, de: a, incierto: b !== 'cotidiano' }); } }
+    if (t.kind === 'transfer') { if (GUARDA(b) && !GUARDA(a)) out.push({ ...base, x: t.amt, a: b, dudoso: a !== 'cotidiano' }); else if (GUARDA(a) && !GUARDA(b)) out.push(t.sub === 'retiro_rend' ? { ...base, x: 0, rend: t.amt, de: a } : { ...base, x: -t.amt, de: a, incierto: b !== 'cotidiano' }); } // sacar lo ganado no baja tu ahorro, pero regresarlo tampoco es ahorro nuevo
     else if (!GUARDA(a) || t.cur === 'USD') continue;
     else if (t.kind === 'gasto') out.push({ ...base, x: -t.amt, de: a }); else if (t.kind === 'reembolso') out.push({ ...base, x: t.amt, a, repone: true });
     else if (t.kind === 'ingreso') out.push({ ...base, x: t.amt, a, directo: true });
@@ -38,10 +38,11 @@ function flujos(s, asOf) {
 // lote: { plan, date, amt, hist: [[fecha, queda]] }. Los movimientos se siguen en orden y cada peso vive en un solo lote
 function lee(s, ps, fl, amplia) {
   const lotes = [], sacado = [], pend = ps.map(p => ({ p, falta: Object.fromEntries(AHORRAR.map(k => [k, p.rows[k] || 0])) }));
-  let viejo = 0; const inicio = ps[0]?.date; if (inicio) viejo = pos(s.accounts.reduce((t, a) => t + (GUARDA(a.block) ? pos(C.balances(s, addDays(inicio, -1))[a.id] || 0) : 0), 0));
+  let viejo = 0; const inicio = ps[0]?.date; const antes = inicio ? C.accountValues(s, addDays(inicio, -1)) : {}; if (inicio) viejo = pos(s.accounts.reduce((t, a) => t + (GUARDA(a.block) ? pos(antes[a.id]?.value || 0) : 0), 0));
   const pon = (plan, date, amt) => { if (amt > 0) lotes.push({ plan, date, amt: r2(amt), queda: r2(amt), hist: [[date, r2(amt)]] }); }, marca = (l, d) => { l.queda = r2(l.queda); l.hist.push([d, l.queda]); };
   for (const f of fl) {
     if (!inicio || f.date < inicio) continue;
+    if (f.rend) { if (!amplia) sacado.push({ l: null, v: f.rend, date: f.date }); continue; }
     if (f.x < 0) {
       if (amplia && f.incierto) continue; let x = -f.x; if (amplia) { const v = min(viejo, x); viejo = r2(viejo - v); x = r2(x - v); }
       const orden = amplia ? [...lotes.filter(l => !l.plan), ...lotes.filter(l => l.plan)] : lotes.slice().reverse(); // amplia: primero lo que no es de ningún plan
@@ -79,7 +80,7 @@ export function conservado(s, { asOf = todayStr() } = {}) {
 // Ahorro nuevo de un periodo: lo que entró a ahorro e inversión menos lo que salió. Lo que repone un retiro anterior solo cuenta en la lectura amplia
 export function nuevo(s, desde, hasta) {
   const l = flujos(s, hasta), dentro = l.filter(f => f.date >= desde), entra = sum(dentro.filter(f => f.x > 0 && !f.repone), f => f.x), sale = -sum(dentro.filter(f => f.x < 0), f => f.x), dudosa = -sum(dentro.filter(f => f.x < 0 && f.incierto), f => f.x), reembolso = sum(dentro.filter(f => f.repone), f => f.x), ajeno = sum(dentro.filter(f => f.dudoso), f => f.x);
-  const antes = pos(-sum(l.filter(f => f.date < desde && f.date >= addDays(desde, -REPONER)), f => f.x)), neto = r2(entra + reembolso - sale), p = par(neto > 0 ? pos(r2(neto - antes - ajeno)) : neto, r2(neto + dudosa));
+  const antes = r2(pos(-sum(l.filter(f => f.date < desde && f.date >= addDays(desde, -REPONER)), f => f.x)) + sum(l.filter(f => f.rend && f.date >= addDays(desde, -REPONER)), f => f.rend)), neto = r2(entra + reembolso - sale), p = par(neto > 0 ? pos(r2(neto - antes - ajeno)) : neto, r2(neto + dudosa));
   return { ...p, entra: r2(entra + reembolso), sale, repone: neto > 0 ? min(antes, neto) : 0, nota: p.firme ? null : [antes > 0 && neto > 0 ? 'Una parte puede ser dinero que habías sacado en los 30 días anteriores.' : '', dudosa ? 'Salió dinero sin destino conocido.' : '', ajeno ? 'Una parte vino de una cuenta que no es de tus gastos.' : ''].filter(Boolean).join(' ') || null };
 }
 

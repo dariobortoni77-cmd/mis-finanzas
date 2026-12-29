@@ -48,6 +48,12 @@ const patch = (s, id, x) => { const w = R.wealth(s), t = now(); w.plans = (w.pla
 export const removePlan = (s, id) => patch(s, id, { del: true });
 export const donePlan = (s, id) => patch(s, id, { done: true });
 
+// Lo más que harían falta los fijos posteriores a este mes, día por día, contando los ingresos fijos que llegan antes (35 días)
+export function adelanto(s, asOf = todayStr(), cual = () => true) {
+  const fm = C.monthEnd(C.monthOf(asOf)), l = C.matchRecurring(s, asOf, C.addDays(asOf, 35)).pending.filter(p => (p.r.kind === 'ingreso' || cual(p.r)) && (p.r.kind === 'ingreso' ? p.date > asOf : p.date > fm && s.accounts.find(a => a.id === p.r.acc)?.type !== 'credito')).sort((a, b) => a.date.localeCompare(b.date) || (a.r.kind === 'ingreso' ? 1 : -1)); let van = 0, max = 0;
+  for (const p of l) { van = r2(van + (p.r.kind === 'ingreso' ? -p.amt : p.amt)); if (van > max) max = van; } return max;
+}
+
 // ---------- Propósito y lugar ----------
 export function layers(s, asOf = todayStr()) {
   const tot = C.blockTotals(s, asOf), v = C.accountValues(s, asOf), av = C.available(s, asOf), h = Object.values(C.holdings(s, asOf));
@@ -88,6 +94,8 @@ export function layers(s, asOf = todayStr()) {
   const d = R.distributable(s, asOf), kept = r2(d.reserved.left - (d.reserveShort || 0));
   if (kept > 0) take(p => p.block === 'patrimonio' && p.liquid, kept, 'disfrutar', 'Reservado para disfrutar');
   for (const o of plans(s, 'oportunidad').sort((a, b) => a.at - b.at)) take(p => p.id === o.acc && p.liquid, o.amt, 'oportunidad', 'Efectivo listo para invertir');
+  // Lo que vence al empezar el mes siguiente, antes de otro ingreso, sigue siendo dinero diario, pero no se puede mover a otro lado
+  const luego = {}; let ade = adelanto(s, asOf); for (const p of pools) if (ade > 0 && daily(p) && p.left > 0) { luego[p.id] = r2(Math.min(ade, p.left)); ade = r2(ade - luego[p.id]); }
   for (const p of pools) if (p.left > 0) put(p, !p.liquid ? 'plazo' : p.block === 'cotidiano' ? 'cotidiano' : 'libre', p.left);
 
   const money = r2(tot.cotidiano + tot.ahorro + tot.patrimonio);
@@ -97,11 +105,11 @@ export function layers(s, asOf = todayStr()) {
   for (const c of due) { const f = av.pend.find(p => p.r.kind === 'gasto' && Math.abs(p.amt - c.amt) < 0.01 && Math.abs(C.diffDays(p.date, c.date)) <= 6); if (f) notes.push(`"${c.name}" podría ser el mismo pago que tu gasto fijo "${f.r.name}". Si es así, quita uno.`); }
   if (av.msiLater > 0) notes.push('Las mensualidades sin intereses posteriores se muestran, pero no se apartan: se pagan con ingresos futuros.');
   if (tot.estimated) notes.push('Falta el precio de alguna inversión: se usó su costo.');
-  return { money, by, rows, places, short, notes, commits: due, goals: goalCover, debt: tot.deuda, msiLater: av.msiLater, neto: tot.neto, negocio: tot.negocio, patrimonio: tot.patrimonio, estimated: tot.estimated, dist: d };
+  return { luego, money, by, rows, places, short, notes, commits: due, goals: goalCover, debt: tot.deuda, msiLater: av.msiLater, neto: tot.neto, negocio: tot.negocio, patrimonio: tot.patrimonio, estimated: tot.estimated, dist: d };
 }
 // Dinero de una cuenta que no tiene otro destino
 export const FREE = ['cotidiano', 'libre', 'oportunidad'];
-export const freeIn = (lay, acc, use = FREE) => pos(sum(lay.rows.filter(r => r.acc === acc && r.liquid && use.includes(r.purpose)), r => r.amt));
+export const freeIn = (lay, acc, use = FREE) => pos(sum(lay.rows.filter(r => r.acc === acc && r.liquid && use.includes(r.purpose)), r => r.amt) - (use.includes('cotidiano') ? lay.luego?.[acc] || 0 : 0));
 export const SPEND = ['cotidiano', 'libre']; // para gastar: lo apartado para invertir no cuenta
 // Efectivo inmediato sin destino, aparte del dinero del día a día y del fondo de emergencia
 export const spare = lay => pos(sum(lay.rows.filter(r => r.liquid && ['libre', 'oportunidad'].includes(r.purpose)), r => r.amt));

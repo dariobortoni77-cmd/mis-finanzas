@@ -4,7 +4,7 @@
 import * as C from './core.js';
 import * as O from './optimizador.js';
 import { cfg, wealth } from './rendimientos.js';
-import { layers, spare } from './capas.js';
+import { layers, spare, adelanto } from './capas.js';
 import { activeLimits, exposures } from './riesgo.js';
 const { r2, todayStr, addDays, diffDays, uid, now } = C;
 const pos = n => Math.max(0, n), norm = t => C.normTxt(t || '').trim(), sum = (l, f) => r2(l.reduce((a, x) => a + f(x), 0));
@@ -86,7 +86,8 @@ export function review(s, { days = 365, asOf = todayStr(), hold = {} } = {}) {
       if (daily) {
         const f = floor(s, a.id, asOf); if (f == null) { notes.push(`Aún no hay 90 días de historia en ${a.name} para saber qué parte no usas.`); continue; }
         // Tampoco cuenta lo que ya tiene destino: pagos de tarjetas, gastos fijos o compromisos
-        v = r2(Math.min(f, sum(lay.rows.filter(r => r.acc === a.id && r.purpose === 'cotidiano'), r => r.amt))); if (v < 1) continue;
+        // Un fijo recién dado de alta no está en esos 90 días: también se descuenta
+        v = r2(Math.min(f - adelanto(s, asOf, r => (r.start || r.created || '') > C.addDays(asOf, -90)), sum(lay.rows.filter(r => r.acc === a.id && r.purpose === 'cotidiano'), r => r.amt) - (lay.luego?.[a.id] || 0))); if (v < 1) continue;
       }
       if (o.termDays > 0) { locked.push({ o, amount: v }); continue; }
       if (hold[a.id]) { v = pos(r2(v - hold[a.id])); if (v < 1) continue; }

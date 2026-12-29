@@ -310,6 +310,8 @@ export function compareCards(s, o = {}) {
     else cand.push(c);
   }
   const say = (verdict, reasons = []) => Object.assign(out, { verdict, reasons: [...reasons, ...out.reasons] });
+  // Un saldo que cobra intereses importa aunque no haya compras recientes con esa tarjeta
+  if (!hab.n || !(hab.monthly > 0)) { const con = own.filter(c => c.carry > 0); if (con.length) { const interest = r2(con.reduce((t, c) => t + (c.rate == null ? 0 : c.carry * c.rate / 100 * (1 + iva / 100)), 0)), sin = con.filter(c => c.rate == null).map(c => c.name); out.current = { id: 'hoy', map: null, by: {}, rows: [], used: [], news: [], drops: [], rewards: 0, benefits: 0, fee: 0, other: 0, interest, net: -interest, monthly: r2(-interest / 12) }; return say('primero_deuda', [sin.length ? `Escribe la tasa de interés de ${sin.join(' y ')}: sin ella no se puede calcular cuánto te cuesta ese saldo.` : `Los intereses te cuestan ${pesos(interest)} al año.`]); } }
   if (!hab.n || !(hab.monthly > 0)) return say('sin_habitos', ['Se necesita al menos un mes completo de gastos, o que escribas cuánto gastas al mes por categoría.']);
   if (!all.length) return say('sin_tarjetas');
   // Hoy: tus tarjetas tal como las usas

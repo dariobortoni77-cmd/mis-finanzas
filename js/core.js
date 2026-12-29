@@ -606,7 +606,7 @@ export function available(s, date = todayStr()) {
   let liquid = 0, cardDebt = 0, msiLater = 0;
   const lines = [];
   for (const a of s.accounts) {
-    if (a.archived) continue;
+    if (a.archived && !(a.type === 'credito' && b[a.id] < -.01)) continue; // archivar una tarjeta no borra lo que debes
     if (a.type === 'credito') {
       // Se resta lo que vas a pagar hasta el próximo corte; las mensualidades MSI posteriores son compromisos futuros
       const c = cardStatus(s, a.id, date);
@@ -707,9 +707,21 @@ export function cardStatus(s, accId, date = todayStr()) {
   };
 }
 
+// Cambiar el corte o el día de pago no mueve lo que ya te habían cobrado: se guarda con su fecha original
+export function cambiaFechas(s, accId, cutDay, payDay, date = todayStr()) {
+  const a = accById(s, accId); if (a.cutDay === cutDay && a.payDay === payDay) return;
+  if (a.cutDay && a.payDay) { const v = cardOverdue(s, accId, date), c = cardStatus(s, accId, date), amt = v ? v.amt : c.toPay; if (amt > 0) a.debido = { amt, payDate: v ? v.since : c.payDate, at: now() }; else if (!debido(s, accId, date)) delete a.debido; }
+  a.cutDay = cutDay; a.payDay = payDay;
+}
+// Lo que queda de ese cobro, descontando lo que pagaste después
+export function debido(s, accId, date = todayStr()) {
+  const a = accById(s, accId), q = a?.debido; if (!q) return null;
+  const pays = liveTx(s).filter(t => (t.ts || 0) > q.at && t.date <= date && ((t.kind === 'transfer' && t.to === accId) || (['reembolso', 'ajuste'].includes(t.kind) && t.acc === accId && t.amt > 0))).reduce((x, t) => x + t.amt, 0), amt = r2(Math.min(q.amt - pays, -(balances(s, date)[accId] || 0)));
+  return amt > 0 ? { amt, payDate: q.payDate } : null;
+}
 // Lo que falta de un estado de cuenta cuya fecha límite ya pasó, aunque ya haya otro corte. since: la fecha límite más antigua sin cubrir
 export function cardOverdue(s, accId, date = todayStr()) {
-  const acc = accById(s, accId); if (!acc?.cutDay || !acc.payDay) return null;
+  const acc = accById(s, accId), q = debido(s, accId, date), previo = q && q.payDate < date ? { amt: q.amt, since: q.payDate } : null; if (!acc?.cutDay || !acc.payDay) return previo;
   let out = null, d = date;
   for (let i = 0; i < 24; i++) {
     const c = cardStatus(s, accId, d), pays = r2(liveTx(s).filter(t => t.date > c.cut && t.date <= date && ((t.kind === 'transfer' && t.to === accId) || (['reembolso', 'ajuste'].includes(t.kind) && t.acc === accId && t.amt > 0))).reduce((a, t) => a + t.amt, 0)), left = r2(c.atCut - pays);
@@ -717,7 +729,8 @@ export function cardOverdue(s, accId, date = todayStr()) {
     if (acc.stmt?.cut === c.cut) break; // antes de lo que escribiste no se sabe
     d = addDays(c.cut, -1);
   }
-  if (!out) return null;
+  if (!out) return previo;
+  if (previo) out = { amt: Math.max(out.amt, previo.amt), since: previo.since < out.since ? previo.since : out.since };
   const n = cardStatus(s, accId, date), amt = r2(Math.min(out.amt, n.debt - n.msiPending)); // nunca más de lo que hoy debes
   return amt > 0 ? { ...out, amt } : null;
 }

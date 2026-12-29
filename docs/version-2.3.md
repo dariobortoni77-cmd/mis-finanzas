@@ -53,3 +53,23 @@ Empieza donde terminó el anterior. Al terminar guarda una foto de totales (`cie
 
 ## Pruebas
 `tests/{paso,conservado,cierre,limitaciones,anio}.test.mjs` y `tests/crecimiento-navegador.mjs`. `anio` simula 14 meses y compara cada semana contra un "banco" con sus propias sumas.
+
+## Revisión independiente
+Otro agente intentó demostrar que las recomendaciones se equivocan. Encontró 12 fallas reproducibles; todas quedaron corregidas y tienen su caso en `tests/revision-23.test.mjs`.
+
+| Falla | Ahora |
+|---|---|
+| Una deuda cara sin compras recientes no aparecía y se proponía invertir | Va primero |
+| Un ingreso recibido en ahorro y pasado a gastos contaba dos veces | Cuenta una |
+| Lo cargado a tarjeta no se apartaba si se pagaba después de 35 días | Se mira hasta esa fecha de pago |
+| Un compromiso lejano se ignoraba al repartir | Se aparta su parte y se nombra |
+| Se ofrecía mover el dinero de la renta del día 1 | No se ofrece |
+| El reparto invertía teniendo deuda vencida o con intereses | La deuda va antes que los objetivos |
+| Archivar una tarjeta o cambiar sus fechas borraba el pago | El cobro conserva su monto y su fecha |
+| Ocultar un riesgo daba "todo en orden" | Queda como pospuesto |
+| Lo pendiente por revisar no impedía "todo en orden" | Lo impide |
+| El cierre mostraba pagos con fecha falsa y ahorro ya hecho como pendiente | Usa la fecha real |
+| Regresar un rendimiento contaba como ahorro nuevo; vender una inversión "borraba" ahorro | Se muestra un rango |
+| Un ingreso con impuestos por aclarar daba un plan definitivo | Es provisional |
+
+Archivar una tarjeta con deuda ya no se permite.
