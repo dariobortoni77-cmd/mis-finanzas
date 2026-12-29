@@ -52,7 +52,7 @@ function lee(s, ps, fl, amplia) {
     if (f.repone) { if (x > 0) pon(null, f.date, x); continue; }
     const da = (e, ks) => { for (const k of ks) { const v = min(x, e.falta[k] || 0); if (v > 0) { e.falta[k] = r2(e.falta[k] - v); x = r2(x - v); pon(e.p, f.date, v); } } };
     if (f.directo) { const e = pend.find(e => e.p.id === f.id); if (e) da(e, AHORRAR); } // llegó directo a tu ahorro: ya está ahí
-    else if (amplia || !f.dudoso) for (const e of pend) { if (x <= 0) break; if (e.p.date > f.date || e.p.date === f.date && e.p.ts > f.ts || diffDays(e.p.date, f.date) > VIGENTE || !amplia && e.p.acc !== f.acc) continue; da(e, HACIA[f.a]); }
+    else if (amplia || !f.dudoso) for (const e of pend.slice().reverse()) { /* primero el plan más reciente */ if (x <= 0) break; if (e.p.date > f.date || e.p.date === f.date && e.p.ts > f.ts || diffDays(e.p.date, f.date) > VIGENTE || !amplia && e.p.acc !== f.acc) continue; da(e, HACIA[f.a]); }
     if (x > 0) pon(null, f.date, x);
   }
   return lotes;

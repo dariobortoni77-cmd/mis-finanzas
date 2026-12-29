@@ -40,7 +40,7 @@ export function pagosPorVenir(s, asOf, hasta) {
   for (const a of s.accounts) if (a.type === 'credito' && !a.archived) {
     const c = C.cardStatus(s, a.id, asOf), debe = pos(r2(c.debt - c.msiLater)), ya = min(debe, c.toPay || 0), luego = r2(debe - ya);
     if (ya > 0) l.push({ id: a.id + '|corte', name: `Pago de ${a.name}`, date: c.payDate && c.payDate > asOf ? c.payDate : asOf, amt: ya, vencido: !!c.payDate && c.payDate < asOf });
-    if (luego > 0) l.push({ id: a.id + '|sig', name: `Siguiente pago de ${a.name}`, date: c.nextPayDate && c.nextPayDate <= hasta ? c.nextPayDate : hasta, amt: luego });
+    if (luego > 0) l.push({ id: a.id + '|sig', name: `Siguiente pago de ${a.name}`, date: c.nextPayDate && c.nextPayDate <= hasta ? c.nextPayDate : hasta, fecha: c.nextPayDate || null, amt: luego });
   }
   for (const x of av.aside.short) if (x.kind === 'compromiso' && x.missing > 0 && x.date <= hasta) l.push({ id: 'plan|' + x.name + x.date, name: x.name, date: x.date > asOf ? x.date : asOf, amt: x.missing });
   return { list: l.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)), av };
@@ -120,6 +120,8 @@ export function propone(s0, ing, { asOf = null, order = null, impuestoPct = null
     const abierto = left > 0 ? (sinFondo ? 'emergencias' : ord.find(k => k === 'crecimiento' && mes.rows.find(r => r.key === k).need == null)) : null; if (abierto) da(abierto, left);
     for (const k of ord) if (toma[k] > 0) put(k, toma[k], abierto === k && sinFondo ? 'Aún no defines tu fondo de emergencia: lo que sobra espera ahí.' : porque[k]);
   } else if (left > 0 && !ord) avisos.push('Ordena tus objetivos para repartir el resto. Mientras tanto queda sin asignar.');
+  const suelto = r2(z.lay ? sum(z.lay.rows.filter(x => x.block === 'ahorro' && x.liquid && x.purpose === 'libre'), x => x.amt) : 0); if (rows.some(r => ['emergencias', 'metas'].includes(r.key)) && suelto > 0) avisos.push(`Tienes ${$(suelto)} ahorrados sin decir para qué son. Si ya son tu fondo de emergencia o de una meta, márcalos: este plan cambiaría.`);
+  if (sig && detalle.some(q => q.falta > 0 && q.date >= sig.date)) out.depende = `Este plan cuenta con que ${sig.name} llegue el ${sig.date}. Si no llega, usa primero lo que ibas a ahorrar.`;
   usa('libre', left, mes ? 'Lo que pediste para este mes ya queda cubierto.' : 'Todavía no se sabe a qué destinarlo.'); if (z.state !== 'completo') avisos.push('Propuesta provisional: faltan datos tuyos.');
   return cierra(out);
 }

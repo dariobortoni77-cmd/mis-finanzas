@@ -34,7 +34,7 @@ export function rendimientoHoy(s, base = 'neto', varPct = null, asOf = todayStr(
     if (a.type === 'ahorro' && efectivo > 0) {
       const o = O.fromAccount(s, a), e = O.earn(o, efectivo, 365, m, asOf), f = O.earn(o, efectivo, 365, m, addDays(asOf, 365));
       if (e.gross == null) falta.push(`La tasa de ${a.name}: se cuenta 0%.`);
-      else { q.tipo = 'tasa'; q.y1 = e.net ?? e.gross; q.y2 = f.net ?? f.gross; if (e.net == null) { neto = false; falta.push(`Los impuestos de ${a.name}: va antes de ISR.`); } if (O.isStale(o, asOf)) falta.push(`Confirmar que la tasa de ${a.name} siga vigente.`); [...e.notes, ...f.notes].forEach(n => notas.add(`${a.name}: ${n}`)); }
+      else { q.tipo = 'tasa'; q.y1 = e.net ?? e.gross; q.y2 = f.net ?? f.gross; if (e.net == null) { neto = false; falta.push(`Los impuestos de ${a.name}: va antes de ISR.`); } if (O.isStale(o, asOf)) falta.push(`Confirmar que la tasa de ${a.name} siga vigente.`); [...e.notes, ...f.notes].forEach(n => notas.add(`${a.name}: ${n}`)); if (a.promoEnd && a.rateAfter == null) falta.push(`Cuánto paga ${a.name} después del ${a.promoEnd}: desde ese día se cuenta 0%.`); }
     }
     if (q.amt) rows.push(q);
     const inv = sum(lay.rows.filter(r => r.acc === a.id && r.ticker && !r.usdCash), r => r.amt), usd = sum(lay.rows.filter(r => r.acc === a.id && r.usdCash), r => r.amt), otro = r2(pos(v[a.id].value) - efectivo - inv - usd);

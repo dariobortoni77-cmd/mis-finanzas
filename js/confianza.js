@@ -88,7 +88,9 @@ export function facts(s, { asOf = todayStr() } = {}) {
     const st = dated(o.verified, LIFE.tasa, asOf); if (!o.verified) st.why = 'No tiene fecha de comprobación.';
     if (st.state === 'verificado' && o.req && o.reqOk !== true) Object.assign(st, { state: 'pendiente', why: `Depende de que cumplas: ${o.req}.` });
     else if (st.state === 'verificado' && (o.variable || o.kind === 'fondo')) Object.assign(st, { state: 'estimado', why: 'Es un rendimiento variable: el pasado no asegura el siguiente.' });
-    add(id, `Tasa de ${o.name}`, o.rate, { ...x, ...st });
+    // Terminada la promoción, lo que cuenta es la tasa que quedó: preguntar por la anterior confirmaría algo falso
+    const paso = o.promoEnd && o.promoEnd < asOf, ya = paso ? o.rateAfter : o.rate; if (paso && st.state === 'verificado' && o.verified <= o.promoEnd) Object.assign(st, { state: 'pendiente', why: `La promoción terminó el ${o.promoEnd}: confirma que ahora paga ${pct(ya)}.` });
+    add(id, `Tasa de ${o.name}`, ya, { ...x, ...st });
   }
 
   // Tarjetas: fechas de pago (de la cuenta) y condiciones (del comparador)
