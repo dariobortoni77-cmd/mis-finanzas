@@ -650,19 +650,25 @@ export function available(s, date = todayStr()) {
 // ---------- Tarjetas de crédito ----------
 // Fecha de corte del mes ym (día ajustado al fin de mes)
 const cutOf = (ym, day) => ym + '-' + pad(Math.min(day, daysInMonth(ym)));
+// Si tu banco cambió las fechas, cada corte usa las que tenía ese día: ciclos = [{ hasta, cutDay, payDay }], de la más vieja a la más nueva.
+// Un corte hasta el día del cambio es de las anteriores; el primero de las nuevas es el siguiente. Nadie más debe calcular cortes ni fechas de pago
+const tramos = acc => [...(acc.ciclos || []), { hasta: '9999-12-31', cutDay: acc.cutDay, payDay: acc.payDay }];
+const cuandoCorta = (day, date) => { const ym = monthOf(date), c = cutOf(ym, day || 1); return c > date ? cutOf(prevMonth(ym), day || 1) : c; };
+const sigueCorte = (day, date) => { const ym = monthOf(date), c = cutOf(ym, day || 1); return c <= date ? cutOf(nextMonth(ym), day || 1) : c; };
 // Último corte en o antes de date
 export function lastCut(acc, date) {
-  const day = acc.cutDay || 1;
-  let ym = monthOf(date), c = cutOf(ym, day);
-  if (c > date) { ym = prevMonth(ym); c = cutOf(ym, day); }
-  return c;
+  const l = tramos(acc); let i = l.findIndex(x => date <= x.hasta), d = date;
+  for (; ; i--) { const c = cuandoCorta(l[i].cutDay, d); if (!i || c > l[i - 1].hasta) return c; d = l[i - 1].hasta; }
 }
-export const nextCut = (acc, date) => { const day = acc.cutDay || 1; let ym = monthOf(date), c = cutOf(ym, day); if (c <= date) c = cutOf(nextMonth(ym), day); return c; };
+export function nextCut(acc, date) {
+  const l = tramos(acc); let i = l.findIndex(x => date <= x.hasta), d = date;
+  for (; ; i++) { const c = sigueCorte(l[i].cutDay, d); if (c <= l[i].hasta) return c; d = l[i].hasta; }
+}
 // Fecha límite de pago del estado de cuenta que cerró en `cut`
 export function payDateFor(acc, cut) {
-  if (!acc.payDay) return addDays(cut, 20);
+  const { cutDay, payDay } = tramos(acc).find(x => cut <= x.hasta); if (!payDay) return addDays(cut, 20);
   const ym = monthOf(cut);
-  return acc.payDay > (acc.cutDay || 1) ? cutOf(ym, acc.payDay) : cutOf(nextMonth(ym), acc.payDay);
+  return payDay > (cutDay || 1) ? cutOf(ym, payDay) : cutOf(nextMonth(ym), payDay);
 }
 // Mensualidades MSI: [{cut, amt}] — la k-ésima se cobra en el k-ésimo corte desde la compra (inclusive)
 export function msiSchedule(acc, t) {
@@ -712,33 +718,33 @@ export function cardStatus(s, accId, date = todayStr()) {
   };
 }
 
-// Cambiar el corte o el día de pago no mueve lo que ya te habían cobrado: se guarda con su fecha original
-export function cambiaFechas(s, accId, cutDay, payDay, date = todayStr()) {
+// Tu banco cambió las fechas: lo que ya había cortado conserva las suyas. corrige: estaban mal escritas y se recalcula todo
+export function cambiaFechas(s, accId, cutDay, payDay, date = todayStr(), corrige = false) {
   const a = accById(s, accId); if (a.cutDay === cutDay && a.payDay === payDay) return;
-  if (a.cutDay && a.payDay) { const v = cardOverdue(s, accId, date), c = cardStatus(s, accId, date), amt = v ? v.amt : c.toPay; if (amt > 0) a.debido = { amt, payDate: v ? v.since : c.payDate, at: now() }; else if (!debido(s, accId, date)) delete a.debido; }
+  if (corrige) delete a.ciclos;
+  else if (a.cutDay && a.payDay && a.ciclos?.at(-1)?.hasta !== date) a.ciclos = [...(a.ciclos || []), { hasta: date, cutDay: a.cutDay, payDay: a.payDay }];
   a.cutDay = cutDay; a.payDay = payDay;
 }
-// Lo que queda de ese cobro, descontando lo que pagaste después
-export function debido(s, accId, date = todayStr()) {
-  const a = accById(s, accId), q = a?.debido; if (!q) return null;
-  const pays = liveTx(s).filter(t => (t.ts || 0) > q.at && t.date <= date && ((t.kind === 'transfer' && t.to === accId) || (['reembolso', 'ajuste'].includes(t.kind) && t.acc === accId && t.amt > 0))).reduce((x, t) => x + t.amt, 0), amt = r2(Math.min(q.amt - pays, -(balances(s, date)[accId] || 0)));
-  return amt > 0 ? { amt, payDate: q.payDate } : null;
+const pagado = (s, accId, desde, hasta) => r2(liveTx(s).filter(t => t.date > desde && t.date <= hasta && ((t.kind === 'transfer' && t.to === accId) || (['reembolso', 'ajuste'].includes(t.kind) && t.acc === accId && t.amt > 0))).reduce((a, t) => a + t.amt, 0));
+// Estados de cuenta ya cerrados que siguen sin cubrirse, del más viejo al más nuevo, cada uno con lo suyo: lo que pagas cubre primero el más viejo
+function sinCubrir(s, a, date) {
+  const l = [], hoy = cardStatus(s, a.id, date); let c = hoy, tope = r2(Math.max(0, hoy.debt - hoy.msiPending)); // nunca más de lo que hoy debes
+  const debe = c => Math.min(tope, Math.max(0, r2(c.atCut - pagado(s, a.id, c.cut, date)))); let left = debe(c);
+  for (let i = 0; i < 24 && left > 0; i++) {
+    const previo = a.stmt?.cut === c.cut ? null : cardStatus(s, a.id, addDays(c.cut, -1)), antes = previo ? Math.min(left, debe(previo)) : 0; // antes de lo que escribiste no se sabe
+    if (r2(left - antes) > 0) l.unshift({ cut: c.cut, payDate: c.payDate, amt: r2(left - antes) }); if (!previo) break; c = previo; left = antes;
+  }
+  if (left > 0 && l.length && a.stmt?.cut !== c.cut) l[0].amt = r2(l[0].amt + left); return l;
+}
+// Única lectura de cuánto y cuándo pagar una tarjeta. Todas las secciones salen de aquí.
+// vencido: { amt, since } · partes: lo que ya cortó y no vence, de lo más próximo a lo más lejano · amt y fecha: lo primero que hay que atender
+export function pagoTarjeta(s, accId, date = todayStr()) {
+  const a = accById(s, accId); if (!a?.cutDay || !a.payDay) return { conocida: false, vencido: null, partes: [], amt: 0, fecha: null };
+  const l = sinCubrir(s, a, date).sort((x, y) => x.payDate.localeCompare(y.payDate)), v = l.filter(x => x.payDate < date), partes = l.filter(x => x.payDate >= date), vencido = v.length ? { amt: r2(v.reduce((t, x) => t + x.amt, 0)), since: v[0].payDate } : null;
+  return { conocida: true, vencido, partes, amt: vencido ? vencido.amt : partes[0]?.amt || 0, fecha: vencido ? vencido.since : partes[0]?.payDate || null };
 }
 // Lo que falta de un estado de cuenta cuya fecha límite ya pasó, aunque ya haya otro corte. since: la fecha límite más antigua sin cubrir
-export function cardOverdue(s, accId, date = todayStr()) {
-  const acc = accById(s, accId), q = debido(s, accId, date), previo = q && q.payDate < date ? { amt: q.amt, since: q.payDate } : null; if (!acc?.cutDay || !acc.payDay) return previo;
-  let out = null, d = date;
-  for (let i = 0; i < 24; i++) {
-    const c = cardStatus(s, accId, d), pays = r2(liveTx(s).filter(t => t.date > c.cut && t.date <= date && ((t.kind === 'transfer' && t.to === accId) || (['reembolso', 'ajuste'].includes(t.kind) && t.acc === accId && t.amt > 0))).reduce((a, t) => a + t.amt, 0)), left = r2(c.atCut - pays);
-    if (c.payDate < date) { if (!(left > 0)) break; out = { amt: out?.amt ?? left, since: c.payDate }; }
-    if (acc.stmt?.cut === c.cut) break; // antes de lo que escribiste no se sabe
-    d = addDays(c.cut, -1);
-  }
-  if (!out) return previo;
-  if (previo) out = { amt: Math.max(out.amt, previo.amt), since: previo.since < out.since ? previo.since : out.since };
-  const n = cardStatus(s, accId, date), amt = r2(Math.min(out.amt, n.debt - n.msiPending)); // nunca más de lo que hoy debes
-  return amt > 0 ? { ...out, amt } : null;
-}
+export const cardOverdue = (s, accId, date = todayStr()) => pagoTarjeta(s, accId, date).vencido;
 
 // ---------- Proyección de cierre de mes ----------
 export function monthProjection(s, date = todayStr()) {

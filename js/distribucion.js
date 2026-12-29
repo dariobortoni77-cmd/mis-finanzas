@@ -40,9 +40,9 @@ export function conTarjeta(s, asOf) {
 export function pagosPorVenir(s, asOf, hasta, { directo = false } = {}) {
   const m = C.matchRecurring(s, asOf, hasta), av = C.available(s, asOf), l = [...m.late.map(p => ({ ...p, date: asOf, venció: p.date })), ...m.pending].filter(p => p.r.kind === 'gasto').map(p => ({ id: `${p.r.id}|${p.venció || p.date}`, name: p.r.name, date: p.date, amt: p.amt, vencido: !!p.venció, a: s.accounts.find(a => a.id === p.r.acc) })).map(({ a, ...p }) => (!directo && !p.vencido && hayMas(s) && alDia(s, a, asOf) ? { ...p, cargo: p.date, name: `${p.name} (con ${a.name})`, date: cobro(a, p.date) } : p)).filter(p => p.date <= hasta);
   for (const a of s.accounts) if (a.type === 'credito' && C.balances(s, asOf)[a.id] < 0) {
-    const c = C.cardStatus(s, a.id, asOf), v = C.cardOverdue(s, a.id, asOf), q = !v && C.debido(s, a.id, asOf), todo = pos(r2(c.debt - c.msiLater)), tarde = min(todo, v ? v.amt : q ? q.amt : 0), debe = r2(todo - tarde), ya = min(debe, pos(r2((c.toPay || 0) - tarde))), luego = r2(debe - ya);
-    if (tarde > 0) l.push({ id: a.id + '|vencido', name: `Pago ${v ? 'vencido ' : ''}de ${a.name}`, date: v ? asOf : q.payDate, amt: tarde, vencido: !!v });
-    if (ya > 0) l.push({ id: a.id + '|corte', name: `Pago de ${a.name}`, date: c.payDate && c.payDate > asOf ? c.payDate : asOf, amt: ya, vencido: !!c.payDate && c.payDate < asOf });
+    const c = C.cardStatus(s, a.id, asOf), g = C.pagoTarjeta(s, a.id, asOf), v = g.vencido, abiertos = g.conocida ? g.partes : c.toPay > 0 ? [{ cut: c.cut, payDate: c.payDate, amt: c.toPay }] : []; let luego = pos(r2(c.debt - c.msiLater));
+    if (v) { const x = min(luego, v.amt); luego = r2(luego - x); if (x > 0) l.push({ id: a.id + '|vencido', name: `Pago vencido de ${a.name}`, date: asOf, amt: x, vencido: true }); }
+    abiertos.forEach((q, i) => { const x = min(luego, q.amt); luego = r2(luego - x); if (x > 0) l.push({ id: `${a.id}|corte${i ? q.cut : ''}`, name: `Pago de ${a.name}`, date: q.payDate > asOf ? q.payDate : asOf, amt: x, vencido: q.payDate < asOf }); });
     if (luego > 0) l.push({ id: a.id + '|sig', name: `Siguiente pago de ${a.name}`, date: c.nextPayDate && c.nextPayDate <= hasta ? c.nextPayDate : hasta, fecha: c.nextPayDate || null, amt: luego });
     for (const u of c.upcoming) if (u.cut > c.nextCut && u.payDate <= hasta) l.push({ id: `${a.id}|msi|${u.cut}`, name: `Mensualidades de ${a.name}`, date: u.payDate, amt: u.amt });
   }

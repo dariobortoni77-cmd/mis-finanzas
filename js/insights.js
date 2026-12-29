@@ -4,7 +4,7 @@ import {
   monthStats, available, monthProjection, liveTx, blockOf, patrimony, exposure, holdings,
   balances, pendingRecurring, monthEnd
 } from './core.js';
-import { cardStatus, cardOverdue, extraIncome, esNec } from './core.js';
+import { pagoTarjeta, extraIncome, esNec } from './core.js';
 import { distributable } from './rendimientos.js';
 import { layers } from './capas.js';
 import { fundNote } from './riesgo.js';
@@ -88,10 +88,9 @@ export function recommendations(s, date = todayStr(), max = 3) {
 
   // Tarjetas: pago para no generar intereses
   for (const a of s.accounts.filter(a => a.type === 'credito' && !a.archived && a.payDay)) {
-    const c = cardStatus(s, a.id, date);
-    let amt, due; const od = cardOverdue(s, a.id, date);
-    if (od) { amt = od.amt; due = od.since; }
-    else if (c.known) { amt = c.payDate < date ? 0 : c.toPay; due = c.payDate; }
+    const c = pagoTarjeta(s, a.id, date);
+    let amt, due;
+    if (c.conocida) { amt = c.amt; due = c.fecha; }
     else {
       amt = -Math.min(0, b[a.id] || 0);
       due = ym + '-' + pad(Math.min(a.payDay, daysInMonth(ym)));
@@ -99,7 +98,7 @@ export function recommendations(s, date = todayStr(), max = 3) {
     }
     if (amt <= 0) continue;
     const dd = diffDays(date, due);
-    if (dd <= 6) recs.push({ id: 'tarjeta:' + a.id, monto: amt, score: 100 - dd, kind: dd <= 2 ? 'alerta' : 'aviso', title: dd < 0 ? `El pago de ${a.name} venció hace ${-dd} día${dd < -1 ? 's' : ''}` : dd === 0 ? `Hoy vence el pago de ${a.name}` : `El pago de ${a.name} vence en ${dd} día${dd > 1 ? 's' : ''}`, why: dd < 0 ? `Te faltan ${fmt(amt)} que ya vencieron, según lo registrado.` : `${c.known ? 'Para no generar intereses te faltan' : 'Debes'} ${fmt(amt)} según lo registrado.`, action: dd < 0 ? 'Si ya pagaste, registra el pago. Si no, paga cuanto antes: puede generar intereses y comisiones.' : `Paga ${fmt(amt)} antes del ${parseD(due).getDate()} y regístralo como "pagué mi tarjeta".`, quick: 'pagué mi tarjeta' });
+    if (dd <= 6) recs.push({ id: 'tarjeta:' + a.id, monto: amt, score: 100 - dd, kind: dd <= 2 ? 'alerta' : 'aviso', title: dd < 0 ? `El pago de ${a.name} venció hace ${-dd} día${dd < -1 ? 's' : ''}` : dd === 0 ? `Hoy vence el pago de ${a.name}` : `El pago de ${a.name} vence en ${dd} día${dd > 1 ? 's' : ''}`, why: dd < 0 ? `Te faltan ${fmt(amt)} que ya vencieron, según lo registrado.` : `${c.conocida ? 'Para no generar intereses te faltan' : 'Debes'} ${fmt(amt)} según lo registrado.`, action: dd < 0 ? 'Si ya pagaste, registra el pago. Si no, paga cuanto antes: puede generar intereses y comisiones.' : `Paga ${fmt(amt)} antes del ${parseD(due).getDate()} y regístralo como "pagué mi tarjeta".`, quick: 'pagué mi tarjeta' });
   }
   // Gastos fijos vencidos sin registrar
   const late = av.pend.filter(p => p.late);

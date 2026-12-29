@@ -802,13 +802,15 @@ function movAccounts() {
 }
 // Estado de la tarjeta: corte, pago para no generar intereses y meses sin intereses
 function cardBlock(a) {
-  const c = C.cardStatus(S, a.id);
+  const c = C.cardStatus(S, a.id), g = C.pagoTarjeta(S, a.id);
   if (!c.known) return `<p class="note warn">Agrega el día de corte y el día límite de pago para calcular tu pago para no generar intereses. Deuda total registrada: ${M(c.debt)}.</p>`;
   return `<div class="sec" style="margin-top:4px"><h2 style="font-size:17px">Tu tarjeta</h2>
     <div class="kv"><span>Deuda total hoy</span>${M(c.debt)}</div>
     <div class="kv"><span>Saldo al corte (${esc(dShort(c.cut))})</span>${M(c.atCut)}</div>
     <div class="kv"><span>Pagos y reembolsos desde el corte</span>${M(c.paid)}</div>
-    <div class="kv total"><span>Falta para no generar intereses · vence ${esc(dShort(c.payDate))}</span>${M(c.toPay)}</div>
+    ${g.vencido ? `<div class="kv total"><span class="neg">Vencido desde el ${esc(dShort(g.vencido.since))}</span>${M(g.vencido.amt)}</div>` : ''}
+    ${(g.partes.length || g.vencido ? g.partes : [{ payDate: c.payDate, amt: 0 }]).map(p => `<div class="kv total"><span>Falta para no generar intereses · vence ${esc(dShort(p.payDate))}</span>${M(p.amt)}</div>`).join('')}
+    ${(a.ciclos || []).length ? `<p class="small">Fechas anteriores: corte ${a.ciclos.at(-1).cutDay}, pago ${a.ciclos.at(-1).payDay}, hasta el ${esc(dShort(a.ciclos.at(-1).hasta))}.</p>` : ''}
     <div class="kv"><span>Compras después del corte (próximo estado)</span>${M(c.periodCharges)}</div>
     <div class="kv"><span>Mensualidades MSI en el próximo corte</span>${M(c.msiNext)}</div>
     <div class="kv"><span>MSI de cortes posteriores</span>${M(c.msiLater)}</div>
@@ -848,6 +850,7 @@ function accSheet(a) {
     <label class="field"><span>Tipo</span><select id="at">${Object.entries(ACC_TYPES).map(([k, l]) => `<option value="${k}" ${a.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <label class="field"><span>Bloque de dinero</span><select id="ab">${Object.entries(BLOCKS).map(([k, l]) => `<option value="${k}" ${a.block === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <div id="acred" class="row2"><label class="field"><span>Día de corte</span><input id="acut" inputmode="numeric" value="${a.cutDay || ''}"></label><label class="field"><span>Día límite de pago</span><input id="apay" inputmode="numeric" value="${a.payDay || ''}"></label></div>
+    ${!isNew && a.cutDay && a.payDay ? '<label class="field" id="aciclo" hidden><span>¿Por qué cambian las fechas?</span><select id="acic"><option value="">Elige una</option><option value="banco">Mi banco las cambió</option><option value="corrige">Las había escrito mal</option></select></label>' : ''}
     <label class="field" id="astmtw"><span>Pago para no generar intereses de tu último estado de cuenta (si aún no lo pagas)</span><input id="astmt" inputmode="decimal" value="${a.stmt && a.cutDay && a.stmt.cut === C.lastCut(a, todayStr()) ? a.stmt.amt : ''}" placeholder="Lo ves en la app de tu banco"></label>
     <div id="arate"><div class="row2"><label class="field"><span>Tasa anual (%)</span><input id="ar" inputmode="decimal" value="${a.rate || ''}" placeholder="La ves en la app de tu banco"></label>
       <label class="field"><span>Tasa vigente desde</span><input id="ard" type="date" value="${esc(a.rateDate || '')}"></label></div>
@@ -874,11 +877,12 @@ function accSheet(a) {
     const spB = $('#asplit', sh); if (spB) spB.onclick = () => splitSheet(a.id);
     const arm = $('#arm', sh); if (arm) arm.onchange = () => { $('#arow', sh).hidden = !['aportacion', 'retiro'].includes(arm.value); };
     const upd = () => { const t = $('#at', sh).value; $('#acred', sh).hidden = t !== 'credito'; const sw = $('#astmtw', sh); if (sw) sw.hidden = t !== 'credito'; $('#arate', sh).hidden = t !== 'ahorro'; const cw = $('#acapw', sh); if (cw) cw.hidden = !(t === 'ahorro' || t === 'inversion'); const l = $('#ablbl', sh); if (l) l.textContent = t === 'credito' ? 'Saldo por pagar hoy' : t === 'negocio' ? 'Capital aportado hasta hoy' : 'Saldo actual'; };
-    $('#at', sh).onchange = upd; upd();
+    const cic = () => { const w = $('#aciclo', sh); if (w) w.hidden = $('#at', sh).value !== 'credito' || ((num($('#acut', sh).value) || null) === a.cutDay && (num($('#apay', sh).value) || null) === a.payDay); }; for (const k of ['#acut', '#apay']) if ($(k, sh)) $(k, sh).addEventListener('input', cic);
+    $('#at', sh).onchange = () => { upd(); cic(); }; upd();
     $('#as', sh).onclick = () => {
       const x = { name: $('#an', sh).value.trim(), inst: $('#ai', sh).value.trim(), type: $('#at', sh).value, block: $('#ab', sh).value };
       if (!x.name) return $('#ae', sh).textContent = 'Escribe un nombre.';
-      if (x.type === 'credito') { x.cutDay = num($('#acut', sh).value) || null; x.payDay = num($('#apay', sh).value) || null; const sv = num($('#astmt', sh)?.value); if (sv > 0 && x.cutDay) x.stmt = { amt: sv, cut: C.lastCut(x, todayStr()) }; else if ($('#astmt', sh)?.value === '') delete x.stmt; }
+      if (x.type === 'credito') { x.cutDay = num($('#acut', sh).value) || null; x.payDay = num($('#apay', sh).value) || null; const sv = num($('#astmt', sh)?.value); if (sv > 0 && x.cutDay) x.stmt = { amt: sv }; else if ($('#astmt', sh)?.value === '') delete x.stmt; }
       if (x.type === 'ahorro') {
         const r = num($('#ar', sh).value), rd = $('#ard', sh).value;
         const tmp = { rate: a.rate, rateDate: a.rateDate, rateHist: a.rateHist ? a.rateHist.map(h => ({ ...h })) : undefined };
@@ -886,7 +890,7 @@ function accSheet(a) {
         Object.assign(x, { rate: tmp.rate ?? null, rateDate: tmp.rateDate || null, rateHist: tmp.rateHist || [], calc: $('#acalc', sh).value || null, rateOver: num($('#aover', sh).value), liq: $('#aliq', sh).value, maturity: $('#amat', sh).value || null, limit: num($('#alim', sh).value) || null, promo: $('#apromo', sh).value.trim() || null, req: $('#areq', sh).value.trim() || null });
       }
       if (isNew) {
-        const n = { ...x, id: uid() }; S.accounts.push(n);
+        if (x.stmt) x.stmt.cut = C.lastCut(x, todayStr()); const n = { ...x, id: uid() }; S.accounts.push(n);
         let o = num($('#aopen', sh).value);
         if (o) {
           if (x.type === 'credito') o = -Math.abs(o);
@@ -904,7 +908,8 @@ function accSheet(a) {
       } else {
         const t = S.accounts.find(y => y.id === a.id), pide = $('#aa', sh).checked;
         if (pide && !t.archived && t.type === 'credito' && C.balances(S)[t.id] < -.01) return $('#ae', sh).textContent = `Todavía debes ${fmt(-C.balances(S)[t.id])} en esta tarjeta. Registra el pago antes de archivarla.`;
-        if (t.type === 'credito' && x.type === 'credito') C.cambiaFechas(S, t.id, x.cutDay, x.payDay);
+        const cw = $('#aciclo', sh), motivo = cw && !cw.hidden ? $('#acic', sh).value : 'corrige'; if (!motivo) return $('#ae', sh).textContent = 'Indica por qué cambian las fechas.';
+        if (t.type === 'credito' && x.type === 'credito') C.cambiaFechas(S, t.id, x.cutDay, x.payDay, todayStr(), motivo === 'corrige'); if (x.stmt) x.stmt.cut = C.lastCut(t, todayStr());
         Object.assign(t, x, { hidden: $('#ah', sh).checked, archived: $('#aa', sh).checked });
         const rv = $('#arec', sh).value.trim();
         if (rv !== '' && !t.needsBal && num(rv) != null && r2((t.type === 'credito' ? -Math.abs(num(rv)) : num(rv)) - C.balances(S)[t.id]) === 0) C.confirmBalance(S, t.id, t.type === 'credito' ? -Math.abs(num(rv)) : num(rv));
