@@ -1088,7 +1088,9 @@ function parseAnyDate(s) {
 }
 function importCSV(file) {
   const rd = new FileReader();
-  rd.onload = () => {
+  rd.onload = async () => {
+    // Antes de comparar, trae lo que registraste en tu otro dispositivo: así no se importa dos veces
+    if (syncCfg() && navigator.onLine) { toast('Trayendo lo de tu otro dispositivo…'); if (!await Promise.race([syncNow().catch(() => false), new Promise(k => setTimeout(() => k(false), 15000))])) toast('No pude sincronizar antes. Si algo queda doble, Norte te preguntará.'); }
     const rows = csvRows(String(rd.result));
     if (rows.length < 2) return toast('El archivo está vacío.');
     const h = rows[0].map(x => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim());
@@ -1486,7 +1488,7 @@ const DX = decisionsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeShe
 // Adónde lleva cada aviso: siempre a una pantalla que ya existe
 function abreAviso(ir) {
   if (ir?.paso) return CX.detalle(ir.paso); if (ir?.rec) { const r = ir.rec; if (r.quick) return txSheet(null, r.quick); if (r.filter) return go('mov', r.filter); return r.to ? go(r.to) : undefined; }
-  ({ bandeja: REG.bandeja, choques: choquesSheet, cierre: () => CX.open('cierre'), atajo: REG.trae, calendario: AX.calendario })[ir]?.();
+  ({ bandeja: REG.bandeja, choques: choquesSheet, dobles: AX.dobles, cierre: () => CX.open('cierre'), atajo: REG.trae, calendario: AX.calendario })[ir]?.();
 }
 const AX = avisosUI({ S: () => S, $, $$, esc, M, openSheet, closeSheet, rerender, save, toast, fecha: dShort, abre: abreAviso, comparte: shareFile, paso: () => CX.hoy() });
 const CX = growthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, fecha: dShort, abre: corrige, dev: () => { let d = localStorage.getItem('mf-dev-v1'); if (!d) { d = C.uid(); localStorage.setItem('mf-dev-v1', d); } return d; } });

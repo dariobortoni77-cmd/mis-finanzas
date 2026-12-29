@@ -1,6 +1,7 @@
 // Pantalla mínima del resumen y los avisos. Aquí no hay cálculos: todo viene de avisos.js. El diseño definitivo es de Desarrollo.
 import * as A from './avisos.js';
 import { todayStr } from './core.js';
+import * as DO from './dobles.js';
 export function avisosUI(ctx) {
   const { S, $, $$, esc, M, openSheet, closeSheet, rerender, save, toast, fecha, abre, comparte } = ctx;
   const tx = x => esc(x).replace(/-?\$\d[\d,]*(\.\d+)?/g, m => `<span class="m">${m}</span>`), punto = x => `<i class="dot ${x.prio === 3 ? 'alerta' : x.prio === 2 ? 'aviso' : ''}" role="img" aria-label="${A.PRIO[x.prio]}"></i>`, h3 = t => `<h3 class="h3">${t}</h3>`;
@@ -38,5 +39,13 @@ export function avisosUI(ctx) {
       const q = $('#cq', sh); if (q) q.onclick = () => { A.quitaCalendario(S()); save(); closeSheet(); rerender(); toast('Listo. Borra también el calendario "Norte".'); };
     });
   }
-  return { inicio, bind, resumen, calendario };
+  // Una pregunta a la vez. Nada se quita sin que lo confirmes, y se puede deshacer
+  function dobles() {
+    const l = DO.dobles(S()), p = l[0]; if (!p) { closeSheet(); return; } const cuenta = S().accounts.find(a => a.id === p.acc)?.name || '';
+    openSheet(p.pago ? '¿Es el mismo pago?' : '¿Es el mismo gasto?', `<p class="note" style="margin-top:0">${M(p.amt)} en ${esc(cuenta)}${l.length > 1 ? ` · quedan ${l.length}` : ''}</p><div class="kv"><span>Lo registraste tú</span><span>${esc(p.tuyo.desc || 'Sin descripción')}<br><span class="small">${esc(fecha(p.tuyo.date))}</span></span></div><div class="kv"><span>Llegó del banco</span><span>${esc(p.banco.desc || 'Sin descripción')}<br><span class="small">${esc(fecha(p.banco.date))}</span></span></div><div class="btns"><button class="btn" id="dbM">Es el mismo</button><button class="btn sec2" id="dbD">Son dos distintos</button></div><p class="small">Si es el mismo, conservo el tuyo con sus detalles.</p>`, sh => {
+      const fin = (f, m) => { const deshaz = f(S(), p); if (!deshaz) return dobles(); save(); rerender(); toast(m, () => { deshaz(); save(); rerender(); }); dobles(); };
+      $('#dbM', sh).onclick = () => fin(DO.esElMismo, 'Quedó uno solo'); $('#dbD', sh).onclick = () => fin(DO.sonDos, 'Se quedan los dos');
+    });
+  }
+  return { inicio, bind, resumen, calendario, dobles };
 }

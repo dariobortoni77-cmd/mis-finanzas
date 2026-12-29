@@ -2,6 +2,7 @@
 // Solo señala: nunca borra, nunca junta. Dos compras iguales y legítimas siempre se pueden registrar las dos.
 // La conciliación con un estado de cuenta (conciliacion.js) empareja después con su propia regla de ±3 días, y ve estas compras como registradas.
 import * as C from './core.js';
+import { parecido } from './dobles.js';
 const cents = v => Math.round(v * 100), KIND = { reembolso: 'in', ingreso: 'in', gasto: 'out' };
 export const SEG = { repetida: 90, misma: 1200 }; // el mismo origen dos veces en 90 s; dos orígenes distintos en 20 min
 const BANCO = 3, MANO = 1, SMS = new Set(['aviso', 'correo', 'sms']);
@@ -25,7 +26,8 @@ export function parecen(a, b) {
 export function reparte(caps, otros, ya = () => false, dos = () => false) {
   const all = []; caps.forEach((a, i) => { otros.forEach((b, j) => { const p = parecen(a, b); if (p && !ya(b.id, a.origen) && !dos(i, b.id)) all.push({ i, j: 'o' + j, b, p, d: a.at && b.at ? Math.abs(a.at - b.at) : 1e12 }); }); caps.forEach((b, j) => { if (j < i) { const p = parecen(a, b); if (p && !ya(b.id, a.origen) && !dos(i, b.id)) all.push({ i, j: 'c' + j, b, p, d: Math.abs((a.at || 0) - (b.at || 0)) }); } }); });
   // Una de cada pareja queda limpia (la primera); la otra lleva la pregunta
-  all.sort((x, y) => y.p.peso - x.p.peso || x.d - y.d || x.i - y.i || (x.j < y.j ? -1 : 1)); const usado = new Set(), out = new Map();
+  for (const x of all) { const c = caps[x.i], t = x.b.tx; x.n = t ? parecido(c.merch || c.desc, t.merch || t.desc) : 0; x.f = Math.abs(C.diffDays(c.date, x.b.date)); } // con la hora empatada (el banco no la trae): el mismo comercio y luego el día más cercano
+  all.sort((x, y) => y.p.peso - x.p.peso || x.d - y.d || y.n - x.n || x.f - y.f || x.i - y.i || (x.j < y.j ? -1 : 1)); const usado = new Set(), out = new Map();
   for (const { i, j, b, p } of all) { const k = j + caps[i].origen; if (out.has(i) || usado.has(k)) continue; out.set(i, { con: b.id, registrado: !!b.tx, ...p }); usado.add(k); }
   return out;
 }

@@ -90,14 +90,16 @@ const FALTA = { monto: 'el monto', cuenta: 'la cuenta', categoria: 'la categorí
 const vivo = (s, id) => s.tx.some(t => t.id === id && !t.del);
 // Entregar dos veces lo mismo, desde uno o dos dispositivos, no crea nada nuevo: cada captura tiene su propio id
 export function recibe(s, texto) {
-  const { capturas, malas, ajenas } = lee(texto), hay = new Set([...s.review.map(r => r.id), ...s.tx.map(t => t.id)]), nuevas = [], corte = Date.now() - GUARDA * 864e5; let repetidas = 0, viejas = 0;
+  const { capturas, malas, ajenas } = lee(texto), hay = new Set([...s.review.map(r => r.id), ...s.tx.map(t => t.id)]), nuevas = [], corte = Date.now() - GUARDA * 864e5;
+  // Lo más nuevo que ya se había entregado: algo antiguo pero posterior nunca llegó (una ausencia larga) y sí entra
+  const ultima = Math.max(0, ...s.review.filter(r => r.cap).map(r => r.at || 0), ...s.tx.filter(t => t.src === 'captura').map(t => Date.parse(t.date + 'T00:00:00') || 0)); let repetidas = 0, viejas = 0;
   for (const c of capturas) {
-    if (hay.has(c.id)) { repetidas++; continue; } if (Date.parse(c.fecha) < corte) { viejas++; continue; } hay.add(c.id);
+    if (hay.has(c.id)) { repetidas++; continue; } if (Date.parse(c.fecha) < corte && Date.parse(c.fecha) <= ultima) { viejas++; continue; } hay.add(c.id);
     const e = entiende(s, c), { id, ...cap } = c, r = { id, date: e.tx.date, at: e.at, text: [e.orig != null ? `${e.orig} ${e.cur}` : e.tx.amt ? '$' + e.tx.amt.toLocaleString('es-MX') : '', e.tx.desc || c.texto || ORIGEN[c.origen]].filter(Boolean).join(' · ').slice(0, 120), why: ORIGEN[c.origen] + (e.falta.length ? `. Falta ${junta(e.falta.map(k => FALTA[k]))}` : ''), src: 'captura', cap, pre: { ...e.tx, src: 'captura', origen: c.origen }, upd: C.now() };
     s.review.push(r); nuevas.push(r);
   }
   // Lo resuelto hace mucho se olvida; lo pendiente, nunca
-  s.review = s.review.filter(r => !(r.cap && r.del && r.at < corte));
+  s.review = s.review.filter(r => !(r.cap && r.del && r.at < corte && r.at < ultima));
   return { nuevas, repetidas, viejas, malas, ajenas };
 }
 // Una compra dividida en categorías (mismo grp) se compara por su total

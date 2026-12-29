@@ -7,6 +7,7 @@ import * as P from './pendientes.js';
 import * as Cap from './captura.js';
 import * as H from './choques.js';
 import * as CI from './cierre.js';
+import * as DO from './dobles.js';
 import { pagosPorVenir } from './distribucion.js';
 import { learned } from './preferencias.js';
 import { recommendations, fmt } from './insights.js';
@@ -33,7 +34,7 @@ export function pagos(s, asOf = todayStr(), dias = DIAS) {
 }
 
 // ---------- Avisos ----------
-// { id, prio, titulo, cuerpo, monto, luego: se puede dejar para después, ir }. ir: { paso } | { rec } | 'bandeja' | 'choques' | 'cierre' | 'atajo' | 'calendario'
+// { id, prio, titulo, cuerpo, monto, luego: se puede dejar para después, ir }. ir: { paso } | { rec } | 'bandeja' | 'choques' | 'dobles' | 'cierre' | 'atajo' | 'calendario'
 function fuentes(s, asOf, p) {
   const l = [], add = x => l.push({ cuerpo: '', monto: null, luego: true, ...x });
   // Mejoras y datos menores ya tienen su pantalla: aquí solo lo que pide atención
@@ -45,6 +46,7 @@ function fuentes(s, asOf, p) {
     const pago = /^(tarjeta:|vencidos$)/.test(r.id); add({ id: 'app:' + r.id, pago, prio: pago || r.kind === 'alerta' ? 3 : r.kind === 'aviso' ? 2 : 1, titulo: r.title, cuerpo: r.why, monto: r.monto ?? null, luego: !pago, ir: { rec: r } });
   }
   const b = P.pendientes(s); if (b.length) { const q = P.resumen(b); add({ id: 'bandeja', prio: 2, titulo: plural(b.length, 'movimiento por confirmar', 'movimientos por confirmar'), cuerpo: `${q.total ? `Suman ${fmt(q.total)}. ` : ''}No cambian tus saldos hasta que los confirmes.`, monto: b.length, ir: 'bandeja' }); }
+  const db = DO.dobles(s); if (db.length) add({ id: 'dobles', prio: 3, titulo: db.length === 1 ? 'Quizá un movimiento está dos veces' : `Quizá ${db.length} movimientos están dos veces`, cuerpo: `Suman ${fmt(db.reduce((t, x) => t + x.amt, 0))}. Uno lo registraste tú y otro llegó del banco.`, monto: db.length, luego: false, ir: 'dobles' });
   const ch = H.lista(s).length; if (ch) add({ id: 'choques', prio: 2, titulo: 'Cambiaste lo mismo en dos dispositivos', cuerpo: `${plural(ch, 'dato', 'datos')} por revisar.`, monto: ch, ir: 'choques' });
   const f = CI.fotos(s).filter(x => x.date <= asOf).at(-1); if (f && diffDays(f.date, asOf) >= 7) add({ id: 'cierre', prio: 1, titulo: 'Toca el cierre de la semana', cuerpo: `El último fue hace ${diffDays(f.date, asOf)} días.`, ir: 'cierre' });
   if (Cap.listaVieja(s)) add({ id: 'atajo', prio: 1, titulo: 'Tu atajo usa una lista vieja', cuerpo: 'Cambiaste categorías o cuentas: vuelve a copiarlas.', ir: 'atajo' });
