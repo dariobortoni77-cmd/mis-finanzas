@@ -800,13 +800,13 @@ function movAccounts() {
 }
 // Estado de la tarjeta: corte, pago para no generar intereses y meses sin intereses
 function cardBlock(a) {
-  const c = C.cardStatus(S, a.id);
+  const c = C.cardStatus(S, a.id), co = C.cobroTarjeta(S, a.id), otro = co && (co.cambio || co.vencido);
   if (!c.known) return `<p class="note warn">Agrega el día de corte y el día límite de pago para calcular tu pago para no generar intereses. Deuda total registrada: ${M(c.debt)}.</p>`;
   return `<div class="sec" style="margin-top:4px"><h2 style="font-size:17px">Tu tarjeta</h2>
     <div class="kv"><span>Deuda total hoy</span>${M(c.debt)}</div>
     <div class="kv"><span>Saldo al corte (${esc(dShort(c.cut))})</span>${M(c.atCut)}</div>
     <div class="kv"><span>Pagos y reembolsos desde el corte</span>${M(c.paid)}</div>
-    <div class="kv total"><span>Falta para no generar intereses · vence ${esc(dShort(c.payDate))}</span>${M(c.toPay)}</div>
+    <div class="kv total"><span>Falta para no generar intereses · ${co?.vencido ? 'venció' : 'vence'} ${esc(dShort(otro ? co.payDate : c.payDate))}</span>${M(otro ? co.amt : c.toPay)}</div>${otro && co.luego ? `<div class="kv"><span>Después · vence ${esc(dShort(co.luego.payDate))}</span>${M(co.luego.amt)}</div>` : ''}${co?.cambio ? '<p class="note warn">Cambiaste las fechas de esta tarjeta. Lo que ya te habían cobrado conserva la más cercana: confírmala con tu banco.</p>' : ''}
     <div class="kv"><span>Compras después del corte (próximo estado)</span>${M(c.periodCharges)}</div>
     <div class="kv"><span>Mensualidades MSI en el próximo corte</span>${M(c.msiNext)}</div>
     <div class="kv"><span>MSI de cortes posteriores</span>${M(c.msiLater)}</div>

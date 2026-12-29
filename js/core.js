@@ -712,14 +712,24 @@ export function cardStatus(s, accId, date = todayStr()) {
 // Cambiar el corte o el día de pago no mueve lo que ya te habían cobrado: se guarda con su fecha original
 export function cambiaFechas(s, accId, cutDay, payDay, date = todayStr()) {
   const a = accById(s, accId); if (a.cutDay === cutDay && a.payDay === payDay) return;
-  if (a.cutDay && a.payDay) { const v = cardOverdue(s, accId, date), c = cardStatus(s, accId, date), amt = v ? v.amt : c.toPay; if (amt > 0) a.debido = { amt, payDate: v ? v.since : c.payDate, at: now() }; else if (!debido(s, accId, date)) delete a.debido; }
+  const p = a.cutDay && a.payDay || a.debido ? cobroTarjeta(s, accId, date) : null; if (p) a.debido = { amt: p.amt, payDate: p.payDate, at: now(), ...(p.luego ? { resto: p.luego } : {}) }; else delete a.debido;
   a.cutDay = cutDay; a.payDay = payDay;
 }
 // Lo que queda de ese cobro, descontando lo que pagaste después
 export function debido(s, accId, date = todayStr()) {
   const a = accById(s, accId), q = a?.debido; if (!q) return null;
-  const pays = liveTx(s).filter(t => (t.ts || 0) > q.at && t.date <= date && ((t.kind === 'transfer' && t.to === accId) || (['reembolso', 'ajuste'].includes(t.kind) && t.acc === accId && t.amt > 0))).reduce((x, t) => x + t.amt, 0), amt = r2(Math.min(q.amt - pays, -(balances(s, date)[accId] || 0)));
-  return amt > 0 ? { amt, payDate: q.payDate } : null;
+  const pays = liveTx(s).filter(t => (t.ts || 0) > q.at && t.date <= date && ((t.kind === 'transfer' && t.to === accId) || (['reembolso', 'ajuste'].includes(t.kind) && t.acc === accId && t.amt > 0))).reduce((x, t) => x + t.amt, 0), debe = -(balances(s, date)[accId] || 0), amt = r2(Math.min(q.amt - pays, debe));
+  if (amt > 0) return { amt, payDate: q.payDate, ...(q.resto ? { resto: q.resto } : {}) };
+  const r = q.resto && r2(Math.min(q.resto.amt + Math.min(0, q.amt - pays), debe)); return r > 0 ? { amt: r, payDate: q.resto.payDate } : null;
+}
+// Lo próximo que hay que pagar de una tarjeta. Es la única fuente de esa fecha: Inicio, "Tu próximo mejor paso", la hoja de la tarjeta y el reparto la leen de aquí.
+// Si cambiaste las fechas, lo que ya te habían cobrado se queda con la más cercana de las dos: adelantarse no cuesta; atrasarse sí
+export function cobroTarjeta(s, accId, date = todayStr()) {
+  const a = accById(s, accId), c = cardStatus(s, accId, date), v = cardOverdue(s, accId, date), al = c.known && !!a.payDay && c.toPay > 0 && c.payDate >= date, q = debido(s, accId, date);
+  if (v) { const x = al ? r2(c.toPay - v.amt) : 0; return { amt: v.amt, payDate: v.since, vencido: true, cambio: !!q, luego: x > 0 ? { amt: x, payDate: c.payDate } : q?.resto || null }; }
+  if (!q) return al ? { amt: c.toPay, payDate: c.payDate, vencido: false, luego: null } : null;
+  if (al && c.payDate <= q.payDate) return { amt: Math.max(q.amt, c.toPay), payDate: c.payDate, vencido: false, cambio: true, luego: q.resto || null };
+  const x = al ? r2(c.toPay - q.amt) : 0; return { amt: q.amt, payDate: q.payDate, vencido: false, cambio: true, luego: x > 0 ? { amt: x, payDate: q.resto && q.resto.payDate < c.payDate ? q.resto.payDate : c.payDate } : q.resto || null };
 }
 // Lo que falta de un estado de cuenta cuya fecha límite ya pasó, aunque ya haya otro corte. since: la fecha límite más antigua sin cubrir
 export function cardOverdue(s, accId, date = todayStr()) {
