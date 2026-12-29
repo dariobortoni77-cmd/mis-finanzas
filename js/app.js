@@ -15,7 +15,8 @@ import { productsUI } from './productos-ui.js';
 import { registroUI } from './registro-ui.js';
 import { nombre } from './categorias.js';
 import * as G from './riesgo.js';
-import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer } from './insights.js';
+import { avisosUI } from './avisos-ui.js';
+import { fmt, spendingInsights, budgetStatus, canIBuy, answer } from './insights.js';
 
 const { todayStr, monthOf, parseD, r2, uid, BLOCKS, ACC_TYPES, TRANSFER_SUBS, KIND_LABEL, INCOME_CATS } = C;
 
@@ -493,7 +494,6 @@ function vHome() {
   const series = C.patrimonySeries(S, 12, d);
   const firstMonth = S.created && monthOf(S.created) === ym;
   const tot = C.blockTotals(S, d);
-  const recs = recommendations(S, d);
   const missing = S.accounts.filter(a => a.needsBal && !a.archived);
   const expDelta = prev.expense > 0 ? (st.expense - prev.expense) / prev.expense : null;
   const dChange = r2(p.value - pStart.value);
@@ -516,7 +516,7 @@ function vHome() {
   ${missing.length ? `<p class="note warn">Falta el saldo de ${missing.map(a => esc(a.name)).join(', ')}. Agrégalo en Movimientos → Cuentas para que este número sea exacto.</p>` : ''}
 
   ${CX.inicio()}
-  ${recs.length ? `<div class="sec"><h2>Avisos</h2><div>${recs.map((r, i) => `<button class="rec" data-rec="${i}"><b><i class="dot ${r.kind}"></i>${esc(r.title)}</b><p>${esc(r.why)}</p><p class="act">${esc(r.action)}</p></button>`).join('')}</div></div>` : ''}
+  ${AX.inicio(CX.hoy())}
   </div><div>
   <div class="sec"><h2>${esc(monthName(ym))} <button data-go="analisis">Análisis<span class="chev"></span></button></h2>
     <div class="stats">
@@ -547,9 +547,8 @@ function vHome() {
 }
 function bHome(v) {
   CX.bind(v);
-  const recs = recommendations(S);
-  const pe = $('#rgPend', v); if (pe) pe.onclick = REG.bandeja;
-  $$('[data-rec]', v).forEach(b => b.onclick = () => { const r = recs[+b.dataset.rec]; if (r.quick) return txSheet(null, r.quick); if (r.filter) return go('mov', r.filter); if (r.to) go(r.to); });
+  const pe = $('#rgPend', v); if (pe) pe.onclick = REG.bandeja; const tr = $('#rgTrae', v); if (tr) tr.onclick = REG.directo;
+  AX.bind(v);
   const el = $('#pchart', v); if (el) drawChart(el, C.patrimonySeries(S, 12).map(x => ({ x: monthName(x.ym).slice(0, 3), y: x.value, c: x.contrib })));
 }
 
@@ -1477,6 +1476,12 @@ function reconSheet() {
 // ================= MOTOR DE RENDIMIENTOS =================
 const W3 = wealthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, txSheet, accSheet, acc, mark: (id, back) => DX.markSheet(id, back), mine: () => PX.mineSheet() });
 const DX = decisionsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, goPractice: () => GX.toleranceSheet() });
+// Adónde lleva cada aviso: siempre a una pantalla que ya existe
+function abreAviso(ir) {
+  if (ir?.paso) return CX.detalle(ir.paso); if (ir?.rec) { const r = ir.rec; if (r.quick) return txSheet(null, r.quick); if (r.filter) return go('mov', r.filter); return r.to ? go(r.to) : undefined; }
+  ({ bandeja: REG.bandeja, choques: choquesSheet, cierre: () => CX.open('cierre'), atajo: REG.trae, calendario: AX.calendario })[ir]?.();
+}
+const AX = avisosUI({ S: () => S, $, $$, esc, M, openSheet, closeSheet, rerender, save, toast, fecha: dShort, abre: abreAviso, comparte: shareFile });
 const CX = growthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, fecha: dShort, abre: corrige, dev: () => { let d = localStorage.getItem('mf-dev-v1'); if (!d) { d = C.uid(); localStorage.setItem('mf-dev-v1', d); } return d; } });
 // Lleva al lugar donde se corrige un dato
 function corrige(f = {}) {

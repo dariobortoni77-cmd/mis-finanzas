@@ -144,7 +144,7 @@ const cierraCfg = (k, o) => {
   return l.length ? l.map(([, v]) => v).sort((a, b) => String(a.date || a.at || '').localeCompare(String(b.date || b.at || '')) || (canon(a) < canon(b) ? -1 : 1)) : null;
 };
 // Ruido: fotos, borradores y registros internos. Se unen igual que siempre, sin anotar choques
-const CALLA = /^(choque:|campos$|cierre:|fijo:|riskDraft$|simRate$|refsBefore$|wiped$|moneySeen$|hallazgos$|revisionLuego$|pasoLuego$|ajustesVistos$|saldos:|estado:|meta:)/;
+const CALLA = /^(choque:|campos$|cierre:|fijo:|riskDraft$|simRate$|refsBefore$|wiped$|moneySeen$|hallazgos$|revisionLuego$|pasoLuego$|ajustesVistos$|saldos:|estado:|meta:|aviso:|avisosVistos$|calendario$)/;
 export const CON_HORA = k => !/^(choque:|campos$|cierre:|refsBefore$|wiped$)/.test(k);
 export function uneCfg(k, x, y, { antes, piso = 0, anota = null }) {
   if (canon(x) === canon(y)) return x; if (!CON_HORA(k) || (!x.fu && !y.fu) || (piso && !y.fu)) return antes(x, y);

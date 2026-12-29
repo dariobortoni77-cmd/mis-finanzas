@@ -25,10 +25,10 @@ Diseño listo, **sin probar en un iPhone**. No los armes todavía: primero va [l
 **Dictar texto**, y el mismo diccionario con `origen` = `voz` y `texto` = lo dictado. "350 de comida con Nu" lo entiende Norte con el lector que ya usa. Si no dices la cuenta, la pregunta.
 
 ## 3. Apple Pay (automático)
-El de la prueba, con `origen` = `applepay`, `monto`, `comercio` y `tarjeta`. No pregunta nada: la categoría la sugiere Norte por el comercio y aprende al confirmar. Con iOS 27 se puede sumar otro igual para los avisos de Nu: `origen` = `aviso` y `texto` = el mensaje.
+El de la prueba, con `origen` = `applepay`, `monto`, `comercio` y `tarjeta`. No pregunta nada: la categoría la sugiere Norte por el comercio y aprende al confirmar. Para tarjetas Nu, los avisos de iOS 27 podrían sustituirlo (`origen` = `aviso`): ver [menos pasos](menos-pasos-apple-pay.md). No actives los dos para la misma tarjeta.
 
 ## 4. Entregar a Norte
-**Obtener archivo** `norte-gastos.txt` y **Copiar al portapapeles**. Abres Norte y tocas **Pegar gastos**. Entregar varias veces no duplica. Puedes borrar el archivo cada par de meses.
+**Obtener archivo** `norte-gastos.txt` y **Copiar al portapapeles**, con **Solo local** y caducidad de 10 minutos. Abres Norte y tocas **Traer gastos de mi atajo** en Inicio (la primera vez, en Movimientos). Entregar varias veces no duplica. Puedes borrar el archivo cada par de meses.
 
 ## Categorías y cuentas sin configurarlas dos veces
 En Norte tocas **Copiar listas para mi atajo** y corres el quinto atajo, **Actualizar listas**: toma el portapapeles y lo guarda como `norte-listas.json`, reemplazando el anterior. Lleva nombres e identificadores; ni saldos ni montos.

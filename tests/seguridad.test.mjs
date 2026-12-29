@@ -98,7 +98,7 @@ await test('Sincronización entre una versión cifrada y una 1.6 sigue siendo co
 });
 await test('Código público sin datos personales ni credenciales', () => {
   const files = ['index.html', 'README.md', ...fs.readdirSync('js').map(f => 'js/' + f)];
-  const bad = /fuelnow|ironman|banorte|bbva|cajita|\bgbm\b|apoyo de (tu )?mam|dario|bortoni|github_pat_[A-Za-z0-9]{10}|ghp_[A-Za-z0-9]{10}/i;
+  const bad = /fuelnow|ironman|banorte|bbva|cajita|\bgbm\b|apoyo de (tu )?mam|(?<!calen)dario|bortoni|github_pat_[A-Za-z0-9]{10}|ghp_[A-Za-z0-9]{10}/i;
   const hits = files.filter(f => bad.test(fs.readFileSync(f, 'utf8')));
   assert.deepEqual(hits, []);
 });

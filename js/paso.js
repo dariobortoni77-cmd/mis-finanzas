@@ -28,6 +28,7 @@ const GOAL = { fondo: 'emergencias', mejora: 'crecimiento', ahorro: 'crecimiento
 export const sinDestino = p => r2(p.lay.rows.filter(x => x.block === 'ahorro' && x.liquid && x.purpose === 'libre').reduce((t, x) => t + x.amt, 0));
 // "Después" para riesgos y datos: se deja de insistir unos días, pero nunca cuenta como resuelto
 export const pospon = (s, id, { asOf = todayStr(), dias = 30 } = {}) => { const was = R.cfg(s, 'pasoLuego') || null, at = R.cfgDate(s, 'pasoLuego'); R.setCfg(s, 'pasoLuego', { ...Object.fromEntries(Object.entries(was || {}).filter(([, d]) => d > asOf)), [id]: addDays(asOf, dias) }, asOf); return () => R.setCfg(s, 'pasoLuego', was, at || asOf); };
+export const retoma = (s, id, asOf = todayStr()) => R.setCfg(s, 'pasoLuego', Object.fromEntries(Object.entries(R.cfg(s, 'pasoLuego') || {}).filter(([k, d]) => k !== id && d > asOf)), asOf);
 export const POSPONE = ['riesgo', 'dato', 'fondo', 'aclarar', 'reparto']; // los pagos y las deudas con intereses no se posponen
 function accion(x) { return { benefit: null, definitiva: false, horas: null, days: 0, todo: [], why: '', cuenta: null, monto: null, vence: null, costoTxt: null, confirma: null, go: null, ...x }; }
 // Lo que hay que saber para poder decir "todo en orden". No basta con no ver problemas: hay que haber podido verlos
@@ -104,7 +105,7 @@ export function paso(s, { asOf = todayStr(), rec = null } = {}) {
 
   const gana = x => (x.benefit && !x.antesIsr ? pos(x.benefit.net ?? 0) : 0), meta = x => { const i = orden.indexOf(GOAL[x.tipo]); return i < 0 ? 99 : i; }, vistos = new Set();
   const cmp = (a, b) => a.nivel - b.nivel || (a.vence || '9').localeCompare(b.vence || '9') || (a.nivel === 6 ? b.definitiva - a.definitiva : 0) || !!b.frena - !!a.frena || gana(b) - gana(a) || (a.horas ?? 1e9) - (b.horas ?? 1e9) || a.days - b.days || meta(a) - meta(b) || (b.monto || 0) - (a.monto || 0) || a.id.localeCompare(b.id);
-  const luego = R.cfg(s, 'pasoLuego') || {}, pospuestas = l.filter(x => POSPONE.includes(x.tipo) && luego[x.id] > asOf); for (const x of pospuestas) fuera.push({ title: x.title, why: `Lo dejaste para después del ${luego[x.id]}.` });
+  const luego = R.cfg(s, 'pasoLuego') || {}, pospuestas = l.filter(x => POSPONE.includes(x.tipo) && luego[x.id] > asOf); for (const x of pospuestas) fuera.push({ id: x.id, luego: luego[x.id], title: x.title, why: `Lo dejaste para después del ${luego[x.id]}.` });
   // Un riesgo que pediste no ver sigue existiendo: cuenta como pospuesto, nunca como resuelto
   const ocultos = M.myMoney(s, { asOf }).quiet.filter(x => x.status === 'hoy' && x.area === 'riesgo'); for (const x of ocultos) fuera.push({ title: x.title, why: 'Pediste no verlo por ahora. Sigue pendiente.' });
   const todas = l.filter(x => !pospuestas.includes(x) && !vistos.has(x.id) && vistos.add(x.id)).sort(cmp), info = suficiente(s, { asOf, list, p });

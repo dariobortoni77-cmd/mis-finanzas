@@ -16,19 +16,27 @@ const CAMPOS = ['id', 'origen', 'fecha', 'monto', 'comercio', 'tarjeta', 'cuenta
 // ---------- Leer lo que dejó el atajo ----------
 // Un renglón por captura, en JSON. Si uno quedó a medias por un corte, se avisa y los demás sí entran
 export function lee(texto) {
-  const x = String(texto ?? ''), out = [], malas = []; if (x.length > MAX.texto) return { capturas: [], malas: ['El archivo es demasiado grande.'] };
+  const x = String(texto ?? ''), out = [], malas = []; let ajenas = 0; if (x.length > MAX.texto) return { capturas: [], malas: ['El archivo es demasiado grande.'], ajenas: 0 };
   for (let i = 0; i < x.length && out.length < MAX.capturas;) {
     const a = x.indexOf('{', i); if (a < 0) break; let n = 0, q = false, j = a, corte = -1;
     for (; j < x.length; j++) { const c = x[j]; if (q) { if (c === '\\') j++; else if (c === '"') q = false; } else if (c === '"') q = true; else if (c === '{') n++; else if (c === '}' && !--n) break; if (corte < 0 && c === '\n' && /^\s*\{\s*"/.test(x.slice(j, j + 40))) corte = j; }
     let o = null; if (j < x.length) try { o = JSON.parse(x.slice(a, j + 1)); } catch (e) { /* a medias */ }
-    if (o && typeof o === 'object') { const c = +o.v > VERSION ? null : limpia(o); if (c) out.push(c); else malas.push(x.slice(a, a + 60)); i = j + 1; }
-    else { malas.push(x.slice(a, a + 60).split('\n')[0]); i = corte > a ? corte : j < x.length ? j + 1 : x.length; }
+    if (o && typeof o === 'object') { const c = +o.v > VERSION ? null : limpia(o); if (c === AJENO) ajenas++; else if (c) out.push(c); else malas.push('Un renglón que no se entendió.'); i = j + 1; }
+    else { malas.push('Un renglón a medias.'); i = corte > a ? corte : j < x.length ? j + 1 : x.length; }
   }
-  return { capturas: out, malas };
+  return { capturas: out, malas, ajenas };
+}
+// De un aviso, correo o SMS se guarda solo monto, comercio y si pasó o no. El texto completo nunca entra a Norte:
+// ahí podría venir un código de seguridad, un saldo o el nombre de otra persona
+const AJENO = {}, BANCO = ['aviso', 'correo', 'sms'], SECRETO = /c[oó]digo|contrase|\bnip\b|\bpin\b|\btok[eé]n\b|\botp\b|\bcvv\b|verificaci[oó]n|iniciar? sesi[oó]n|dispositivo/i;
+const COMPRA = /\bcompr(?:a|as|aste|ó|o)\b|cargo|consumo|pagaste|\bpago (?:en|con|de|por)\b|purchase|charge/i, NOCOMPRA = /(?:recibimos|registramos|recibido|abonamos) (?:tu|el|un) pago|pago (?:a|de) tu tarjeta|pagaste tu tarjeta|fecha l[ií]mite|estado de cuenta|oferta|promoci|preaprobad|l[ií]nea de cr[eé]dito|aumentamos|pr[eé]stamo/i;
+function minimo(c) {
+  const t = `${c.texto} ${c.comercio || ''}`, m = montoEn(c.texto) || c.monto || '', est = RE.fallo.test(t) ? 'Compra rechazada' : RE.cancel.test(t) ? 'Compra cancelada' : RE.dev.test(t) ? 'Devolución' : 'Compra'; if (SECRETO.test(t) || NOCOMPRA.test(t) || !m || (est === 'Compra' && !COMPRA.test(t))) return false;
+  const lugar = (c.comercio || lugarEn(c.texto)).slice(0, 80); if (lugar) c.comercio = lugar; c.monto = m; c.texto = est; return true;
 }
 function limpia(o) {
   const c = {}; for (const k of CAMPOS) { const v = o[k]; if (v != null && typeof v !== 'object') { const t = String(v).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, MAX.campo); if (t) c[k] = t; } }
-  if (!ORIGEN[c.origen] || !(c.monto || c.texto || c.comercio)) return null; const at = Date.parse(c.fecha || ''); if (!isFinite(at)) return null;
+  if (!ORIGEN[c.origen] || !(c.monto || c.texto || c.comercio)) return null; const at = Date.parse(c.fecha || ''); if (!isFinite(at)) return null; if (BANCO.includes(c.origen) && c.texto && !minimo(c)) return AJENO;
   c.id = 'cap-' + (c.id ? c.id.replace(/[^\w-]/g, '').slice(0, 48) : huella(JSON.stringify(c))); return c;
 }
 const huella = s => { let a = 5381, b = 0x811c9dc5; for (const c of s) { const k = c.charCodeAt(0); a = ((a << 5) + a + k) >>> 0; b = Math.imul(b ^ k, 0x01000193) >>> 0; } return a.toString(36) + b.toString(36); };
@@ -74,7 +82,7 @@ const FALTA = { monto: 'el monto', cuenta: 'la cuenta', categoria: 'la categorí
 const vivo = (s, id) => s.tx.some(t => t.id === id && !t.del);
 // Entregar dos veces lo mismo, desde uno o dos dispositivos, no crea nada nuevo: cada captura tiene su propio id
 export function recibe(s, texto) {
-  const { capturas, malas } = lee(texto), hay = new Set([...s.review.map(r => r.id), ...s.tx.map(t => t.id)]), nuevas = [], corte = Date.now() - GUARDA * 864e5; let repetidas = 0, viejas = 0;
+  const { capturas, malas, ajenas } = lee(texto), hay = new Set([...s.review.map(r => r.id), ...s.tx.map(t => t.id)]), nuevas = [], corte = Date.now() - GUARDA * 864e5; let repetidas = 0, viejas = 0;
   for (const c of capturas) {
     if (hay.has(c.id)) { repetidas++; continue; } if (Date.parse(c.fecha) < corte) { viejas++; continue; } hay.add(c.id);
     const e = entiende(s, c), { id, ...cap } = c, r = { id, date: e.tx.date, at: e.at, text: [e.orig != null ? `${e.orig} ${e.cur}` : e.tx.amt ? '$' + e.tx.amt.toLocaleString('es-MX') : '', e.tx.desc || c.texto || ORIGEN[c.origen]].filter(Boolean).join(' · ').slice(0, 120), why: ORIGEN[c.origen] + (e.falta.length ? `. Falta ${junta(e.falta.map(k => FALTA[k]))}` : ''), src: 'captura', cap, pre: { ...e.tx, src: 'captura', origen: c.origen }, upd: C.now() };
@@ -82,7 +90,7 @@ export function recibe(s, texto) {
   }
   // Lo resuelto hace mucho se olvida; lo pendiente, nunca
   s.review = s.review.filter(r => !(r.cap && r.del && r.at < corte));
-  return { nuevas, repetidas, viejas, malas };
+  return { nuevas, repetidas, viejas, malas, ajenas };
 }
 // Una compra dividida en categorías (mismo grp) se compara por su total
 const grupos = l => { const g = new Map(), out = []; for (const t of l) { const x = t.grp && g.get(t.grp); if (x) x.amt = C.r2(x.amt + t.amt); else { const y = t.grp ? { ...t } : t; if (t.grp) g.set(t.grp, y); out.push(y); } } return out; };
