@@ -1045,6 +1045,7 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
       } else {
         // Lo que no tocaste no se regresa: si otro dispositivo lo cambió con esta hoja abierta, queda lo suyo
         const ya = S.tx.find(q => q.id === t.id), g = v => JSON.stringify(v === '' || v == null ? null : v); if (ya) { for (const k of new Set([...Object.keys(ya), ...Object.keys(abierto)])) if (!['id', 'hist', 'ts', 'upd', 'del', 'price'].includes(k) && g(x[k]) === g(abierto[k]) && g(ya[k]) !== g(abierto[k])) x[k] = ya[k]; if (['compra', 'venta'].includes(x.kind) && x.qty > 0 && x.amt > 0) x.price = r2(x.amt / x.qty); const e2 = C.validateTx(S, x); if (e2.length) return $('#te', sh).textContent = `Otro dispositivo cambió este movimiento. ${e2[0]}`; }
+        for (const k of Object.keys(abierto)) if (!(k in x) && !['id', 'hist', 'ts', 'upd', 'del'].includes(k)) x[k] = undefined;
         const ok = C.updateTx(S, t.id, x); if (ok?.del) C.restoreTx(S, t.id); // otro dispositivo lo borró mientras lo editabas: manda tu edición
         closeSheet(); rerender(); toast(ok ? 'Cambios guardados' : 'Ese movimiento ya no existe: otro dispositivo restauró una copia. Regístralo de nuevo.');
       }
@@ -1257,6 +1258,12 @@ function priceSheet() {
   });
 }
 // Inversión que ya tenías antes de usar la app: no descuenta efectivo de ninguna cuenta
+// Hojas que arman el movimiento completo: antes es lo que armaban al abrirse. Lo que no tocaste queda como esté ahora; lo que quitaste se borra
+function respeta(id, x, antes) {
+  const ya = S.tx.find(q => q.id === id), g = v => JSON.stringify(v === '' || v == null ? null : v); if (!ya) return x;
+  if (x.kind === antes.kind && ya.kind === antes.kind) for (const k of new Set([...Object.keys(x), ...Object.keys(antes)])) if (k !== 'id' && g(x[k]) === g(antes[k]) && k in ya) x[k] = ya[k];
+  for (const k of Object.keys(antes)) if (!(k in x)) x[k] = undefined; return x;
+}
 function posInitSheet(t) {
   const isNew = !t;
   const invs = S.accounts.filter(a => a.type === 'inversion' && !a.archived);
@@ -1277,10 +1284,10 @@ function posInitSheet(t) {
     <div class="btns"><button class="btn" id="is">${isNew ? 'Agregar posición' : 'Guardar cambios'}</button>${isNew ? '' : '<button class="btn danger" id="idel">Eliminar posición inicial</button>'}</div>`, sh => {
     const fxw = () => { const u = $('#icur', sh).value === 'USD'; $('#ifxw', sh).hidden = !u; $('#iavgl', sh).textContent = `Costo promedio por título (${u ? 'USD' : 'MXN'})`; };
     $('#icur', sh).onchange = fxw; fxw();
-    $('#is', sh).onclick = () => {
+    const arma = () => {
       const tk = $('#it', sh).value.trim().toUpperCase(), q = num($('#iq', sh).value), av = num($('#iavg', sh).value), price = num($('#ip', sh).value), cur = $('#icur', sh).value, fx = num($('#ifx', sh).value);
       const rate = cur === 'USD' ? fx : 1;
-      if (cur === 'USD' && price > 0 && !(fx > 0)) return $('#ie', sh).textContent = 'Escribe el tipo de cambio para valuar en pesos.';
+      if (cur === 'USD' && price > 0 && !(fx > 0)) return { err: 'Escribe el tipo de cambio para valuar en pesos.' };
       const x = { kind: 'posicion', ticker: tk, qty: q, acc: $('#ia', sh).value, date: t?.date || todayStr(), desc: 'Posición inicial', amt: 0 };
       if (cur === 'USD') {
         // En dólares: el costo se guarda en USD; en pesos solo si conoces el tipo de cambio de compra
@@ -1292,7 +1299,13 @@ function posInitSheet(t) {
         else if (t?.valIniUSD) { x.valIniUSD = t.valIniUSD; x.fxIni = t.fxIni; }
       } else if (av > 0) x.cost = r2(q * av);
       if (price > 0) x.valIni = r2(q * price * rate); else if (t?.valIni) x.valIni = t.valIni;
-      const ad = $('#iad', sh).value; if (ad) x.acqDate = ad;
+      const ad = $('#iad', sh).value; if (ad) x.acqDate = ad; return { x, tk, price, cur, fx };
+    }, campos = ['it', 'iq', 'ia', 'iavg', 'iad', 'ifxb'], lee = () => Object.fromEntries(campos.map(k => [k, $('#' + k, sh).value])), pon = o => { for (const k of campos) $('#' + k, sh).value = o[k]; }, abrio = lee();
+    const deTx = y => ({ it: y.ticker || '', iq: String(y.qty ?? ''), ia: y.acc, iavg: String(y.cur === 'USD' ? (y.costUSD > 0 && y.qty ? +(y.costUSD / y.qty).toFixed(4) : '') : y.cost > 0 && y.qty ? r2(y.cost / y.qty) : ''), iad: y.acqDate || '', ifxb: String(y.fxBuy ?? '') });
+    $('#is', sh).onclick = () => {
+      // Lo que no tocaste se toma como está ahora, no como estaba al abrir: el costo total sale de títulos por promedio y los dos deben ser del mismo momento
+      const ya = !isNew && S.tx.find(q => q.id === t.id && !q.del); let antes = null; if (ya) { const v = lee(), hoy = deTx(ya); pon(hoy); antes = arma().x; pon(Object.fromEntries(campos.map(k => [k, v[k] === abrio[k] ? hoy[k] : v[k]]))); }
+      const { err, x, tk, price, cur, fx } = arma(); if (err) return $('#ie', sh).textContent = err; if (antes) respeta(t.id, x, antes);
       const errs = C.validateTx(S, x); if (errs.length) return $('#ie', sh).textContent = errs[0];
       if (!(x.cost > 0) && !(x.valIni > 0)) return $('#ie', sh).textContent = 'Escribe el costo promedio o el precio actual.';
       S.assets[tk] = { ...(S.assets[tk] || {}), name: $('#in', sh).value.trim() || tk, cls: $('#ic', sh).value, market: $('#im', sh).value, cur };
@@ -1410,13 +1423,13 @@ function usdSheet(t, preset = null) {
       if (op.startsWith('cambio')) return { ...base, kind: 'cambio', acc: f.acc, dir: op.slice(7), amt: f.amt };
       return { ...base, kind: 'transfer', acc: f.acc, to: f.to, usdAt: op === 'deposito' ? 'to' : 'from', amt: f.amt, sub: suggestSub(f.acc, f.to) };
     };
-    draw();
+    draw(); read(); const antes = isNew ? null : build();
     $('#us', sh).onclick = () => {
-      read(); const x = build(); if (!x.id) delete x.id; if (!x.desc) delete x.desc;
+      read(); const x = build(); if (!x.id) delete x.id; if (antes) respeta(t.id, x, antes); if (isNew && !x.desc) delete x.desc;
       const errs = C.validateTx(S, x);
       if (errs.length) return $('#ue', sh).textContent = errs[0];
       if (isNew) { const saved = C.addTx(S, x); closeSheet(); rerender(); toast(`${USD_OPS[op]} de US$${(+x.usd).toFixed(2)} guardada`, () => { C.deleteTx(S, saved.id); rerender(); }); }
-      else { C.updateTx(S, t.id, { ...x, ...(x.kind !== t.kind || x.cur !== t.cur ? {} : {}) }); closeSheet(); rerender(); toast('Cambios guardados'); }
+      else { C.updateTx(S, t.id, x); closeSheet(); rerender(); toast('Cambios guardados'); }
     };
     const del = $('#ud', sh);
     if (del) del.onclick = () => { C.deleteTx(S, t.id); closeSheet(); rerender(); toast('Operación eliminada', () => { C.restoreTx(S, t.id); rerender(); }); };

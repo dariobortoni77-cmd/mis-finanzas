@@ -694,7 +694,8 @@ export function cardStatus(s, accId, date = todayStr()) {
   for (const t of txs) if (t.kind === 'gasto' && t.acc === accId && t.msi > 1) for (const x of msiSchedule(acc, t)) schedule.push({ ...x, t });
   for (const m of acc.msiPrev || []) if (m.left > 0 && m.monthly > 0) for (const x of prevMsiSchedule(acc, m)) schedule.push({ ...x, prev: m });
   const debtAt = d => -(balances(s, d)[accId] || 0);
-  const unbilled = d => r2(schedule.filter(x => x.cut > d).reduce((a, x) => a + x.amt, 0));
+  // Lo que compraste a meses después de d aún no era deuda ese día: restarlo borraría lo que ya debías
+  const unbilled = d => r2(schedule.filter(x => x.cut > d && !(x.t && x.t.date > d)).reduce((a, x) => a + x.amt, 0));
   const debt = r2(debtAt(date));
   const known = !!acc.cutDay;
   const cut = lastCut(acc, date), nCut = nextCut(acc, date);
@@ -718,10 +719,11 @@ export function cardStatus(s, accId, date = todayStr()) {
   };
 }
 
-// Tu banco cambió las fechas: lo que ya había cortado conserva las suyas. corrige: estaban mal escritas y se recalcula todo
+// Tu banco cambió las fechas: lo que ya había cortado conserva las suyas. corrige: las de hoy estaban mal escritas; los cambios anteriores del banco sí ocurrieron y se quedan.
+// Si al corregir quedan las mismas que antes del último cambio, ese cambio nunca existió
 export function cambiaFechas(s, accId, cutDay, payDay, date = todayStr(), corrige = false) {
   const a = accById(s, accId); if (a.cutDay === cutDay && a.payDay === payDay) return;
-  if (corrige) delete a.ciclos;
+  if (corrige) { const l = [...(a.ciclos || [])]; while (l.length && l.at(-1).cutDay === cutDay && l.at(-1).payDay === payDay) l.pop(); if (l.length) a.ciclos = l; else delete a.ciclos; }
   else if (a.cutDay && a.payDay && a.ciclos?.at(-1)?.hasta !== date) a.ciclos = [...(a.ciclos || []), { hasta: date, cutDay: a.cutDay, payDay: a.payDay }];
   a.cutDay = cutDay; a.payDay = payDay;
 }
@@ -906,7 +908,7 @@ export function updateTx(s, id, patch) {
   const before = { ...t }; delete before.hist;
   const at = now();
   t.hist = [...(t.hist || []), { at, before }];
-  Object.assign(t, patch, { upd: at });
+  Object.assign(t, patch, { upd: at }); for (const k of Object.keys(patch)) if (patch[k] === undefined) delete t[k]; // lo que se manda vacío se quita: elegir "de contado" borra los meses
   if ('amt' in patch) t.amt = r2(t.amt);
   s.log.push({ at: Date.now(), op: 'edición', id });
   return t;

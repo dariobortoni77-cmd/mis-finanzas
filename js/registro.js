@@ -59,16 +59,18 @@ export function arma(s, b) {
 // ---------- Dividir entre categorías ----------
 // Cada parte es un gasto normal con el mismo grupo: así cada categoría recibe lo suyo y el total no se cuenta dos veces
 export const grupo = (s, t) => (t.grp ? C.liveTx(s).filter(x => x.grp === t.grp) : [t]);
+export function partesMal(total, l) {
+  if (l.length < 2) return 'Escribe al menos dos partes.'; if (l.some(p => !(p.amt > 0) || !p.cat)) return 'Cada parte necesita categoría y un monto mayor a cero.'; if (new Set(l.map(p => p.cat)).size < l.length) return 'Repetiste una categoría.';
+  const suma = r2(l.reduce((a, p) => a + r2(p.amt), 0)); return suma !== r2(total) ? `Las partes suman $${suma.toLocaleString('es-MX')} y el gasto es de $${r2(total).toLocaleString('es-MX')}.` : null;
+}
 export function divide(s, id, partes) {
   const t = s.tx.find(x => x.id === id && !x.del), l = (partes || []).filter(p => p.amt); if (!t || t.kind !== 'gasto') return { errs: ['Solo se dividen gastos.'] };
-  if (t.recur) return { errs: ['Es el pago de un gasto fijo: no se puede dividir.'] }; if (t.grp && grupo(s, t).length > 1) return { errs: ['Ya está dividido.'] }; if (l.length < 2) return { errs: ['Escribe al menos dos partes.'] };
-  if (l.some(p => !(p.amt > 0) || !p.cat)) return { errs: ['Cada parte necesita categoría y un monto mayor a cero.'] }; if (new Set(l.map(p => p.cat)).size < l.length) return { errs: ['Repetiste una categoría.'] };
-  const suma = r2(l.reduce((a, p) => a + r2(p.amt), 0)); if (suma !== r2(t.amt)) return { errs: [`Las partes suman $${suma.toLocaleString('es-MX')} y el gasto es de $${r2(t.amt).toLocaleString('es-MX')}.`] };
+  if (t.recur) return { errs: ['Es el pago de un gasto fijo: no se puede dividir.'] }; if (t.grp && grupo(s, t).length > 1) return { errs: ['Ya está dividido.'] }; const mal = partesMal(t.amt, l); if (mal) return { errs: [mal] };
   const grp = 'g' + C.uid(), { id: _, ts, upd, hist, imp, rev, src, fotos, orig, ess, ...base } = t, prop = p => (orig ? { orig: { ...orig, amt: r2(orig.amt * p.amt / t.amt) } } : {});
-  const antes = { ...t }; C.updateTx(s, id, { amt: r2(l[0].amt), cat: l[0].cat, grp, ...prop(l[0]) }); const nuevos = l.slice(1).map(p => C.addTx(s, { ...base, amt: r2(p.amt), cat: p.cat, grp, ...prop(p) }));
+  const antes = { ...t }; C.updateTx(s, id, { amt: r2(l[0].amt), cat: l[0].cat, grp, ...prop(l[0]) }); const nuevos = l.slice(1).map(p => C.addTx(s, { ...base, amt: r2(p.amt), cat: p.cat, grp, de: id, ...prop(p) }));
   return { grp, ids: [id, ...nuevos.map(x => x.id)], deshace: () => { for (const x of nuevos) C.deleteTx(s, x.id); C.updateTx(s, id, { amt: antes.amt, cat: antes.cat, grp: null, orig: antes.orig || null }); } };
 }
-export function une(s, id) { const t = s.tx.find(x => x.id === id && !x.del), l = t ? grupo(s, t) : []; if (l.length < 2) return false; const q = l.find(x => x.imp || x.fotos?.length) || t, sm = f => r2(l.reduce((a, x) => a + f(x), 0)); C.updateTx(s, q.id, { amt: sm(x => x.amt), grp: null, cat: t.cat, ...(q.orig ? { orig: { ...q.orig, amt: sm(x => x.orig?.amt || 0) } } : {}) }); for (const x of l) if (x.id !== q.id) C.deleteTx(s, x.id); return q.id; }
+export function une(s, id) { const t = s.tx.find(x => x.id === id && !x.del), l = t ? grupo(s, t) : []; if (l.length < 2) return false; const q = l.find(x => x.imp || x.fotos?.length) || t, sm = f => r2(l.reduce((a, x) => a + f(x), 0)); C.updateTx(s, q.id, { amt: sm(x => x.amt), grp: null, de: null, cat: t.cat, ...(q.orig ? { orig: { ...q.orig, amt: sm(x => x.orig?.amt || 0) } } : {}) }); for (const x of l) if (x.id !== q.id) C.deleteTx(s, x.id); return q.id; }
 
 // ---------- Hacerlo recurrente ----------
 export function repite(s, id, freq) {

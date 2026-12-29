@@ -75,8 +75,8 @@ export async function decryptJSON(dek, box, name) { return JSON.parse(dec.decode
 export const BACKUP_FORMAT = 'mis-finanzas-respaldo';
 const CHECK = 'mis-finanzas:ok';
 export async function makeBackup(state, password) {
-  const salt = rand(16), key = await pbkdf2(password, salt);
-  const body = await seal(key, enc.encode(JSON.stringify({ state })), 'backup');
+  const texto = JSON.stringify({ state }), salt = rand(16), key = await pbkdf2(password, salt); // se copia antes de esperar: una sincronización puede cambiar el estado mientras tanto
+  const body = await seal(key, enc.encode(texto), 'backup');
   const chk = await seal(key, enc.encode(CHECK), 'check');
   return JSON.stringify({ format: BACKUP_FORMAT, v: 2, created: new Date().toISOString(), kdf: { name: 'PBKDF2', hash: 'SHA-256', iter: ITER, salt: b64(salt) }, chk, ...body });
 }

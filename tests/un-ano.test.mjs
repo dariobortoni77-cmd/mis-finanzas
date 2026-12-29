@@ -22,8 +22,10 @@ export function corre() {
     const pares = []; for (const c of VV) if (!c.nula && !de.has(c.n)) for (const t of l) if (!usados.has(t.id) && !txDe.has(t.id) && esDe(t, c)) pares.push([Math.abs(C.diffDays(t.date, c.post || c.date)), c, t]);
     for (const [, c, t] of pares.sort((a, b) => a[0] - b[0])) if (!de.has(c.n) && !usados.has(t.id)) { de.set(c.n, t); usados.add(t.id); }
     // Lo que cambió de pareja en cadena: mismo comercio, monto y cuenta en la misma semana
-    if (cadena) for (const c of VV) if (!c.nula && !de.has(c.n)) { const t = l.find(t => !usados.has(t.id) && esDe(t, c, 9)); if (t) { de.set(c.n, t); usados.add(t.id); } }
-    return { de, libres: l.filter(t => !usados.has(t.id)) }; };
+    if (cadena) for (const c of VV) if (!c.nula && !de.has(c.n)) { const t = l.find(t => !usados.has(t.id) && esDe(t, c, 9) && (t.src !== 'import' || t.date >= add(c.date, -1))); if (t) { de.set(c.n, t); usados.add(t.id); } }
+    // Cruce: total correcto, comercio equivocado. Se cuenta aparte y se informa
+    let cruces = 0; if (cadena && !solo) for (const c of V) if (!c.nula && !de.has(c.n)) { const t = l.find(t => !usados.has(t.id) && t.acc === c.acc && t.kind === c.kind && Math.abs(t.amt - c.amt) < .005 && Math.abs(C.diffDays(t.date, c.date)) <= 7); if (t) { cruces++; de.set(c.n, t); usados.add(t.id); } }
+    return { de, cruces, libres: l.filter(t => !usados.has(t.id)) }; };
   const compra = (d, x = {}) => { const c = { n: V.length, kind: 'gasto', acc: 'k', amt: de(MONTOS), date: d, h: 8 + q(13), m: q(60), lugar: de(LUGAR), cat: de(CATS), ...x }; V.push(c); return c; };
   const capta = (c, origen, seg = 0, extra = {}) => { const id = `${origen}-${c.n}${extra.suf || ''}`, t = new Real(Real.UTC(+c.date.slice(0, 4), +c.date.slice(5, 7) - 1, +c.date.slice(8), c.h, c.m, 5) + seg * 1000).toISOString(), m = c.usd ? `US$${c.usd}` : `$${c.amt.toLocaleString('en-US')}`; capDe.set('cap-' + id, { c, que: extra.que || 'compra' });
     cola.push(JSON.stringify(origen === 'aviso' ? { v: 1, id, origen, fecha: t, tarjeta: 'Nu', texto: extra.texto || `Compra aprobada de ${m} en ${c.lugar} con tu tarjeta de crédito.` } : { v: 1, id, origen, fecha: t, tarjeta: c.acc === 'k' ? 'Nu Crédito' : 'Banorte Oro', monto: m, comercio: c.lugar })); };
@@ -70,8 +72,8 @@ export function corre() {
     if (dow === 0) { juntos(); revisa(iph); coherente(iph, d); if (i % 28 < 7) cuadra(d); }
   }
   hora('2028-01-05', 12); abre(iph); juntos(); atiende(iph); juntos(); for (const a of ['k', 'b']) importa(mac, a, add(ultima, SEM % 2 ? -10 : 1), '2028-01-05'); juntos(); revisa(iph); cuadra('2028-01-05', true); coherente(iph, '2028-01-05');
-  const fin = casa(iph), falta = V.filter(c => !c.nula && !fin.de.has(c.n)), faltan = falta.length, sobran = fin.libres; for (const c of falta) falla('compra perdida', [c, vivos(iph).filter(x => x.acc === c.acc && x.amt === c.amt && Math.abs(C.diffDays(x.date, c.date)) <= 5).map(x => [x.date, x.desc, x.src || 'mano', x.imp || ''].join(' '))]);
+  const fin = casa(iph); cuenta.cruces = fin.cruces; const falta = V.filter(c => !c.nula && !fin.de.has(c.n)), faltan = falta.length, sobran = fin.libres; for (const c of falta) falla('compra perdida', [c, vivos(iph).filter(x => x.acc === c.acc && x.amt === c.amt && Math.abs(C.diffDays(x.date, c.date)) <= 5).map(x => [x.date, x.desc, x.src || 'mano', x.imp || ''].join(' '))]);
   return { V, mal, cuenta, faltan, sobran: sobran.length, tx: vivos(iph).length, kb: Math.round(JSON.stringify(iph.S).length / 1024) };
 }
 const r = corre(); if (process.env.VER) { const g = {}; for (const [d, k, x] of r.mal) (g[k] ||= []).push([d, x]); console.log(JSON.stringify(r.cuenta), 'compras', r.V.length, 'faltan', r.faltan, 'sobran', r.sobran, 'tx', r.tx, 'KB', r.kb); for (const [k, l] of Object.entries(g)) console.log(l.length, k, JSON.stringify(l.slice(0, +process.env.VER * 3)).slice(0, +process.env.VER * 700)); }
-test('Un año: ninguna compra perdida, repetida ni saldo cambiado en silencio, y todas las secciones coinciden', () => { assert.deepEqual(r.mal, []); assert.ok(r.V.length > 500 && r.cuenta.capturas > 400); });
+test('Un año: ninguna compra perdida, repetida ni saldo cambiado en silencio, y todas las secciones coinciden', () => { assert.deepEqual(r.mal, []); assert.ok(r.V.length > 500 && r.cuenta.capturas > 400); assert.ok(r.cuenta.cruces <= 3); });

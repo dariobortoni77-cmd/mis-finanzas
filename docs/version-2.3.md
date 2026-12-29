@@ -111,6 +111,29 @@ Revisó el reparto responsable, la sincronización y su unión. Encontró 2 fall
 | No se avisaba el déficit si el ingreso cubría un compromiso | Se avisa |
 | "Vendimos" se leía como gasto | Es una venta |
 
-**Sin corregir, poco frecuentes:** editar menos de cinco segundos después de restaurar puede no dejar aviso si el otro dispositivo cambia lo mismo (3 de 3,000 historias al azar). Si los dos borran lo mismo y uno lo recupera, el borrado puede ganar sin aviso (4 de 1,500). Ninguno cambia montos de movimientos.
+## Segunda y tercera vuelta de la revisión
+El mismo revisor comprobó que cada caso falla con el código anterior y pasa con el nuevo, y volvió a buscar fallas. Todo quedó corregido, con su caso en `tests/revision-final-23b.test.mjs`, `tests/fechas-tarjeta.test.mjs` y los casos 19 y 20 de `tests/sincronizacion-navegador.mjs`.
 
-Estas correcciones se probaron con los casos del revisor y 7,151 planes al azar, pero no tuvieron otra revisión independiente.
+| Falla | Desde | Ahora |
+|---|---|---|
+| Comprar a meses después del corte escondía lo que ya debías de ese corte: ni aviso ni vencido | 2.2.1 | Se sigue pidiendo completo y en su fecha |
+| Al cambiar las fechas de una tarjeta, un pago abierto cambiaba de día, se callaba o aparecía como vencido sin serlo | 2.2.1 | Lo que ya cortó conserva su fecha; todas las pantallas leen `pagoTarjeta` |
+| Con compras a meses, ese cambio desaparecía una mensualidad y subía "Disponible" | 2.2.1 | No desaparece ninguna |
+| "No, de contado" no quitaba los meses | 2.2.1 | Los quita |
+| Editar la nota de una operación en dólares o una posición regresaba lo que cambió el otro dispositivo | 2.2.1 | Lo que no tocaste se respeta |
+| Lo aprobado para tu fondo se ofrecía otra vez, o pagar directo desde inversión no usaba lo apartado | 2.3 | Se cuenta una vez |
+| Con meses irregulares o un gasto anual, "Mi camino" proyectaba el mes típico | 2.3 | Usa el promedio y lo dice |
+| "Mi camino" no avisaba de inflación, precios o saldos vencidos | 2.3 | El resultado es provisional |
+
+**Cambiar las fechas de una tarjeta.** La app pregunta si tu banco las cambió o si las habías escrito mal. Corregir cambia solo las fechas de hoy; los cambios anteriores del banco se quedan. Si vuelves a las fechas de antes, el último cambio se borra. El primer corte con fechas nuevas es el siguiente al día en que lo registras: confírmalo con tu estado de cuenta. Los cambios hechos con versiones anteriores no tienen historia.
+
+**Sin corregir, a propósito:**
+- Editar menos de cinco segundos después de restaurar, si el otro dispositivo tocó el mismo dato: queda el más reciente y no se avisa. Puede ser el monto de un fijo o un presupuesto, no un saldo ni un movimiento.
+- Los dos borran el mismo movimiento y uno lo recupera: si el otro lo borró después, desaparece en los dos y el saldo cambia sin aviso. Se recupera de la copia automática o registrándolo otra vez. Los dos dispositivos siempre terminan iguales.
+- Si te reembolsan completa una compra a meses, sus mensualidades futuras se siguen restando de la deuda y "Disponible" sale más alto (igual que en la 2.2.1). Mientras se corrige, cambia esa compra a "No, de contado".
+- Dos dispositivos que importan el mismo estado de cuenta sin sincronizar antes pueden duplicar movimientos. Sincroniza antes de importar.
+- Un plan ajustado a mano se recalcula si llega un cambio antes de aprobarlo. Lo avisa.
+- Un plazo ya vencido no cuenta como disponible hasta que edites la cuenta.
+- Las ventas registradas dentro de la cuenta de tu negocio cuentan como ingreso (igual que en la 2.2.1). Registra solo lo que te paga.
+
+El revisor comprobó también estas correcciones y no encontró fallas nuevas.

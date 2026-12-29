@@ -1,6 +1,6 @@
 # Registro rápido
 
-Rama `registro-rapido`, desde `candidata-2.3` y unida a `captura-gastos`. No es parte de la 2.3. El diseño es provisional.
+Ramas `registro-rapido` y `bandeja-pendientes`, desde `candidata-2.3` y unidas al trabajo de captura de Infraestructura. No es parte de la 2.3. El diseño es provisional.
 
 ## Los tres pasos
 1. **Monto.** Teclado propio, visible desde que se abre. Gasto, pesos, fecha y hora de hoy ya puestos.
@@ -33,17 +33,29 @@ Comercio, nota, hora, fecha, etiquetas, tipo, indispensable u opcional, fotos, d
 - **Sugerencias:** solo con dos casos o más y mayoría. Muestran cuántos ("3 de 4") y nunca se aplican solas.
 - **Fotos:** se reducen y se cifran con la llave de la bóveda, solo en este dispositivo. **No se sincronizan ni van en el respaldo.** Solo imágenes; no PDF.
 
-## Por confirmar
-Inicio muestra una línea: "3 movimientos por confirmar · $2,425". Suma solo gastos con monto en pesos. Al abrirla: Confirmar, Completar, Descartar, y "Es la misma" o "Son dos compras" si se parece a otra. Nada cambia saldos antes de confirmar.
+## Movimientos por confirmar
+Inicio muestra una línea discreta: "3 movimientos por confirmar". Al abrirla hay dos grupos:
 
-El formato, los parecidos y la entrega son de `captura.js`, `parecidos.js` y `captura-entrega.js` (Infraestructura). `pendientes.js` solo los junta con lo que deja una importación.
+- **Claros:** tienen comercio, monto, cuenta y categoría, y no se parecen a otro. Se confirman juntos o uno por uno.
+- **Necesitan tu revisión:** falta un dato, la categoría es dudosa, está en otra moneda o se parece a uno que ya existe.
 
-Si la captura ya trae monto y cuenta, basta elegir la categoría: un toque dentro de la pantalla de completar.
+Cada uno muestra comercio, monto, fecha, hora, tarjeta, origen, categoría sugerida con su razón ("así lo elegiste 3 de 4 veces") y lo que falta. Se puede confirmar, editar, dividir, descartar y deshacer.
+
+| Regla | Cómo se cumple |
+|---|---|
+| No cambia saldos | Nada entra a tus cuentas hasta que confirmas |
+| Efecto por separado | "Tu disponible hoy, sin contarlos" y "Si confirmaras todos". Se calcula en una copia |
+| Sin descontar dos veces | Los posibles duplicados no se suman al efecto, y la pantalla lo dice |
+| Dividir | Las partes deben sumar el total; si una falla, no se guarda ninguna |
+| Aprender | Solo la categoría de ese comercio exacto, y solo cuando tú la eliges. Con historial contradictorio, pregunta. Nunca toca tus límites |
+
+**Falla encontrada y corregida:** si dividías un gasto en un dispositivo y lo editabas entero en otro, al sincronizar quedaban el total y las partes. Ahora queda una sola versión.
+
+El formato, los parecidos y la entrega son de Infraestructura (`captura.js`, `parecidos.js`, `captura-entrega.js`). Esta rama parte de su versión `710e863` y modifica `captura.js`, `sync.js`, `registro.js`, `pendientes.js` y `registro-ui.js`.
 
 ## Falta
-- La instrucción del usuario para esta bandeja llegó cortada en "Al abrirlo". Lo de arriba es una base, no lo definitivo.
 - Safari, iPhone real, Apple Pay y el atajo real.
 - Unir con la rama de crecimiento. La sincronización de la 2.3 ya está incluida.
 
 ## Pruebas
-`tests/registro.test.mjs`, `tests/registro-navegador.mjs`, `tests/captura.test.mjs`, `tests/captura-navegador.mjs`.
+`tests/bandeja.test.mjs`, `tests/registro.test.mjs`, `tests/registro-navegador.mjs`, `tests/captura.test.mjs`, `tests/captura-navegador.mjs`.

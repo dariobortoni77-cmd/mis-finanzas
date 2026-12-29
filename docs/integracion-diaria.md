@@ -3,7 +3,7 @@
 29 de diciembre de 2026. Rama `integracion-diaria`. **Sin publicar. No cambia la candidata 2.3.** Todo con datos inventados y en Chromium, no en un iPhone.
 
 ## Qué une
-`candidata-2.3` + registro rápido + bandeja de pendientes + captura automática + resumen al abrir, avisos y calendario + `fechas-tarjeta` (una sola lectura de cuánto y cuándo pagar).
+`candidata-2.3` (24756c2, sin modificarla) + registro rápido + `bandeja-pendientes` (06ca080) + captura automática + resumen al abrir, avisos y calendario + `fechas-tarjeta` (una sola lectura de cuánto y cuándo pagar).
 
 ## Un año con iPhone y Mac
 `tests/un-ano.test.mjs`: una persona inventada, unas 660 compras. Un registro aparte sabe la verdad de cada una y al final se comparan. Incluye Apple Pay, avisos de Nu, registro a mano, efectivo, compras idénticas, importación mensual con y sin traslape, devoluciones, cancelaciones, rechazos, meses, dólares, cambio de fechas en las dos tarjetas, nueve días sin conexión, respuestas perdidas, una Mac en la 2.2.1 durante tres meses, restaurar un respaldo y una ausencia de siete semanas.
@@ -24,14 +24,18 @@ Comprueba cada mes: cada compra está una sola vez, los saldos cuadran, recibir 
 Norte nunca quita un movimiento por su cuenta: pregunta y se puede deshacer.
 
 ## Resultado
-| | Años simulados | Compras omitidas por año | Repetidas por año |
-|---|---|---|---|
-| Importador de la candidata | 12 | 7 a 19 | 14 a 21 |
-| **Con la corrección** | 40, diez de ellos con la Mac en la 2.2.1 | **0** | **0** |
+| | Años simulados | Omitidas por año | Repetidas por año | Con el comercio de otra, monto correcto |
+|---|---|---|---|---|
+| Importador de la candidata | 12 | 0 a 3 | 2 a 12 | 6 a 15 |
+| **Con la corrección** | 36, diez de ellos con la Mac en la 2.2.1 | **0** | **0** | 1 en total |
 
-La simulación es más dura que la vida real: pocos comercios y montos que se repiten mucho. Sirve para comparar, no para decir cuántos errores tienes hoy. En la columna de arriba, algunas omitidas y repetidas son la misma compra con otra fecha; los saldos finales tampoco cuadraban en 11 de los 12.
+Con el importador de la candidata, los saldos finales no cuadraban en ninguno de los 12. Con la corrección cuadran en los 36.
 
-También pasan los 54 archivos de pruebas que ya existían y las 12 de pantalla, entre ellas la actualización desde la 2.2.1.
+La simulación es más dura que la vida real: pocos comercios y montos que se repiten mucho. Sirve para comparar, no para decir cuántos errores tienes hoy.
+
+**Una sola fuente por tarjeta.** Con Apple Pay y avisos de Nu a la vez, Norte preguntó "¿es la misma?" unas 200 veces en el año. Con una sola fuente casi desaparecen.
+
+También pasan los 55 archivos de pruebas unitarias y los 12 de pantalla sobre la unión, entre ellos la actualización desde la 2.2.1.
 
 ## Cómo se guarda
 - La pareja entre un renglón del banco y tu gasto va aparte (`lig-…` en `review`), no dentro del gasto: así no pisa una corrección hecha en el otro dispositivo. La 2.2.1 la ignora y la conserva.
