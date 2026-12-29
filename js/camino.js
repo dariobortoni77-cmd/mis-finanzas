@@ -17,11 +17,17 @@ export const AVISO = 'Son cuentas con supuestos, no una promesa. Los rendimiento
 export const conf = s => { const c = R.cfg(s, 'camino') || {}; return { base: c.base === 'patrimonio' ? 'patrimonio' : 'neto', varPct: c.varPct ?? null, varFav: c.varFav ?? null, nac: /^\d{4}-\d\d$/.test(c.nac || '') ? c.nac : null, disfruta: c.disfruta > 0 ? Math.min(100, c.disfruta) : 0, esc: c.esc || {}, metas: c.metas || [] }; };
 export const guarda = (s, x) => R.setCfg(s, 'camino', { ...(R.cfg(s, 'camino') || {}), ...x });
 
+// Las ventas y gastos dentro de tu negocio no son tuyos: cuenta solo lo que te pagas y registras como ingreso personal. Los saldos personales no cambian
+export const AVISO_NEGOCIO = 'Las ventas y gastos dentro de tu negocio no se cuentan. Si una transferencia del negocio fue tu pago, bórrala y registra dos movimientos del mismo monto: un ingreso "Negocio – sueldo" en tu cuenta y un gasto en la del negocio. Así tus saldos quedan igual y no se cuenta dos veces.';
+export function soloPersonal(s) { const n = new Set(s.accounts.filter(a => a.block === 'negocio').map(a => a.id)), va = t => !(['ingreso', 'gasto', 'reembolso'].includes(t.kind) && n.has(t.acc)); return n.size && !s.tx.every(va) ? { ...s, tx: s.tx.filter(va) } : s; }
+// Solo hace falta avisarlo si pasas dinero del negocio a tus cuentas: puede ser tu pago o una devolución, y la app no lo sabe
+export const avisoNegocio = (s0, s) => (s !== s0 && s0.tx.some(t => !t.del && t.kind === 'transfer' && t.sub !== 'negocio_dev' && C.blockOf(s0, t.acc) === 'negocio' && C.blockOf(s0, t.to) !== 'negocio') ? [AVISO_NEGOCIO] : []);
+
 // ---------- Cuánto sumas al mes ----------
 // Mitad más floja, mes típico y mitad más fuerte de TUS meses completos. Lo de una sola vez no cuenta: no se puede proyectar.
 // Lo que se junta en años es el promedio, no el mes típico: con meses malos o un gasto anual, el típico promete de más. Se usa el menor de los dos
 const mitades = l => { const a = l.slice().sort((x, y) => x - y), n = a.length, h = Math.max(1, Math.floor(n / 2)), m = n >> 1, prom = z => r2(sum(z) / z.length), tipico = r2(n % 2 ? a[m] : (a[m - 1] + a[m]) / 2), promedio = prom(a); return { cons: prom(a.slice(0, h)), base: Math.min(tipico, promedio), fav: prom(a.slice(-h)), tipico, promedio, irregular: tipico - promedio > Math.abs(tipico) * .1 }; };
-export function ahorroMensual(s, base = 'neto', asOf = todayStr(), h = B.record(s, asOf)) {
+export function ahorroMensual(s, base = 'neto', asOf = todayStr(), h = B.record(soloPersonal(s), asOf)) {
   if (!h.months) return { n: 0, why: 'No hay un mes completo registrado: escribe cuánto sumas al mes.' };
   const l = h.rows.map(r => (base === 'patrimonio' ? (m => r2(m.invested + m.direct - m.capOut - sum(m.txs.filter(t => C.blockOf(s, t.acc) === 'patrimonio'), t => t.amt)))(C.monthStats(s, r.ym)) : r2(r.income - r.expense)));
   return { n: h.months, ...mitades(l), rows: h.rows.map((r, i) => ({ ym: r.ym, v: l[i] })), poco: h.months < B.MIN_MONTHS, extra: h.extra, why: base === 'patrimonio' ? 'Lo que de verdad llegó a tu capital cada mes.' : 'Tus ingresos que se repiten menos tus gastos, mes por mes.' };
@@ -77,7 +83,8 @@ export function supuestos(s, { asOf = todayStr(), base = conf(s).base } = {}) {
   }
   if (!ah.n && Object.values(c.esc).every(u => u?.aporte == null)) falta.push(ah.why); else if (ah.poco) falta.push(`Solo hay ${ah.n} ${ah.n === 1 ? 'mes completo' : 'meses completos'}: tu ahorro mensual todavía no es confiable.`);
   if (ah.irregular && c.esc.base?.aporte == null) falta.push(`Tus meses cambian mucho: en uno típico te quedan ${T.pesos(ah.tipico)}, pero el promedio es ${T.pesos(ah.promedio)}. Se usa el promedio.`);
-  const viejos = facts(s, { asOf }).filter(x => ['inflacion', 'precio', 'saldo'].includes(x.area) && ['desactualizado', 'contradictorio'].includes(x.state) && (x.area === 'inflacion' || x.weight > 0)); if (viejos.length) falta.push(`Datos por actualizar: ${viejos.slice(0, 3).map(x => x.what).join(', ')}${viejos.length > 3 ? ` y ${viejos.length - 3} más` : ''}.`);
+  const viejos = facts(s, { asOf }).filter(x => ['inflacion', 'precio', 'saldo'].includes(x.area) && ['desactualizado', 'contradictorio'].includes(x.state) && (x.area === 'inflacion' || x.weight > 0) && !(x.area === 'saldo' && C.blockOf(s, x.id.slice(6)) === 'negocio')); if (viejos.length) falta.push(`Datos por actualizar: ${viejos.slice(0, 3).map(x => x.what).join(', ')}${viejos.length > 3 ? ` y ${viejos.length - 3} más` : ''}.`);
+  falta.push(...avisoNegocio(s, soloPersonal(s)));
   if (infl == null) falta.push('La inflación anual: sin ella no se puede decir cuánto compraría ese dinero.');
   falta.push(...rinde.base.falta); if (lay.estimated) falta.push('El precio de alguna inversión: se usó su costo.');
   falta.push(...cara.falta); if (rinde.base.variable > 0 && c.varPct > 0) falta.push('El impuesto al vender tus inversiones: depende de tu caso y no se descuenta.');

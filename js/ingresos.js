@@ -5,11 +5,7 @@ import * as X from './camino.js';
 import { proyecta, enTexto, saldo } from './tiempo.js';
 const { r2, todayStr } = C, pos = n => Math.max(0, n), sum = (l, f = x => x) => r2(l.reduce((t, x) => t + (f(x) || 0), 0)), med = l => { const a = l.slice().sort((x, y) => x - y), m = a.length >> 1; return a.length ? (a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2) : null; }, $ = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('es-MX', { maximumFractionDigits: 0 });
 
-// Las ventas y gastos dentro de tu negocio no son tuyos: cuenta solo lo que te pagas y registras como ingreso personal. Los saldos personales no cambian
-export const AVISO_NEGOCIO = 'Las ventas y gastos dentro de tu negocio no se cuentan. Lo que te pagas solo cuenta si lo registras como "Negocio – sueldo" o "Negocio – utilidades".';
-export function soloPersonal(s) { const n = new Set(s.accounts.filter(a => a.block === 'negocio').map(a => a.id)), va = t => !(['ingreso', 'gasto', 'reembolso'].includes(t.kind) && n.has(t.acc)); return n.size && !s.tx.every(va) ? { ...s, tx: s.tx.filter(va) } : s; }
-// Solo hace falta avisarlo si pasas dinero del negocio a tus cuentas: puede ser tu pago o una devolución, y la app no lo sabe
-export const avisoNegocio = (s0, s) => (s !== s0 && s0.tx.some(t => !t.del && t.kind === 'transfer' && t.sub !== 'negocio_dev' && C.blockOf(s0, t.acc) === 'negocio' && C.blockOf(s0, t.to) !== 'negocio') ? [AVISO_NEGOCIO] : []);
+export const { AVISO_NEGOCIO, soloPersonal, avisoNegocio } = X;
 export function analiza(s0, asOf = todayStr()) {
   const s = soloPersonal(s0);
   const h = B.record(s, asOf), z = B.situation(s, asOf), n = h.months, falta = avisoNegocio(s0, s); if (!n) return { n: 0, fuentes: [], falta: ['Falta un mes completo con ingresos.', ...falta] };
@@ -19,7 +15,7 @@ export function analiza(s0, asOf = todayStr()) {
   let crece = null; if (n >= B.GOOD_MONTHS) { const k = n >> 1, semanal = s.recurring.find(r => r.active && !r.del && r.kind === 'ingreso' && r.freq === 'weekly' && h.main?.name === r.cat), ps = semanal ? h.rows.filter(r => !r.empty).map(r => { const c = C.occurrences({ ...semanal, start: null }, r.ym + '-01', C.monthEnd(r.ym)).length; return r.income / c; }) : inc, a = med(ps.slice(0, k)), b = med(ps.slice(-k)); crece = { antes: r2(a), ahora: r2(b), pct: a > 0 ? r2((b / a - 1) * 100) : null, porPago: !!semanal, meses: k }; }
   const sinPrincipal = h.main ? r2(sum(h.sources, x => x.avg) - h.main.avg) : 0, need = z.need, hueco = need == null ? null : pos(r2(need - sinPrincipal)), liquido = pos(r2(sum(z.lay.rows.filter(r => r.liquid && r.block !== 'negocio'), r => r.amt) - z.lay.debt)); // lo que debes no te sostiene
   const ah = X.ahorroMensual(s, 'neto', asOf, h);
-  return { n, fuentes, principal: h.main, tipico: mid, bajo: Math.min(...inc), alto: Math.max(...inc), varia, extra: h.extra, crece, dependencia: h.main ? { nombre: h.main.name, pct: tot > 0 ? h.main.avg / tot * 100 : 0, quedaria: sinPrincipal, hueco, meses: hueco > 0 ? r2(liquido / hueco) : null } : null, ahorro: { ...ah, tasa: mid > 0 ? r2(ah.base / mid * 100) : null, maximo: need == null ? null : r2(mid - need) }, falta };
+  return { n, fuentes, principal: h.main, tipico: mid, promedio: r2(sum(inc) / inc.length), bajo: Math.min(...inc), alto: Math.max(...inc), varia, extra: h.extra, crece, dependencia: h.main ? { nombre: h.main.name, pct: tot > 0 ? h.main.avg / tot * 100 : 0, quedaria: sinPrincipal, hueco, meses: hueco > 0 ? r2(liquido / hueco) : null } : null, ahorro: { ...ah, tasa: mid > 0 ? r2(ah.base / mid * 100) : null, maximo: need == null ? null : r2(mid - need) }, falta };
 }
 // ---------- Ganar más, gastar menos o rendir más ----------
 // Mismo esfuerzo en pesos al mes para las dos primeras; un punto de rendimiento para la tercera. impuestoPct: el que tú pagas sobre un ingreso nuevo

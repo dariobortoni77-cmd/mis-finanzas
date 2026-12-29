@@ -55,3 +55,17 @@ Encontró 5 fallas graves y 9 medias en la primera versión. Cada una tiene su c
 
 ## Pruebas
 `tests/revision-57.test.mjs`, `tests/acelera.test.mjs`, `tests/planes.test.mjs`, `tests/revision-crece.test.mjs` y `tests/crecimiento-navegador.mjs`.
+
+## Segunda vuelta de la revisión
+
+El revisor comprobó las correcciones y encontró 4 fallas nuevas y varios hallazgos a medias. Quedaron así, cada uno con su prueba en `tests/revision-57.test.mjs`:
+
+- Graduación resta la tarjeta una sola vez, pide también lo que ya deberías para esa fecha y avisa si cuenta dinero de tus metas. Con ingresos irregulares usa el promedio.
+- "Todas a la vez" suma las comisiones que cobra una cuenta, porque no están en tus gastos.
+- "Mi camino" y "Mi futuro" parten del mismo ahorro: las ventas y gastos dentro del negocio no cuentan.
+- Sin fondo de emergencia definido no hay "cómodamente" ni "prometedor".
+- La comparación con dejar el dinero en la cuenta usa los días reales de la promoción y respeta el tope.
+- El aviso sobre el pago del negocio explica cómo registrarlo sin cambiar los saldos.
+- El negocio ya permite escribir cuánto capital recuperas al cerrar.
+
+Límites: un saldo que nunca se comparó con el banco no genera aviso; no se probó en Safari ni en un iPhone.
