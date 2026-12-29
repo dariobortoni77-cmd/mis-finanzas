@@ -2,6 +2,8 @@
 // Cada subida deja una copia en el historial del repositorio, así que subir solo lo nuevo evita que crezca.
 // Es seguro porque unir es repetible: aplicar dos veces los cambios, o sobre una base más nueva, da lo mismo. Si no da exacto, se sube completo.
 import { merge, open, seal, same } from './sync.js';
+// Interruptor de los controles. false: no se ofrece ni se anuncia nada. Si otro dispositivo ya lo activó, regresar siempre se puede
+export const CONTROLES = false;
 export const MARCA = 'dos', CAMBIOS = 'finanzas.cambios.json';
 const LISTAS = ['tx', 'accounts', 'recurring', 'goals', 'review'], PLATA = ['refs', 'reserves', 'products', 'plans', 'limits', 'cards', 'insts', 'journal'];
 const J = JSON.stringify, nuevos = (a, b, k = x => x.id) => { const m = new Map((b || []).map(x => [k(x), J(x)])); return (a || []).filter(x => m.get(k(x)) !== J(x)); }, llave = l => l.at + '|' + l.op + '|' + l.id;
@@ -20,12 +22,12 @@ export async function sincroniza(store, local, key, salt) {
   for (let i = 0; i < 4; i++) {
     const [b, c] = await store.getDos(aparte); let base = null, remoto = null, suma = 0, m = local;
     if (b) { base = await open(b.text, key); remoto = base; if (c && esCompacto(b.text)) { const x = await open(c.text, key); suma = x.de === b.sha ? x.suma || 0 : 0; /* con base nueva la cuenta empieza de cero */ remoto = junta(base, x.s); } m = merge(local, remoto); }
-    if (b && esCompacto(b.text) && same(m, remoto)) return { state: m, pushed: false };
+    if (b && esCompacto(b.text) && same(m, remoto)) return { state: m, pushed: false, compacto: true };
     let r = null, d = b && esCompacto(b.text) ? diferencia(base, m) : null;
     if (d) { let t = await seal({ suma: 0, de: b.sha, s: d }, key, salt, true); suma += t.length; if (suma <= b.text.length * 1.5) { t = await seal({ suma, de: b.sha, s: d }, key, salt, true); r = await aparte.put(t, c?.sha); } }
     // Al juntar todo en la base no se borra el archivo de cambios: otro dispositivo pudo escribir ahí en este momento
     if (!r) r = await store.put(await seal(m, key, salt, MARCA), b?.sha);
-    if (!r.conflict) return { state: m, pushed: true }; local = m;
+    if (!r.conflict) return { state: m, pushed: true, compacto: true }; local = m;
   }
   throw new Error('Otro dispositivo está guardando al mismo tiempo. Intenta de nuevo.');
 }
@@ -41,7 +43,8 @@ export function falta(s, { dispositivos, respaldo, ahora = Date.now() }) {
   if (!(respaldo > 0) || ahora - respaldo > 7 * DIA || respaldo > ahora) l.push('Crea primero un respaldo reciente.'); return l;
 }
 const lee = async (store, key) => { const b = await store.read(store.path); if (!b) return null; const s = await open(b.text, key); if (!esCompacto(b.text)) return { b, s }; const c = await store.read(CAMBIOS); return { b, s: c ? junta(s, (await open(c.text, key)).s) : s }; };
-const incluye = (todo, parte) => same(merge(parte, todo), todo);
+// Unir ordena el registro de cambios: se compara ya ordenado, para no confundir otro orden con algo que falta
+const incluye = (todo, parte) => same(merge(parte, todo), merge(todo, JSON.parse(J(todo))));
 // Activa, vuelve a descargar todo sin copia en memoria y comprueba que está completo. Si no, regresa al formato anterior
 export async function activa(store, local, key, salt, o) {
   const f = falta(local, o); if (f.length) return { errs: f }; const r = await sincroniza(store, local, key, salt), x = await lee(store, key).catch(e => { if (/conexión|GitHub/.test(e.message)) throw e; return null; });

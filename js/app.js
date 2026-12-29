@@ -2,6 +2,7 @@ import * as C from './core.js';
 import * as F from './fijos.js';
 import { parse, learn } from './parser.js';
 import * as Sync from './sync.js';
+import * as Compacto from './compacto.js';
 import * as Inbox from './inbox.js';
 import * as Importer from './importer.js';
 import * as V from './vault.js';
@@ -186,6 +187,7 @@ async function syncRun() {
     const store = new Sync.GitHubStore(c);
     let inbox = { files: [], comments: [] };
     if (ATAJO_ON) try { inbox = await pullInbox(store, c); } catch (e) { /* la bandeja no debe frenar la sincronización */ }
+    if (Compacto.CONTROLES && S.setupDone && Compacto.anuncia(S, devId(), devName())) save(true);
     const r = await Sync.syncOnce(store, S, c.key, c.salt);
     if (DEK !== dek || !sameRepo(CFG, c)) return false; // se bloqueó o se desconectó mientras sincronizaba: no se toca nada
     // Solo se borra de la bandeja lo que ya quedó guardado y sincronizado
@@ -193,7 +195,7 @@ async function syncRun() {
     for (const id of inbox.comments) await store.deleteComment(id).catch(() => {});
     // Se une con el estado de ESTE momento: lo registrado mientras se sincronizaba está en S y no en r.state
     if (adoptState(Sync.merge(S, r.state))) save(true);
-    setSyncCfg({ ...CFG, last: Date.now(), err: null, code: null }); NX.edita(false);
+    setSyncCfg({ ...CFG, last: Date.now(), err: null, code: null, dos: !!r.compacto }); NX.edita(false);
     return true;
   } catch (e) {
     if (DEK !== dek || !sameRepo(CFG, c)) return false;
@@ -232,13 +234,52 @@ addEventListener('online', () => { scheduleSync(500); NX.pulso({ forzar: true })
 setInterval(() => { if (!DEK || document.visibilityState === 'hidden') return; NX.pulso(); }, 60000);
 const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; };
 
+// ---------- Guardado compacto en GitHub (apagado: js/compacto.js, CONTROLES) ----------
+const devId = () => { let d = localStorage.getItem('mf-dev-v1'); if (!d) { d = C.uid(); localStorage.setItem('mf-dev-v1', d); } return d; };
+const devName = () => (/iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Otro dispositivo');
+const compactRow = c => (Compacto.CONTROLES || c.dos ? `<div class="list" style="margin-top:16px"><button class="item" id="sc"><span class="tx"><b>Guardado compacto</b><span>${c.dos ? 'Activo' : 'Apagado'}</span></span><span class="chev"></span></button></div>` : '');
+// Mientras se cambia el formato no corre otra sincronización de este dispositivo. Lo que registres en ese momento se une al final
+async function compactRun(f) {
+  while (running) await running;
+  const c = CFG, dek = DEK; let out;
+  running = (async () => {
+    try {
+      const r = await f(new Sync.GitHubStore(c), c); if (DEK !== dek || !sameRepo(CFG, c)) return false;
+      if (r.state && adoptState(Sync.merge(S, r.state))) save(true); out = { errs: r.errs || [] }; return true;
+    } catch (e) { out = { errs: [e.code === 'red' || e.name === 'AbortError' ? 'Se cortó la conexión. Tus datos siguen aquí. Intenta de nuevo.' : e.message] }; return false; }
+  })().finally(() => { running = null; });
+  await running; again = false; const ok = await syncNow(); // confirma el formato que quedó de verdad
+  return out ? { ...out, ok, dos: !!CFG?.dos } : null;
+}
+function compactSheet(msg = '', n = null) {
+  const c = syncCfg(), on = !!c.dos, l = Compacto.lectores(S), at = S.settings.lastBackup ? Date.parse(S.settings.lastBackup + 'T00:00:00') : 0;
+  openSheet('Guardado compacto', `<p class="lbl">${on ? 'Está activo. GitHub guarda solo lo que cambia, cifrado igual que siempre.' : 'Cada vez que registras algo, GitHub guarda otra copia completa. Con esto guarda solo lo que cambia. No borra nada y puedes regresar.'}</p>
+    ${on ? '' : `<label class="field"><span>¿En cuántos dispositivos usas Norte?</span><input id="cn" inputmode="numeric" value="${n ?? ''}"></label>
+    <div class="kv"><span>Listos para leerlo</span><span>${l.length ? esc(l.map(x => x.nombre).join(', ')) : 'Ninguno todavía'}</span></div><div class="kv"><span>Último respaldo</span><span>${at ? esc(dShort(S.settings.lastBackup)) : 'Ninguno'}</span></div>`}
+    <div id="ce" role="alert">${msg}</div>
+    <div class="btns" style="margin-top:16px"><button class="btn ${on ? 'sec2' : ''}" id="cg">${on ? 'Regresar al guardado normal' : 'Revisar y activar'}</button></div>
+    <p class="small" style="margin-top:10px">${on ? 'Al regresar, cualquier versión de Norte puede leer tus datos otra vez.' : 'Una versión anterior de Norte no puede leer este guardado: actualiza antes todos tus dispositivos.'}</p>`, sh => {
+    $('#cg', sh).onclick = async () => {
+      const e = $('#ce', sh), b = $('#cg', sh), err = l => { e.innerHTML = l.map(x => `<p class="err">${esc(x)}</p>`).join(''); };
+      if (!navigator.onLine) return err(['Necesitas internet.']);
+      const k = on ? null : num($('#cn', sh).value), o = { dispositivos: k, respaldo: at }; if (!on) { const f = Compacto.falta(S, o); if (f.length) return err(f); }
+      // Confirmar: el primer toque explica, el segundo lo hace
+      if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = on ? 'Sí, regresar' : 'Sí, activar'; e.innerHTML = `<p class="note">${on ? 'Se subirá una copia completa.' : 'Se subirá, se descargará de nuevo y se comparará todo. Si algo no coincide, regresa solo.'}</p>`; return; }
+      b.disabled = true; b.textContent = 'Trabajando…';
+      const r = await compactRun((store, c) => (on ? Compacto.vuelve(store, S, c.key, c.salt) : Compacto.activa(store, S, c.key, c.salt, o))); if (!r) return;
+      if (sh.isConnected && !$('#sheetWrap').hidden) compactSheet(r.errs.length ? r.errs.map(x => `<p class="err">${esc(x)}</p>`).join('') : `<p class="note">${r.dos ? 'Listo. Se comprobó que todo está completo.' : 'Listo. Volviste al guardado normal.'}</p>`, k);
+      toast(r.errs.length ? 'No se cambió' : r.dos ? 'Guardado compacto activo' : 'Guardado normal activo'); rerenderQuiet();
+    };
+  });
+}
 function syncSheet() {
   const c = syncCfg();
   if (c) return openSheet('Sincronización', `
     <p class="lbl">Tus datos se guardan cifrados en tu repositorio privado <b>${esc(c.owner)}/${esc(c.repo)}</b> y se mantienen al día entre tus dispositivos.</p>
     <div class="kv" style="margin-top:14px"><span>Estado</span><span>${c.err ? `<span class="neg">${esc(c.err)}</span>` : c.last ? 'Sincronizado ' + esc(ago(c.last)) : 'Pendiente'}</span></div>
     <div class="btns" style="margin-top:16px"><button class="btn" id="sn">Sincronizar ahora</button><button class="btn sec2" id="sk">Cambiar llave de GitHub</button><button class="btn danger" id="sx">Desconectar este dispositivo</button></div>
-    <p class="small" style="margin-top:10px">Desconectar no borra nada: tus datos se quedan aquí y en GitHub.</p>`, sh => {
+    <p class="small" style="margin-top:10px">Desconectar no borra nada: tus datos se quedan aquí y en GitHub.</p>${compactRow(c)}`, sh => {
+    const sc = $('#sc', sh); if (sc) sc.onclick = () => compactSheet();
     $('#sn', sh).onclick = async () => { $('#sn', sh).disabled = true; $('#sn', sh).textContent = 'Sincronizando…'; const ok = await syncNow(); closeSheet(); toast(ok ? 'Sincronizado' : navigator.onLine ? 'No se pudo sincronizar' : 'Sin internet. Se sincroniza al volver.'); rerenderQuiet(); };
     $('#sk', sh).onclick = () => tokenSheet(c);
     $('#sx', sh).onclick = () => { setSyncCfg(null); closeSheet(); rerenderQuiet(); toast('Este dispositivo ya no se sincroniza'); };

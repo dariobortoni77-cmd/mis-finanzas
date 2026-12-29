@@ -8,8 +8,8 @@ El problema no es el tamaño de tus datos, sino que cada subida deja otra copia 
 
 | Datos | Hoy, por año | Solo comprimir | Guardado compacto |
 |---|---|---|---|
-| 1 año | 1,016 MB | unos 170 MB (estimado) | 7 MB |
-| 3 años | 2,587 MB | unos 550 MB (estimado) | 7 MB |
+| 1 año | 1,016 MB | unos 170 MB (estimado) | 9 MB |
+| 3 años | 2,587 MB | unos 550 MB (estimado) | unos 12 MB (estimado) |
 
 Medido con 8 cambios al día durante 15 días y proyectado a un año, con movimientos inventados sencillos. En uso real será mayor, por precios, notas y renovaciones del archivo base.
 
@@ -25,7 +25,7 @@ Las versiones 2.1, 2.2 y 2.2.1 no pueden leer este formato. Se comprobó que se 
 1. Publicar una versión que lo sepa leer, apagado.
 2. Confirmar que el iPhone y la Mac tienen esa versión, y crear un respaldo.
 3. Activarlo en un dispositivo. El otro lo sigue solo.
-La función `activa` no continúa si falta un respaldo de los últimos 7 días o si algún dispositivo no ha confirmado que lee el formato. Después de activar vuelve a descargar todo y lo compara; si algo no cuadra, regresa sola. `vuelve` deja otra vez un solo archivo que leen la 2.1, 2.2 y 2.2.1. **Faltan los botones y conectar `anuncia` a la app**: es cambio de pantalla y se hará con Desarrollo antes de publicar.
+La función `activa` no continúa si falta un respaldo de los últimos 7 días o si algún dispositivo no ha confirmado que lee el formato. Después de activar vuelve a descargar todo y lo compara; si algo no cuadra, regresa sola. `vuelve` deja otra vez un solo archivo que leen la 2.1, 2.2 y 2.2.1. Los botones ya existen en Plan → Sincronización, con doble confirmación. Están apagados con `CONTROLES = false` en `js/compacto.js`: no se ven y ningún dispositivo se anuncia. Si otro dispositivo ya lo activó, el botón de regresar aparece aunque estén apagados.
 
 Probado: 120 rondas al azar con tres dispositivos, 224 activaciones, 255 regresos y cortes a la mitad. Ningún movimiento perdido. También respaldos viejos restaurados con el formato nuevo y al revés.
 Límite: `vuelve` no impide que otro dispositivo registre después. Si ese dispositivo tiene Norte abierto, su siguiente sincronización sigue el formato que encuentre.
@@ -38,10 +38,17 @@ GitHub, medido durante 15 días simulados y proyectado:
 
 | Datos | Archivo hoy | Por año hoy | Archivo compacto | Por año compacto |
 |---|---|---|---|---|
-| 1 año | 353 KB | 1,016 MB | 59 KB | 7 MB |
-| 5 años | 1,429 KB | 4,158 MB | 314 KB | 7 MB |
-| 10 años | 2,774 KB | 8,085 MB | 626 KB | 7 MB |
-| 20 años | 5,464 KB | 15,938 MB | 1,250 KB | 7 MB |
+| 1 año | 353 KB | 1,016 MB | 64 KB | 9 MB |
+| 5 años | 1,429 KB | 4,158 MB | 314 KB | 15 MB |
+| 10 años | 2,774 KB | 8,085 MB | 626 KB | 20 MB |
+| 20 años | 5,464 KB | 15,938 MB | 1,250 KB | unos 30 MB (estimado) |
+
+### Por qué las proyecciones no coincidían
+
+1. **"1,016", "2,587" y "4,158 MB" son la misma cuenta** con 1, 3 y 5 años de datos: tamaño del archivo por 8 subidas al día. No es un acumulado: es lo que crecería en un año con un archivo de ese tamaño.
+2. **Los "7 MB al año" eran bajos.** Se midieron 15 días y el archivo base se renueva cada 6 a 30 días, según su tamaño: con mucho historial la renovación quedaba fuera. La tabla usa ya un ciclo completo, de renovación a renovación, con 1, 5 y 10 años. Con 20 años la medición no alcanzó a terminar el ciclo.
+3. **Depende de cuántas veces se sube.** Varios registros en menos de 2.5 segundos salen en una subida. Con 3 subidas al día en vez de 8, todo se divide entre 2.7.
+4. **Es una simulación** con movimientos cortos. Notas, precios y estados de cuenta pesan más. El tamaño real solo se conoce mirando tu repositorio, y no se ha hecho.
 
 En el dispositivo, medido en Chromium con el procesador cuatro veces más lento, 1,500 movimientos por año. **No es un iPhone real**, y el límite de Safari puede ser distinto:
 
@@ -80,4 +87,6 @@ Pendiente de Desarrollo al conectarlo: usar `almacen('radar', indexedDB, true)`,
 - `node tests/radar-archivo.test.mjs`
 - Las pruebas encontraron dos errores propios ya corregidos: tras renovar la base se volvía a subir todo completo, y faltaba el módulo en la lista para abrir sin conexión.
 - `node tests/compacto-activar.test.mjs ../version-anterior ...`
+- `node tests/compacto-navegador.mjs`: los botones en la app real, con dos dispositivos y un corte a la mitad.
+- `node tests/respaldos-navegador.mjs ../v1.5 ../v1.6 ...`: respaldos de la 1.5 a la 2.2 restaurados desde la pantalla, activados y regresados. Encontró un error ya corregido: si el registro de cambios venía en otro orden, la comprobación lo tomaba como algo faltante y no dejaba activar. Nunca perdió datos.
 - `node tests/local-comprimido.test.mjs ../version-anterior ...`
