@@ -51,6 +51,7 @@ export function ingest(s, items) {
   return { added, review };
 }
 
-export const pendingReview = s => (s.review || []).filter(r => !r.del).sort((a, b) => a.at - b.at);
+// Una captura confirmada en otro dispositivo ya tiene su movimiento, con el mismo id
+export const pendingReview = s => (s.review || []).filter(r => !r.del && !(r.cap && s.tx.some(t => t.id === r.id && !t.del))).sort((a, b) => a.at - b.at);
 export function dismissReview(s, id) { const r = (s.review || []).find(x => x.id === id); if (r) { r.del = C.now(); r.upd = r.del; } }
 export function restoreReview(s, id) { const r = (s.review || []).find(x => x.id === id); if (r) { delete r.del; r.upd = C.now(); } }
