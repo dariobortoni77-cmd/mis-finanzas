@@ -1,6 +1,7 @@
 import { guardedFetch } from './net.js';
 import { intact } from './diario.js';
 import { STAMP_KEYED, keyFloor } from './core.js';
+import { MARCA, esCompacto, sincroniza } from './compacto.js';
 import { uneTx } from './unir-tx.js';
 import { TIPOS, SECCIONES, une, uneCfg, uneSecciones, finDe } from './campos.js';
 // Sincronización cifrada entre dispositivos usando un repositorio PRIVADO de GitHub.
@@ -31,14 +32,14 @@ export async function seal(state, keyB64, salt, z = false) {
   const iv = crypto.getRandomValues(new Uint8Array(12)); let pt = enc.encode(JSON.stringify(state));
   if (z) pt = new Uint8Array(await new Response(new Blob([pt]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
   const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv }, await aes(keyB64), pt));
-  return JSON.stringify({ app: 'mis-finanzas', v: 1, ...(z ? { z: 'gzip' } : {}), salt, iv: b64(iv), ct: b64(ct) });
+  return JSON.stringify({ app: 'mis-finanzas', v: 1, ...(z ? { z: z === true ? 'gzip' : z } : {}), salt, iv: b64(iv), ct: b64(ct) });
 }
 export async function open(text, keyB64) {
   const f = JSON.parse(text);
   if (f.app !== 'mis-finanzas') throw new Error('formato');
   try {
     let pt = await subtle.decrypt({ name: 'AES-GCM', iv: unb64(f.iv) }, await aes(keyB64), unb64(f.ct));
-    if (f.z === 'gzip') pt = await new Response(new Blob([pt]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    if (f.z === 'gzip' || f.z === MARCA) pt = await new Response(new Blob([pt]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
     return JSON.parse(dec.decode(pt));
   } catch (e) { const err = new Error('contraseña'); err.code = 'pass'; throw err; }
 }
@@ -266,6 +267,14 @@ export class GitHubStore {
     const x = await this.read(this.path); if (x) VISTO.set(this.id(), { ...x }); else VISTO.delete(this.id());
     return x;
   }
+  hermano(path) { return new GitHubStore({ owner: this.owner, repo: this.repo, token: this.token, path }, this.f); }
+  // El archivo base y el de cambios con una sola consulta; descarga solo los que cambiaron
+  async getDos(otro) {
+    const l = await this.list(this.path.split('/').slice(0, -1).join('/')).catch(e => { if (e.code) throw e; return null; }), uno = async s => {
+      const v = VISTO.get(s.id()), h = l?.find(f => f.path === s.path)?.sha; if (v && h === v.sha) return { ...v };
+      const x = await s.read(s.path); if (x) VISTO.set(s.id(), { ...x }); else VISTO.delete(s.id()); return x; };
+    return [await uno(this), await uno(otro)];
+  }
   async read(path) {
     const r = await this.req('contents/' + path);
     if (r.status === 404) return null;
@@ -318,10 +327,12 @@ export class GitHubStore {
 // Ciclo completo: bajar, fusionar, subir. Reintenta si otro dispositivo subió en medio.
 // Trabaja sobre una copia fija: lo que registres mientras tanto NO está en el resultado. Quien llama debe
 // unirlo con merge(estado de ese momento, resultado), nunca reemplazar el estado.
-export async function syncOnce(store, local, keyB64, salt) {
+// compacto: sube solo lo que cambió. Apagado mientras algún dispositivo tenga una versión que no lo lea; si otro ya lo activó, este lo sigue.
+export async function syncOnce(store, local, keyB64, salt, { compacto = false } = {}) {
+  if (compacto) return sincroniza(store, local, keyB64, salt);
   local = JSON.parse(JSON.stringify(local));
   for (let i = 0; i < 3; i++) {
-    const remote = await store.get();
+    const remote = await store.get(); if (remote && esCompacto(remote.text)) return sincroniza(store, local, keyB64, salt);
     let merged = local, remoteState = null;
     if (remote) { remoteState = await open(remote.text, keyB64); merged = merge(local, remoteState); }
     if (remote && nadaQueSubir(merged, remoteState)) return { state: merged, pushed: false };
