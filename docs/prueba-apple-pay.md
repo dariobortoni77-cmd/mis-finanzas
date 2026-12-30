@@ -1,7 +1,7 @@
 # Prueba con una compra real
 
-## Dónde vamos (30 de diciembre de 2026)
-| Comprobado en tu iPhone 17 con iOS 27.2.1 | Falta comprobar |
+## Dónde vamos
+| Comprobado en un iPhone con iOS 27 | Falta comprobar |
 |---|---|
 | Wallet deja elegir **Amount**, **Merchant** y **Card or Pass** | Que corra sola al pagar |
 | El atajo de prueba añade los tres a `norte-prueba.txt` | Qué trae cada dato y en qué formato |

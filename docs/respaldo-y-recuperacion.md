@@ -13,8 +13,6 @@ Para antes, durante y después de publicar la versión 2.0. Nada de esto pide co
 
 El archivo incluye movimientos, cuentas, metas, límites, diario y ajustes. **No incluye** la llave de GitHub ni Face ID: en un teléfono nuevo se vuelven a configurar.
 
-**Las fotos de comprobantes van aparte** (desde la 2.4): Plan → **Fotos de comprobantes** → **Crear archivo de fotos**. Queda cifrado con la contraseña que elijas y se guarda donde tú quieras; no se sube a ningún lado. En un teléfono nuevo: primero restaura tus datos y después, en esa misma hoja, **Recuperar fotos de un archivo**. Las que ya tengas no se tocan y, si una viene dañada, las demás sí entran. Las quitadas de un movimiento no se recuperan.
-
 Sin la contraseña no hay forma de abrir el archivo. Guárdala en Contraseñas de iPhone, no junto al archivo.
 
 ## Antes de publicar
