@@ -12,7 +12,8 @@ const lista = (b = [], x = [], y = []) => [...new Set([...b, ...x, ...y])].filte
 export function uneTx(x, y, anota = null) {
   if (x.del || y.del) return null;
   let vx = versiones(x), vy = versiones(y), comun = null; if (vy.has(canon(sola(x))) || vx.has(canon(sola(y)))) return null; // uno ya contiene al otro
-  const busca = () => { comun = [...vx].filter(([k]) => vy.has(k)).map(e => e[1]).sort((a, b) => hora(a) - hora(b)).at(-1); }; busca();
+  // La hora de una versión en común es la primera en que la tuvo cada quien: así no importa qué dispositivo une
+  const busca = () => { comun = [...vx].filter(([k]) => vy.has(k)).map(([k, v]) => [Math.min(hora(v), hora(vy.get(k))), k, v]).sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : 1)).at(-1)?.[2]; }; busca();
   // El mismo archivo importado en los dos, o la misma captura confirmada en los dos: es el mismo movimiento, creado a distinta hora
   if (!comun) { vx = versiones(x, suelta); vy = versiones(y, suelta); busca(); if (comun) comun = suelta(comun); else if (!(x.imp || x.src === 'captura')) return null; }
   const win = hora(y) > hora(x) || (hora(y) === hora(x) && canon(y) > canon(x)) ? y : x, lose = win === x ? y : x;
@@ -28,7 +29,7 @@ export function uneTx(x, y, anota = null) {
   }
   const dato = t => canon(suelta(sola(t))), nuevo = dato(out) !== dato(win); if (!nuevo && LISTA.every(g => igual([...(out[g] || [])].sort(), [...(win[g] || [])].sort()))) return null; // la más reciente ya lo tiene todo
   const hist = new Map(); for (const h of [...(x.hist || []), ...(y.hist || []), ...(dato(x) === dato(y) ? [] : [{ at: hora(x), before: sola(x) }, { at: hora(y), before: sola(y) }])]) hist.set(canon(h), h);
-  const at = hora(win) + 1, horas = x.horas || y.horas ? { horas: [...new Set([at, ...(win.horas || [hora(win)]), ...(lose.horas || [hora(lose)])])].sort((a, b) => b - a).slice(0, 8) } : {}, rec = Math.max(x.rec || 0, y.rec || 0);
+  const at = hora(win) + 1, horas = x.horas || y.horas ? { horas: [...new Set([at, ...(win.horas || [hora(win)]), ...(lose.horas || [hora(lose)])])].sort((a, b) => b - a).slice(0, 20) } : {}, rec = Math.max(x.rec || 0, y.rec || 0);
   // Un milisegundo después de las dos: así también la conserva un dispositivo con una versión anterior, y todos llegan a lo mismo
   const l = [...hist].sort(([i, p], [j, q]) => (p.at || 0) - (q.at || 0) || (i < j ? -1 : 1)).map(e => e[1]);
   return { ...out, ...horas, ...(rec ? { rec } : {}), upd: at, ...(l.length ? { hist: l } : {}) };
