@@ -32,7 +32,7 @@ export const aGastos = (s, acc) => { const a = s.accounts.find(q => q.id === acc
 const hayMas = s => s.recurring.some(r => !r.del && r.active && r.kind === 'ingreso' && C.blockOf(s, r.acc) !== 'negocio');
 // Qué parte de lo indispensable del día a día pagas con cada tarjeta, según tus últimos 90 días. Sin registros: ninguna, que es lo prudente
 export function conTarjeta(s, asOf) {
-  if (!hayMas(s)) return []; const desde = addDays(asOf, -90), fijo = C.matchRecurring(s, desde, asOf).used, l = C.liveTx(s).filter(t => t.kind === 'gasto' && C.esNec(s, t) && !(t.msi > 1) && !t.recur && !fijo.has(t.id) && t.date > desde && t.date <= asOf && C.esMio(s, t)), todo = sum(l, t => t.amt); if (!(todo > 0)) return [];
+  if (!hayMas(s)) return []; const desde = addDays(asOf, -90), fijo = C.misFijos(s, desde, asOf).used, l = C.liveTx(s).filter(t => t.kind === 'gasto' && C.esNec(s, t) && !(t.msi > 1) && !t.recur && !fijo.has(t.id) && t.date > desde && t.date <= asOf && C.esMio(s, t)), todo = sum(l, t => t.amt); if (!(todo > 0)) return [];
   return s.accounts.filter(a => alDia(s, a, asOf)).map(a => ({ a, parte: sum(l.filter(t => t.acc === a.id), t => t.amt) / todo })).filter(x => x.parte > 0);
 }
 // ---------- Lo que hay que pagar pronto ----------

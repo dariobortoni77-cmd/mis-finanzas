@@ -4,7 +4,7 @@ import { pagosPorVenir } from './distribucion.js';
 const { r2, todayStr, addDays } = C, sum = l => r2(l.reduce((t, x) => t + x.amt, 0)), caja = l => ({ list: l, total: sum(l) });
 // El negocio visto solo, con la misma cuenta de pagos: sus fijos, sus tarjetas y nada tuyo
 function soloNegocio(s) {
-  const suyas = new Set(s.accounts.filter(C.delNegocio).map(a => a.id)), suyo = x => suyas.has(x.acc) || suyas.has(x.to);
+  const suyas = new Set(s.accounts.filter(C.delNegocio).map(a => a.id)), fijos = new Set(s.recurring.filter(r => suyas.has(r.acc)).map(r => r.id)), suyo = x => suyas.has(x.acc) || suyas.has(x.to) || fijos.has(x.recur); // un fijo suyo que pagaste tú y ligaste ya está pagado
   return { ...s, accounts: s.accounts.filter(a => suyas.has(a.id)).map(a => ({ ...a, block: 'cotidiano' })), recurring: s.recurring.filter(r => suyas.has(r.acc)), tx: s.tx.filter(suyo), goals: [], settings: { ...s.settings, savingsTarget: null }, wealth: { ...s.wealth, plans: [] } };
 }
 export function obligaciones(s, asOf = todayStr(), dias = 30) {

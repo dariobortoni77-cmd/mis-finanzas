@@ -54,9 +54,10 @@ export function layers(s, asOf = todayStr()) {
   const rows = [], pools = [], short = [], notes = [];
   const put = (p, purpose, amt, extra = {}) => { if (amt = r2(amt)) rows.push({ acc: p.id, name: p.name, inst: p.inst || p.name, block: p.block, purpose, amt, liquid: !!p.liquid, ...extra }); };
   for (const a of s.accounts) {
+    if (a.type === 'credito' && !C.delNegocio(a) && v[a.id].value > 0) put({ ...a, block: a.block === 'negocio' ? 'cotidiano' : a.block }, 'cotidiano', v[a.id].value); // saldo a favor
     if (!['cotidiano', 'ahorro', 'patrimonio'].includes(a.block)) continue;
     const cash = v[a.id].cash;
-    if (a.type === 'credito') { if (v[a.id].value > 0) put(a, 'cotidiano', v[a.id].value); continue; } // saldo a favor
+    if (a.type === 'credito') { continue; }
     const p = { id: a.id, name: a.name, inst: a.inst, block: a.block, type: a.type, left: pos(cash), liquid: a.liq !== 'congelada' && ['debito', 'efectivo', 'ahorro', 'inversion'].includes(a.type) };
     pools.push(p);
     if (cash < 0) { put(p, a.block === 'cotidiano' ? 'cotidiano' : 'libre', cash); notes.push(`${a.name} está en negativo.`); }

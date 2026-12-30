@@ -15,7 +15,7 @@ export const LARGO = 95;                          // 60 días de retraso más el
 
 // Gasto indispensable de un día que no está ya entre tus fijos. null = no se sabe
 export const diarioDe = (s, z) => (z.need == null ? null : pos(r2(z.need - DI.fijosIndispensables(s))) / 30.4);
-const todos = (s, a, b) => C.matchRecurring(s, a, b).pending.filter(p => p.r.kind === 'ingreso').map(p => ({ id: p.r.id, date: p.date, amt: p.amt, name: p.r.name, acc: p.r.acc }));
+const entra = f => (s, a, b) => f(s, a, b).pending.filter(p => p.r.kind === 'ingreso').map(p => ({ id: p.r.id, date: p.date, amt: p.amt, name: p.r.name, acc: p.r.acc })), todos = entra(C.misFijos), delLocal = entra(C.fijosNegocio);
 // Solo los que llegan a tu cuenta de gastos. Lo que entra a otra cuenta hay que pasarlo primero, y lo de tu negocio no es dinero personal
 const ingresos = (s, a, b) => todos(s, a, b).filter(p => DI.aGastos(s, p.acc)), aAhorro = (s, a, b) => todos(s, a, b).filter(p => !DI.aGastos(s, p.acc) && C.blockOf(s, p.acc) !== 'negocio' && s.accounts.find(q => q.id === p.acc)?.liq !== 'congelada');
 
@@ -72,12 +72,12 @@ export function explica(r) {
 }
 // El imprevisto se toma de tu historia: tu gasto más grande de un año que no se repite. Sin historia, un mes de indispensables
 export function imprevisto(s, asOf = todayStr(), z = B.situation(s, asOf)) {
-  const fijo = C.matchRecurring(s, addDays(asOf, -365), asOf).used, l = C.liveTx(s).filter(t => t.kind === 'gasto' && !t.recur && !fijo.has(t.id) && t.date > addDays(asOf, -365) && t.date <= asOf && C.esMio(s, t)), g = l.reduce((m, t) => (t.amt > (m?.amt || 0) ? t : m), null);
+  const fijo = C.misFijos(s, addDays(asOf, -365), asOf).used, l = C.liveTx(s).filter(t => t.kind === 'gasto' && !t.recur && !fijo.has(t.id) && t.date > addDays(asOf, -365) && t.date <= asOf && C.esMio(s, t)), g = l.reduce((m, t) => (t.amt > (m?.amt || 0) ? t : m), null);
   return l.length >= 10 ? { amt: g.amt, why: `Tu gasto no fijo más grande en un año: ${g.desc || g.cat}.` } : z.need ? { amt: z.need, why: 'Un mes de gastos indispensables: todavía no hay historia suficiente.' } : { amt: 0, why: 'No se sabe cuánto gastas.' };
 }
 export function pruebas(s, { asOf = todayStr(), l = liquidez(s, { asOf }), gasto = null } = {}) {
   const im = gasto > 0 ? { amt: gasto, why: 'El monto que escribiste.' } : imprevisto(s, asOf, l.z), porMes = {}; for (const p of [...ingresos(s, asOf, addDays(asOf, LARGO)), ...aAhorro(s, asOf, addDays(asOf, LARGO))]) (porMes[p.id] ||= { id: p.id, name: p.name, amt: 0 }).amt += p.amt; const fuentes = Object.values(porMes).sort((a, b) => b.amt - a.amt), q = o => { const r = ruta(s, { asOf, l, ...o }); return { ...r, text: explica(r) }; };
   const rows = [{ id: 'a_tiempo', label: 'Todo llega a tiempo', ...q({}) }, ...(fuentes.length ? RETRASOS.map(d => ({ id: 'retraso' + d, label: `Tus ingresos se retrasan ${d} días`, ...q({ retraso: d }) })) : []), ...fuentes.map(f => ({ id: 'sin:' + f.id, label: `Pierdes ${f.name}`, ...q({ sin: f.id }) }))];
   if (im.amt > 0) { rows.push({ id: 'gasto', label: `Un gasto inesperado de ${$(im.amt)}`, ...q({ gasto: im.amt }) }); if (fuentes.length) rows.push({ id: 'gasto30', label: 'Ese gasto y 30 días de retraso', ...q({ gasto: im.amt, retraso: 30 }) }); }
-  return { l, rows, imprevisto: im, fuentes, sabe: l.sabe, avisos: [l.sabe ? null : 'No se sabe cuánto gastas en lo indispensable: solo se cuentan tus pagos conocidos.', fuentes.length ? null : 'No tienes ingresos fijos registrados: no se cuenta con ninguno.', ...[...new Map(todos(s, asOf, addDays(asOf, LARGO)).filter(p => !DI.aGastos(s, p.acc)).map(p => [p.id, p])).values()].map(p => `${p.name} llega a ${C.blockOf(s, p.acc) === 'negocio' ? 'tu negocio' : 'otra cuenta'}: no paga tus gastos hasta que lo pases a tu cuenta diaria.`), ...l.atrasado.map(p => `${p.name} debía llegar el ${corta(p.date)} y no está registrado. No se cuenta con él.`)].filter(Boolean) };
+  return { l, rows, imprevisto: im, fuentes, sabe: l.sabe, avisos: [l.sabe ? null : 'No se sabe cuánto gastas en lo indispensable: solo se cuentan tus pagos conocidos.', fuentes.length ? null : 'No tienes ingresos fijos registrados: no se cuenta con ninguno.', ...[...new Map([...todos(s, asOf, addDays(asOf, LARGO)), ...delLocal(s, asOf, addDays(asOf, LARGO))].filter(p => !DI.aGastos(s, p.acc)).map(p => [p.id, p])).values()].map(p => `${p.name} llega a ${C.blockOf(s, p.acc) === 'negocio' ? 'tu negocio' : 'otra cuenta'}: no paga tus gastos hasta que lo pases a tu cuenta diaria.`), ...l.atrasado.map(p => `${p.name} debía llegar el ${corta(p.date)} y no está registrado. No se cuenta con él.`)].filter(Boolean) };
 }

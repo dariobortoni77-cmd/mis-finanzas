@@ -19,9 +19,9 @@ export const guarda = (s, x) => R.setCfg(s, 'camino', { ...(R.cfg(s, 'camino') |
 
 // Las ventas y gastos dentro de tu negocio no son tuyos: cuenta solo lo que te pagas y registras como ingreso personal. Los saldos personales no cambian
 export const AVISO_NEGOCIO = 'Las ventas y gastos dentro de tu negocio no se cuentan. Si una transferencia del negocio fue tu pago, bórrala y registra dos movimientos del mismo monto: un ingreso "Negocio – sueldo" en tu cuenta y un gasto en la del negocio. Así tus saldos quedan igual y no se cuenta dos veces.';
-export function soloPersonal(s) { const va = t => !['ingreso', 'gasto', 'reembolso'].includes(t.kind) || C.esMio(s, t); return s.tx.every(va) ? s : { ...s, tx: s.tx.filter(va) }; }
+export function soloPersonal(s) { const va = t => !(['ingreso', 'gasto', 'reembolso'].includes(t.kind) || t.kind === 'ajuste' && ['isr', 'comision_cta'].includes(t.sub)) || C.esMio(s, t); return s.tx.every(va) ? s : { ...s, tx: s.tx.filter(va) }; }
 // Solo hace falta avisarlo si pasas dinero del negocio a tus cuentas: puede ser tu pago o una devolución, y la app no lo sabe
-export const avisoNegocio = (s0, s) => (s !== s0 && s0.tx.some(t => !t.del && t.kind === 'transfer' && t.sub !== 'negocio_dev' && C.blockOf(s0, t.acc) === 'negocio' && C.blockOf(s0, t.to) !== 'negocio') ? [AVISO_NEGOCIO] : []);
+export const avisoNegocio = (s0, s) => (s0.tx.some(t => !t.del && t.kind === 'transfer' && t.sub !== 'negocio_dev' && !C.esMio(s0, t) && C.esMio(s0, { acc: t.to })) ? [AVISO_NEGOCIO] : []);
 
 // ---------- Cuánto sumas al mes ----------
 // Mitad más floja, mes típico y mitad más fuerte de TUS meses completos. Lo de una sola vez no cuenta: no se puede proyectar.

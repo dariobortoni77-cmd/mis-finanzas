@@ -6,6 +6,11 @@ import { proyecta, enTexto, saldo } from './tiempo.js';
 const { r2, todayStr } = C, pos = n => Math.max(0, n), sum = (l, f = x => x) => r2(l.reduce((t, x) => t + (f(x) || 0), 0)), med = l => { const a = l.slice().sort((x, y) => x - y), m = a.length >> 1; return a.length ? (a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2) : null; }, $ = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('es-MX', { maximumFractionDigits: 0 });
 
 export const { AVISO_NEGOCIO, soloPersonal, avisoNegocio } = X;
+// Lo que podrías usar sin vender ni romper plazos: sin lo que debes ni lo comprometido, aunque el compromiso no quepa en su cuenta
+export function usable(lay) {
+  const filas = lay.rows.filter(r => r.liquid && !r.ticker), suyo = x => x.purpose === 'compromiso' && ![x.why, x.name].includes('Por pagar de tarjetas'), comprometido = r2(sum(filas.filter(suyo), r => r.amt) + sum(lay.short.filter(suyo), x => x.missing));
+  return { filas, comprometido, neto: r2(sum(filas, r => r.amt) - comprometido - lay.debt) };
+}
 export function analiza(s0, asOf = todayStr()) {
   const s = soloPersonal(s0);
   const h = B.record(s, asOf), z = B.situation(s, asOf), n = h.months, falta = avisoNegocio(s0, s); if (!n) return { n: 0, fuentes: [], falta: ['Falta un mes completo con ingresos.', ...falta] };
@@ -13,7 +18,7 @@ export function analiza(s0, asOf = todayStr()) {
   const inc = h.rows.filter(r => !r.empty).map(r => r.income), mid = med(inc), varia = mid > 0 ? med(inc.map(x => Math.abs(x - mid))) / mid * 100 : null; if (n < B.GOOD_MONTHS) falta.push(`Con ${n} ${n === 1 ? 'mes' : 'meses'} no se puede saber si tus ingresos crecen: hacen falta ${B.GOOD_MONTHS}.`);
   // Crecimiento: mitad reciente contra mitad anterior. Con ingresos semanales, un mes de cinco pagos no es crecer: se compara por pago
   let crece = null; if (n >= B.GOOD_MONTHS) { const k = n >> 1, semanal = s.recurring.find(r => r.active && !r.del && r.kind === 'ingreso' && r.freq === 'weekly' && h.main?.name === r.cat), ps = semanal ? h.rows.filter(r => !r.empty).map(r => { const c = C.occurrences({ ...semanal, start: null }, r.ym + '-01', C.monthEnd(r.ym)).length; return r.income / c; }) : inc, a = med(ps.slice(0, k)), b = med(ps.slice(-k)); crece = { antes: r2(a), ahora: r2(b), pct: a > 0 ? r2((b / a - 1) * 100) : null, porPago: !!semanal, meses: k }; }
-  const sinPrincipal = h.main ? r2(sum(h.sources, x => x.avg) - h.main.avg) : 0, need = z.need, hueco = need == null ? null : pos(r2(need - sinPrincipal)), liquido = pos(r2(sum(z.lay.rows.filter(r => r.liquid && r.block !== 'negocio'), r => r.amt) - z.lay.debt)); // lo que debes no te sostiene
+  const sinPrincipal = h.main ? r2(sum(h.sources, x => x.avg) - h.main.avg) : 0, need = z.need, hueco = need == null ? null : pos(r2(need - sinPrincipal)), liquido = pos(usable(z.lay).neto);
   const ah = X.ahorroMensual(s, 'neto', asOf, h);
   return { n, fuentes, principal: h.main, tipico: mid, promedio: r2(sum(inc) / inc.length), bajo: Math.min(...inc), alto: Math.max(...inc), varia, extra: h.extra, crece, dependencia: h.main ? { nombre: h.main.name, pct: tot > 0 ? h.main.avg / tot * 100 : 0, quedaria: sinPrincipal, hueco, meses: hueco > 0 ? r2(liquido / hueco) : null } : null, ahorro: { ...ah, tasa: mid > 0 ? r2(ah.base / mid * 100) : null, maximo: need == null ? null : r2(mid - need) }, falta };
 }

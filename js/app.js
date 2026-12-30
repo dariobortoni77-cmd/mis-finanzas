@@ -627,7 +627,7 @@ function txLine(t) {
   const sub = isT ? `${accName(t.acc)} → ${accName(t.to)}` : [t.kind === 'gasto' || t.kind === 'ingreso' ? (title === cat ? '' : cat) : KIND_LABEL[t.kind], accName(t.acc), t.msi > 1 ? `${t.msi} MSI` : '', t.grp && t.kind === 'gasto' ? 'dividido' : ''].filter(Boolean).join(' · ');
   return `<button class="item" data-tx="${esc(t.id)}"><span class="ic">${esc(initials(t.cat || t.ticker || KIND_LABEL[t.kind]))}</span><span class="tx"><b>${esc(title)}</b><span>${esc(sub)}</span></span><span class="amt">${isT ? M(t.amt, 'mut') : out ? M(amt) : SM(amt)}</span></button>`;
 }
-const upcoming = () => { const t = todayStr(), m = C.matchRecurring(S, t, C.addDays(t, 14)); return [...m.late, ...m.pending]; };
+const upcoming = () => { const t = todayStr(), h = C.addDays(t, 14), m = C.misFijos(S, t, h), n = C.fijosNegocio(S, t, h); return [...m.late, ...n.late, ...m.pending, ...n.pending].sort((a, b) => a.date.localeCompare(b.date)); };
 function movList() {
   const list = filtered(), f = ui.filter;
   const today = todayStr();

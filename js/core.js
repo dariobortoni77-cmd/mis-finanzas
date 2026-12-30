@@ -350,7 +350,7 @@ export function blockTotals(s, upTo = null) {
   for (const a of s.accounts) {
     const x = v[a.id];
     if (!(a.block in tot)) continue;
-    if (a.type === 'credito' && !delNegocio(a)) { tot.deuda = r2(tot.deuda - Math.min(0, x.value)); tot[a.block] = r2(tot[a.block] + Math.max(0, x.value)); continue; }
+    if (a.type === 'credito' && !delNegocio(a)) { const b = a.block === 'negocio' ? 'cotidiano' : a.block /* la pagas tú: su saldo a favor también es tuyo */; tot.deuda = r2(tot.deuda - Math.min(0, x.value)); tot[b] = r2(tot[b] + Math.max(0, x.value)); continue; }
     tot[a.block] = r2(tot[a.block] + x.value);
     if (x.estimated) tot.estimated = true;
   }
@@ -530,6 +530,8 @@ export const pendingRecurring = (s, from, to) => matchRecurring(s, from, to).pen
 // Gastos fijos que vencieron antes de esa fecha y siguen sin registrarse ni resolverse
 // Los fijos tuyos, con tus movimientos. Lo que pagaste desde el negocio solo cubre un fijo tuyo si lo ligaste: un gasto parecido del negocio no cuenta
 export const misFijos = (s, from, to) => { if (!s.accounts.some(a => a.block === 'negocio')) return matchRecurring(s, from, to); const recurring = s.recurring.filter(r => esMio(s, r)), mios = new Set(recurring.map(r => r.id)); return matchRecurring({ ...s, recurring, tx: s.tx.filter(t => t.kind === 'transfer' || esMio(s, t) || mios.has(t.recur)) }, from, to); };
+// Y los que paga el negocio: con sus movimientos, y con los tuyos si los ligaste
+export const fijosNegocio = (s, from, to) => { const recurring = s.recurring.filter(r => !esMio(s, r)), ids = new Set(recurring.map(r => r.id)); return matchRecurring({ ...s, recurring, tx: s.tx.filter(t => t.kind !== 'transfer' && !esMio(s, t) || ids.has(t.recur)) }, from, to); };
 export const overdueRecurring = (s, date = todayStr()) => misFijos(s, date, monthEnd(monthOf(date))).late;
 
 // ---------- Mes ----------
@@ -787,9 +789,9 @@ export const cardOverdue = (s, accId, date = todayStr()) => pagoTarjeta(s, accId
 export function monthProjection(s, date = todayStr()) {
   const ym = monthOf(date), day = parseD(date).getDate(), dim = daysInMonth(ym);
   const st = monthStats(s, ym, day);
-  const fixedUsed = matchRecurring(s, monthStart(ym), date).used;
+  const fixedUsed = misFijos(s, monthStart(ym), date).used;
   const variable = st.txs.filter(t => !t.recur && !fixedUsed.has(t.id) && !(t.msi > 1)).reduce((x, t) => x + t.amt, 0);
-  const m = matchRecurring(s, addDays(date, 1), monthEnd(ym)), pend = [...m.late, ...m.pending].filter(p => esMio(s, p.r)); // lo vencido también está por salir
+  const m = misFijos(s, addDays(date, 1), monthEnd(ym)), pend = [...m.late, ...m.pending]; // lo vencido también está por salir
   const pendExp = pend.filter(p => p.r.kind === 'gasto').reduce((x, p) => x + p.amt, 0);
   const pendInc = pend.filter(p => p.r.kind === 'ingreso').reduce((x, p) => x + p.amt, 0);
   const daily = day > 0 ? variable / day : 0;
