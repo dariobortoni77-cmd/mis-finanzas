@@ -25,7 +25,7 @@ export function pagos(s, asOf = todayStr(), dias = DIAS) {
     if (con(a)) { if (abierto && ya.has(de + fecha)) continue; ya.add(de + fecha); } l.push({ id: `${p.id}|${fecha}`, nombre: con(a) ? nombre(a) : p.name, fecha, monto: abierto ? null : p.amt, enTarjeta: con(cta.get(fijo.get(de)?.acc)) });
   }
   for (const a of s.accounts) {
-    if (!con(a) || a.archived || !a.payDay) continue; const pon = (fecha, monto) => { if (fecha <= fin && !ya.has(a.id + fecha)) { ya.add(a.id + fecha); l.push({ id: `${a.id}|${fecha}`, nombre: nombre(a), fecha, monto, enTarjeta: false }); } };
+    if (!con(a) || C.delNegocio(a) || a.archived || !a.payDay) continue; const pon = (fecha, monto) => { if (fecha <= fin && !ya.has(a.id + fecha)) { ya.add(a.id + fecha); l.push({ id: `${a.id}|${fecha}`, nombre: nombre(a), fecha, monto, enTarjeta: false }); } };
     if (!a.cutDay) { const d = r2(-(C.balances(s, asOf)[a.id] || 0)), dia = m => `${m}-${String(Math.min(a.payDay, C.daysInMonth(m))).padStart(2, '0')}`, m = C.monthOf(asOf); if (d > 0) pon(dia(m) < asOf ? dia(C.nextMonth(m)) : dia(m), d); continue; } // sin corte solo se conoce la siguiente fecha
     // Una tarjeta en uso tendrá más estados de cuenta; una guardada en el cajón no genera recordatorios
     if (C.liveTx(s).some(t => t.acc === a.id && t.kind === 'gasto' && t.date > addDays(asOf, -90) && t.date <= asOf)) for (let k = C.nextCut(a, asOf), f; (f = C.payDateFor(a, k)) <= fin; k = C.nextCut(a, k)) pon(f, null);
@@ -71,9 +71,9 @@ export function recupera(s, x, asOf = todayStr()) { if (x.id.startsWith('paso:')
 
 // ---------- Resumen ----------
 export function resumen(s, { asOf = todayStr(), paso = PS.paso(s, { asOf }) } = {}) {
-  const a = avisos(s, { asOf, paso }), prox = pagos(s, asOf), ayer = addDays(asOf, -1), g = C.liveTx(s).filter(t => t.kind === 'gasto' && t.date === ayer && C.blockOf(s, t.acc) !== 'negocio'), de = prox.filter(p => !p.enTarjeta), bal = C.balances(s, asOf);
+  const a = avisos(s, { asOf, paso }), prox = pagos(s, asOf), ayer = addDays(asOf, -1), g = C.liveTx(s).filter(t => t.kind === 'gasto' && t.date === ayer && C.esMio(s, t)), de = prox.filter(p => !p.enTarjeta), bal = C.balances(s, asOf);
   // Sin estas fechas no se puede avisar a tiempo: se dice, no se calla
-  const incompletas = s.accounts.filter(c => c.type === 'credito' && !c.archived && bal[c.id] < -.01 && !(c.cutDay && c.payDay)).map(c => c.name);
+  const incompletas = s.accounts.filter(c => c.type === 'credito' && !C.delNegocio(c) && !c.archived && bal[c.id] < -.01 && !(c.cutDay && c.payDay)).map(c => c.name);
   return { asOf, ...a, paso, incompletas, proximos: prox, total: r2(de.reduce((t, p) => t + (p.monto || 0), 0)), sinMonto: de.filter(p => p.monto == null).length, ayer: { n: new Set(g.map(t => t.grp || t.id)).size, total: r2(g.reduce((t, x) => t + x.amt, 0)) } };
 }
 

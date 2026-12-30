@@ -98,7 +98,7 @@ export function habits(s, { base = cfg(s, 'cardBase', 'tarjeta'), skip = cfg(s, 
   }
   const own = new Set(cards(s).map(c => c.acc).filter(Boolean)), type = Object.fromEntries(s.accounts.map(a => [a.id, a]));
   // Una cuenta archivada ya no es tuya: ni ese gasto ni esa tarjeta entran en la comparación
-  const counts = a => a && !a.archived && a.block !== 'negocio' && (a.type === 'credito' || own.has(a.id) || (base === 'todo' && ['debito', 'efectivo'].includes(a.type)));
+  const counts = a => a && !a.archived && !C.delNegocio(a) && (a.type === 'credito' || own.has(a.id) || (base === 'todo' && ['debito', 'efectivo'].includes(a.type)));
   const tx = C.liveTx(s).filter(t => ['gasto', 'reembolso'].includes(t.kind) && t.date <= asOf && counts(type[t.acc]));
   const spend = tx.filter(t => t.kind === 'gasto').map(t => t.date).sort();
   const last = prevMonth(monthOf(asOf));
@@ -293,9 +293,9 @@ export const VERDICTS = {
 };
 export function compareCards(s, o = {}) {
   const asOf = o.asOf || todayStr(), hab = o.habits || habits(s, { asOf }), iva = ivaOf(s), opt = { iva, from: asOf };
-  const all = cards(s), live = id => s.accounts.find(a => a.id === id && !a.archived);
+  const all = cards(s), live = id => s.accounts.find(a => a.id === id && !a.archived && !C.delNegocio(a));
   const own = all.filter(c => c.acc && live(c.acc)), ownIds = new Set(own.map(c => c.id)), cand0 = all.filter(c => !c.acc);
-  const unknown = s.accounts.filter(a => a.type === 'credito' && !a.archived && !own.some(c => c.acc === a.id)).map(a => ({ id: a.id, name: a.name, spend: r2(hab.months.reduce((t, m) => t + Object.values(m.by[a.id] || {}).reduce((x, c) => x + c.n + c.msi, 0), 0) / (hab.n || 1) * 12) }));
+  const unknown = s.accounts.filter(a => a.type === 'credito' && !C.delNegocio(a) && !a.archived && !own.some(c => c.acc === a.id)).map(a => ({ id: a.id, name: a.name, spend: r2(hab.months.reduce((t, m) => t + Object.values(m.by[a.id] || {}).reduce((x, c) => x + c.n + c.msi, 0), 0) / (hab.n || 1) * 12) }));
   const months = hab.months.map(m => m.all), empty = months.map(() => ({}));
   // Con deuda que genera intereses o meses pendientes, una tarjeta no se puede dejar todavía
   const msi = Object.fromEntries(own.filter(c => c.kind === 'credito').map(c => [c.id, C.cardStatus(s, c.acc, asOf)]));

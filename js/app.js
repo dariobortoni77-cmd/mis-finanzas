@@ -1,4 +1,5 @@
 import * as H from './choques.js';
+import * as OB from './obligaciones.js';
 import * as C from './core.js';
 import * as F from './fijos.js';
 import { parse, learn } from './parser.js';
@@ -730,7 +731,8 @@ function movBudget() {
       : `<p class="note" style="margin-top:0">Sin presupuestos. Te sugiero empezar con 2 o 3 categorías donde sientas que se te va el dinero${without.length ? `, por ejemplo ${without.slice(0, 2).map(esc).join(' o ')}` : ''}.</p>`}
   </div>
   <div class="sec"><h2>Gastos e ingresos fijos <button id="addR">Agregar</button></h2>
-    <div class="list">${recs.length ? recs.map(r => `<button class="item" data-rec="${esc(r.id)}"><span class="ic">${esc(initials(r.name))}</span><span class="tx"><b>${esc(r.name)}</b><span>${esc(freqText(r))} · ${esc(accName(r.acc))}</span></span><span class="amt">${r.kind === 'ingreso' ? SM(r.amt) : M(-r.amt)}</span></button>`).join('') : '<p class="note">Sin movimientos fijos.</p>'}</div>
+    <div class="list">${recs.length ? recs.map(r => `<button class="item" data-rec="${esc(r.id)}"><span class="ic">${esc(initials(r.name))}</span><span class="tx"><b>${esc(r.name)}</b><span>${esc(freqText(r))} · ${esc(accName(r.acc))}${C.esMio(S, r) ? '' : ' · del negocio'}</span></span><span class="amt">${r.kind === 'ingreso' ? SM(r.amt) : M(-r.amt)}</span></button>`).join('') : '<p class="note">Sin movimientos fijos.</p>'}</div>
+    ${S.accounts.some(a => a.block === 'negocio' && !a.archived) ? '<button class="btn sec2" id="quien" style="margin-top:12px">Qué pago yo y qué paga el negocio</button>' : ''}
   </div>
   <details class="more"><summary>Clasificación de categorías</summary>
     <p class="small">Necesario: lo que tendrías que pagar de todos modos. Discrecional: lo que eliges gastar.</p>
@@ -744,7 +746,7 @@ function bBudget(v) {
   $('#saveT', v).onchange = e => { const n = num(e.target.value); S.settings.savingsTarget = n > 0 ? n : null; rerender(); };
   $('#addB', v).onclick = () => budgetSheet();
   $$('[data-edb]', v).forEach(b => b.onclick = () => budgetSheet(b.dataset.edb));
-  $('#addR', v).onclick = () => recurSheet(null);
+  $('#addR', v).onclick = () => recurSheet(null); if ($('#quien', v)) $('#quien', v).onclick = quienSheet;
   $$('[data-rec]', v).forEach(b => b.onclick = () => recurSheet(S.recurring.find(r => r.id === b.dataset.rec)));
   $$('[data-cls]', v).forEach(s => s.onchange = () => { S.catClass[s.dataset.cls] = s.value; save(); });
   $('#addCat', v).onclick = () => REG.organiza();
@@ -761,6 +763,13 @@ function budgetSheet(cat) {
     $('#bs', sh).onclick = () => { const n = num($('#ba', sh).value); if (!(n > 0)) return $('#ba', sh).focus(); S.budgets[$('#bc', sh).value] = n; closeSheet(); rerender(); };
     const d = $('#bd', sh); if (d) d.onclick = () => { delete S.budgets[cat]; closeSheet(); rerender(); };
   });
+}
+function quienSheet() {
+  const o = OB.obligaciones(S), lista = l => l.map(p => `<div class="kv"><span>${esc(p.name)}<br><span class="small">${p.vencido ? 'Vencido' : esc(dShort(p.date))}</span></span>${M(p.amt)}</div>`).join(''), sec = (t, x, vacio) => `<div class="sec"><h2>${t}</h2>${lista(x.list) || `<p class="note">${vacio}</p>`}${x.list.length ? `<div class="kv total"><span>Total</span>${M(x.total)}</div>` : ''}</div>`;
+  openSheet('Quién paga qué', `<p class="lbl">Próximos ${o.dias} días. Lo del negocio no baja tu disponible.</p>${sec('Lo pagas tú', o.mias, 'Nada por pagar.')}${sec('Lo paga solo el negocio', o.negocio, 'Nada registrado.')}
+    <div class="sec"><h2>Entre tú y el negocio este año</h2><div class="kv"><span>Pasaste de tu dinero al negocio</span>${M(o.entre.puse)}</div><div class="kv"><span>El negocio te pasó a ti</span>${M(o.entre.volvio)}</div></div>
+    <p class="small">Una transferencia del negocio no cuenta como ingreso, porque puede ser una devolución. Si fue tu pago, registra un ingreso en tu cuenta y un gasto igual en la del negocio, sin la transferencia.</p>
+    <p class="small">Un fijo es del negocio cuando su cuenta es del negocio. Una tarjeta, solo si lo marcas en la cuenta.</p>`);
 }
 function recurSheet(r) {
   const isNew = !r; r = r ? { ...r } : { kind: 'gasto', name: '', amt: '', acc: S.settings.defaultAcc || S.accounts[0]?.id, cat: 'Suscripciones', freq: 'monthly', day: parseD(todayStr()).getDate(), active: true };
@@ -793,7 +802,7 @@ function movAccounts() {
   const vals = C.accountValues(S);
   const blocks = Object.keys(BLOCKS);
   const show = a => !a.archived;
-  const line = a => { const v = vals[a.id]; const debt = a.type === 'credito'; return `<button class="item" data-acc="${esc(a.id)}"><span class="ic">${esc(initials(a.inst || a.name))}</span><span class="tx"><b>${esc(a.name)}${a.hidden ? ' <span class="pill">Oculta</span>' : ''}</b><span>${esc(ACC_TYPES[a.type])}${a.needsBal ? ' · <span class="warn">falta saldo</span>' : ''}</span></span><span class="amt">${debt ? (v.value < 0 ? M(v.value, 'neg') + '<small>por pagar</small>' : M(v.value)) : M(v.value)}${v.estimated ? '<small>estimado</small>' : ''}</span></button>`; };
+  const line = a => { const v = vals[a.id]; const debt = a.type === 'credito'; return `<button class="item" data-acc="${esc(a.id)}"><span class="ic">${esc(initials(a.inst || a.name))}</span><span class="tx"><b>${esc(a.name)}${a.hidden ? ' <span class="pill">Oculta</span>' : ''}</b><span>${esc(ACC_TYPES[a.type])}${a.block === 'negocio' && debt ? (C.delNegocio(a) ? ' · la paga el negocio' : ' · la pagas tú') : ''}${a.needsBal ? ' · <span class="warn">falta saldo</span>' : ''}</span></span><span class="amt">${debt ? (v.value < 0 ? M(v.value, 'neg') + '<small>por pagar</small>' : M(v.value)) : M(v.value)}${v.estimated ? '<small>estimado</small>' : ''}</span></button>`; };
   const archived = S.accounts.filter(a => a.archived);
   return blocks.map(b => { const list = S.accounts.filter(a => a.block === b && show(a)); const tot = list.reduce((x, a) => x + vals[a.id].value, 0); return `<div class="sec" style="margin-top:${b === 'cotidiano' ? 0 : 32}px"><h2>${BLOCKS[b]}<span class="lbl m">${esc(fmt(tot))}</span></h2><div class="list">${list.map(line).join('') || '<p class="note">Sin cuentas.</p>'}</div></div>`; }).join('')
     + `<div class="btns" style="margin-top:20px"><button class="btn sec2" id="addAcc">Agregar cuenta</button></div>
@@ -849,6 +858,7 @@ function accSheet(a) {
     <div class="row2"><label class="field"><span>Institución</span><input id="ai" value="${esc(a.inst || '')}" placeholder="Banco o casa de bolsa"></label>
     <label class="field"><span>Tipo</span><select id="at">${Object.entries(ACC_TYPES).map(([k, l]) => `<option value="${k}" ${a.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <label class="field"><span>Bloque de dinero</span><select id="ab">${Object.entries(BLOCKS).map(([k, l]) => `<option value="${k}" ${a.block === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="field" id="apagw" hidden><span>¿Quién paga esta tarjeta?</span><select id="apaga"><option value="">Yo, con mi dinero</option><option value="negocio" ${a.paga === 'negocio' ? 'selected' : ''}>Solo el negocio</option></select><span class="small">Si la paga solo el negocio, su deuda y sus compras dejan de contar como tuyas, también en los meses anteriores.</span></label>
     <div id="acred" class="row2"><label class="field"><span>Día de corte</span><input id="acut" inputmode="numeric" value="${a.cutDay || ''}"></label><label class="field"><span>Día límite de pago</span><input id="apay" inputmode="numeric" value="${a.payDay || ''}"></label></div>
     ${!isNew && a.cutDay && a.payDay ? '<label class="field" id="aciclo" hidden><span>¿Por qué cambian las fechas?</span><select id="acic"><option value="">Elige una</option><option value="banco">Mi banco las cambió</option><option value="corrige">Las había escrito mal</option></select></label>' : ''}
     <label class="field" id="astmtw"><span>Pago para no generar intereses de tu último estado de cuenta (si aún no lo pagas)</span><input id="astmt" inputmode="decimal" value="${a.stmt && a.cutDay && a.stmt.cut === C.lastCut(a, todayStr()) ? a.stmt.amt : ''}" placeholder="Lo ves en la app de tu banco"></label>
@@ -876,12 +886,13 @@ function accSheet(a) {
     const msiB = $('#msiAdd', sh); if (msiB) msiB.onclick = () => msiPrevSheet(a.id);
     const spB = $('#asplit', sh); if (spB) spB.onclick = () => splitSheet(a.id);
     const arm = $('#arm', sh); if (arm) arm.onchange = () => { $('#arow', sh).hidden = !['aportacion', 'retiro'].includes(arm.value); };
-    const upd = () => { const t = $('#at', sh).value; $('#acred', sh).hidden = t !== 'credito'; const sw = $('#astmtw', sh); if (sw) sw.hidden = t !== 'credito'; $('#arate', sh).hidden = t !== 'ahorro'; const cw = $('#acapw', sh); if (cw) cw.hidden = !(t === 'ahorro' || t === 'inversion'); const l = $('#ablbl', sh); if (l) l.textContent = t === 'credito' ? 'Saldo por pagar hoy' : t === 'negocio' ? 'Capital aportado hasta hoy' : 'Saldo actual'; };
+    const upd = () => { const t = $('#at', sh).value; $('#acred', sh).hidden = t !== 'credito'; $('#apagw', sh).hidden = t !== 'credito' || $('#ab', sh).value !== 'negocio'; const sw = $('#astmtw', sh); if (sw) sw.hidden = t !== 'credito'; $('#arate', sh).hidden = t !== 'ahorro'; const cw = $('#acapw', sh); if (cw) cw.hidden = !(t === 'ahorro' || t === 'inversion'); const l = $('#ablbl', sh); if (l) l.textContent = t === 'credito' ? 'Saldo por pagar hoy' : t === 'negocio' ? 'Capital aportado hasta hoy' : 'Saldo actual'; };
     const cic = () => { const w = $('#aciclo', sh); if (w) w.hidden = $('#at', sh).value !== 'credito' || ((num($('#acut', sh).value) || null) === a.cutDay && (num($('#apay', sh).value) || null) === a.payDay); }; for (const k of ['#acut', '#apay']) if ($(k, sh)) $(k, sh).addEventListener('input', cic);
-    $('#at', sh).onchange = () => { upd(); cic(); }; upd();
+    $('#at', sh).onchange = () => { upd(); cic(); }; $('#ab', sh).onchange = upd; upd();
     $('#as', sh).onclick = () => {
       const x = { name: $('#an', sh).value.trim(), inst: $('#ai', sh).value.trim(), type: $('#at', sh).value, block: $('#ab', sh).value };
       if (!x.name) return $('#ae', sh).textContent = 'Escribe un nombre.';
+      if (x.type === 'credito' && x.block === 'negocio' && $('#apaga', sh).value === 'negocio') x.paga = 'negocio'; else if (a.paga) x.paga = null;
       if (x.type === 'credito') { x.cutDay = num($('#acut', sh).value) || null; x.payDay = num($('#apay', sh).value) || null; const sv = num($('#astmt', sh)?.value); if (sv > 0 && x.cutDay) x.stmt = { amt: sv }; else if ($('#astmt', sh)?.value === '') delete x.stmt; }
       if (x.type === 'ahorro') {
         const r = num($('#ar', sh).value), rd = $('#ard', sh).value;
@@ -983,7 +994,7 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
       : `<label class="field"><span>${k === 'ingreso' || k === 'rendimiento' || k === 'reembolso' || k === 'dividendo' || k === 'venta' ? 'Cuenta donde entró' : 'Cuenta'}</span><select id="facc">${accOptions(f.acc, a => !inv || a.type === 'inversion')}</select></label>`}
       ${k === 'gasto' && acc(f.acc)?.type === 'credito' ? `<label class="field"><span>Meses sin intereses</span><select id="fmsi"><option value="">No, de contado</option>${[3, 6, 9, 12, 18, 24].map(n => `<option value="${n}" ${f.msi === n ? 'selected' : ''}>${n} meses</option>`).join('')}</select></label>` : ''}
       ${k === 'reembolso' && acc(f.acc)?.type === 'credito' ? (l => `<label class="field"><span>¿De qué compra?</span><select id="fde"><option value="">No sé o no está</option>${l.map(({ t: q, queda }) => `<option value="${esc(q.id)}" ${f.de === q.id ? 'selected' : ''}>${esc(q.desc || q.cat)} · ${fmt(queda)} · ${esc(dShort(q.date))}${q.msi > 1 ? ` · ${q.msi} meses` : ''}</option>`).join('')}</select></label><p class="small" style="margin:-6px 0 12px">Si fue a meses, elegirla cancela las mensualidades que faltan.</p>`)(porDev()) : ''}
-      ${acc(f.acc)?.block === 'negocio' && acc(f.acc).type !== 'credito' && ['gasto', 'ingreso', 'reembolso'].includes(k) ? `<p class="small" style="margin:-6px 0 12px">Es de tu negocio: no cuenta como ${k === 'ingreso' ? 'ingreso tuyo. Lo que te pagas, regístralo en tu cuenta personal' : 'gasto tuyo'}.</p>` : ''}
+      ${C.delNegocio(acc(f.acc)) && ['gasto', 'ingreso', 'reembolso'].includes(k) ? `<p class="small" style="margin:-6px 0 12px">Es de tu negocio: no cuenta como ${k === 'ingreso' ? 'ingreso tuyo. Lo que te pagas, regístralo en tu cuenta personal' : 'gasto tuyo'}.</p>` : ''}
       ${k === 'gasto' || k === 'ingreso' || k === 'reembolso' ? `<label class="field"><span>Categoría</span><select id="fcat">${catOps(cats, f.cat)}</select></label>` : ''}
       ${k === 'ingreso' ? `<label class="field"><span>¿Es un ingreso que se repite?</span><select id="fonce"><option value="no">Sí, como un sueldo</option><option value="si" ${isOnce() ? 'selected' : ''}>No: bono, regalo, venta…</option></select></label>` : ''}
       <div class="row2"><label class="field"><span>Fecha</span><input id="fd" type="date" value="${esc(f.date)}" max="${C.addDays(todayStr(), 366)}"></label><label class="field"><span>Nota</span><input id="fds" value="${esc(f.desc || '')}" placeholder="Opcional"></label></div>`;

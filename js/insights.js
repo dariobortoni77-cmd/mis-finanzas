@@ -4,7 +4,7 @@ import {
   monthStats, available, monthProjection, liveTx, blockOf, patrimony, exposure, holdings,
   balances, pendingRecurring, monthEnd
 } from './core.js';
-import { pagoTarjeta, extraIncome, esNec, esMio } from './core.js';
+import { pagoTarjeta, extraIncome, esNec, esMio, delNegocio } from './core.js';
 import { distributable } from './rendimientos.js';
 import { layers } from './capas.js';
 import { fundNote } from './riesgo.js';
@@ -87,7 +87,7 @@ export function recommendations(s, date = todayStr(), max = 3) {
   const b = balances(s, date);
 
   // Tarjetas: pago para no generar intereses
-  for (const a of s.accounts.filter(a => a.type === 'credito' && !a.archived && a.payDay)) {
+  for (const a of s.accounts.filter(a => a.type === 'credito' && !delNegocio(a) && !a.archived && a.payDay)) {
     const c = pagoTarjeta(s, a.id, date);
     let amt, due;
     if (c.conocida) { amt = c.amt; due = c.fecha; }

@@ -111,7 +111,7 @@ export function measure(s, act = G.activeLimits(s)) {
 export function crisis(m, L, s, months = 6) {
   if (!(L?.essential > 0)) return null;
   // Mensualidades sin intereses que vencen en esos meses (la próxima ya está en tus compromisos)
-  const T = todayStr(), end = addDays(T, Math.round(months * 30.4)), msi = r2(s.accounts.filter(a => a.type === 'credito' && !a.archived).reduce((x, a) => { const c = C.cardStatus(s, a.id, T); return x + c.upcoming.filter(u => u.cut > c.nextCut && u.cut <= end).reduce((y, u) => y + u.amt, 0); }, 0));
+  const T = todayStr(), end = addDays(T, Math.round(months * 30.4)), msi = r2(s.accounts.filter(a => a.type === 'credito' && !C.delNegocio(a) && !a.archived).reduce((x, a) => { const c = C.cardStatus(s, a.id, T); return x + c.upcoming.filter(u => u.cut > c.nextCut && u.cut <= end).reduce((y, u) => y + u.amt, 0); }, 0));
   // La renta y demás fijos indispensables que faltan este mes ya están en "gastos indispensables"
   const twice = r2(C.available(s).pend.filter(p => p.r.kind === 'gasto' && C.monthOf(p.date) >= C.monthOf(T) && s.catClass[p.r.cat] === 'n').reduce((a, p) => a + p.amt, 0));
   const debts = r2(msi - twice + m.lay.by.compromiso + m.short.filter(x => x.purpose === 'compromiso').reduce((a, x) => a + x.missing, 0)), need = r2(L.essential * months + debts);

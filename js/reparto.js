@@ -61,7 +61,7 @@ const monthsTo = (d, asOf) => Math.max(1, Math.ceil(diffDays(asOf, d) / 30.4));
 // Mensualidades sin intereses que siguen, mes por mes (la próxima ya está en tus tarjetas por pagar)
 function msiAhead(s, asOf) {
   const list = [], next = [];
-  for (const a of s.accounts) if (a.type === 'credito' && !a.archived) { const c = C.cardStatus(s, a.id, asOf); c.upcoming.filter(u => u.cut > c.nextCut).forEach((u, i) => { next[i] = r2((next[i] || 0) + u.amt); if (!i) list.push({ name: `Mensualidades de ${a.name}`, amt: u.amt }); }); }
+  for (const a of s.accounts) if (a.type === 'credito' && !C.delNegocio(a) && !a.archived) { const c = C.cardStatus(s, a.id, asOf); c.upcoming.filter(u => u.cut > c.nextCut).forEach((u, i) => { next[i] = r2((next[i] || 0) + u.amt); if (!i) list.push({ name: `Mensualidades de ${a.name}`, amt: u.amt }); }); }
   return { list, next };
 }
 // Lo que ya debes cada mes, aparte de lo indispensable

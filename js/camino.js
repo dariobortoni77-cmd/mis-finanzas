@@ -62,9 +62,9 @@ export function rendimientoHoy(s, base = 'neto', varPct = null, asOf = todayStr(
 // ya: intereses que ya están entre tus gastos típicos; se devuelven al ahorro para no descontarlos dos veces
 export const esInteres = (s, t) => t.kind === 'gasto' && (t.tag === 'interes' || C.blockOf(s, t.acc) != null && s.accounts.find(a => a.id === t.acc)?.type === 'credito' && /\binteres/.test(C.normTxt(t.desc || '')));
 export function deudaCara(s, asOf = todayStr(), rows = B.record(s, asOf).rows) {
-  const bal = C.balances(s, asOf), iva = T.ivaOf(s), l = [], falta = [], mine = T.cards(s).filter(c => c.acc && s.accounts.some(a => a.id === c.acc && !a.archived));
+  const bal = C.balances(s, asOf), iva = T.ivaOf(s), l = [], falta = [], mine = T.cards(s).filter(c => c.acc && s.accounts.some(a => a.id === c.acc && !a.archived && !C.delNegocio(a)));
   for (const c of mine) { const debe = pos(-(bal[c.acc] || 0)), amt = r2(Math.min(debe, c.carry || 0)); if (!(amt > 0)) continue; if (c.rate == null) falta.push(`La tasa de interés de ${c.name}: sus intereses no se descuentan y la proyección sale mejor de lo que será.`); else l.push({ id: c.acc, name: c.name, amt, tasa: r2(c.rate * (1 + iva / 100)) }); }
-  const pago = R.cfg(s, 'payFull'), debe = s.accounts.some(a => a.type === 'credito' && !a.archived && bal[a.id] < 0);
+  const pago = R.cfg(s, 'payFull'), debe = s.accounts.some(a => a.type === 'credito' && !C.delNegocio(a) && !a.archived && bal[a.id] < 0);
   if (pago === false && !l.length && !falta.length && debe) falta.push('Cuánto financias de tus tarjetas y a qué tasa: esos intereses no se descuentan.'); else if (pago == null && !l.length && !falta.length && debe) falta.push('Si pagas intereses de tarjeta: aquí no se descuentan.');
   const ids = new Set(l.map(d => d.id)), n = rows.length, ya = l.length && n ? r2(sum(C.liveTx(s).filter(t => ids.has(t.acc) && esInteres(s, t) && rows.some(r => r.ym === monthOf(t.date))), t => t.amt) / n) : 0;
   return { list: l, total: sum(l, d => d.amt), anual: r2(sum(l, d => d.amt * d.tasa / 100)), ya, falta };

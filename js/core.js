@@ -105,8 +105,9 @@ export function emptyState() {
 export const esNec = (s, t) => (t.ess ? t.ess === 'n' : s.catClass[t.cat] === 'n');
 export const liveTx = s => s.tx.filter(t => !t.del);
 // Lo que se vende, se gasta o está programado DENTRO de tu negocio no es tuyo: tuyo es lo que te pagas y entra a una cuenta personal. Sirve para movimientos y fijos
-// Una tarjeta es tuya aunque la uses para el negocio: su deuda baja tu disponible, así que lo que compras con ella también cuenta como gasto
-export const esMio = (s, x) => blockOf(s, x.acc) !== 'negocio' || accById(s, x.acc)?.type === 'credito';
+// Una tarjeta es tuya aunque la uses para el negocio, salvo que digas que la paga el negocio (paga: 'negocio'): entonces ni su deuda ni sus compras son tuyas
+export const delNegocio = a => a?.block === 'negocio' && (a.type !== 'credito' || a.paga === 'negocio');
+export const esMio = (s, x) => !delNegocio(accById(s, x.acc));
 const accById = (s, id) => s.accounts.find(a => a.id === id);
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 export const blockOf = (s, id) => accById(s, id)?.block;
@@ -349,7 +350,7 @@ export function blockTotals(s, upTo = null) {
   for (const a of s.accounts) {
     const x = v[a.id];
     if (!(a.block in tot)) continue;
-    if (a.type === 'credito') { tot.deuda = r2(tot.deuda - Math.min(0, x.value)); tot[a.block] = r2(tot[a.block] + Math.max(0, x.value)); continue; }
+    if (a.type === 'credito' && !delNegocio(a)) { tot.deuda = r2(tot.deuda - Math.min(0, x.value)); tot[a.block] = r2(tot[a.block] + Math.max(0, x.value)); continue; }
     tot[a.block] = r2(tot[a.block] + x.value);
     if (x.estimated) tot.estimated = true;
   }
@@ -618,7 +619,7 @@ export function available(s, date = todayStr()) {
   let liquid = 0, cardDebt = 0, msiLater = 0;
   const lines = [];
   for (const a of s.accounts) {
-    if (a.archived && !(a.type === 'credito' && b[a.id] < -.01)) continue; // archivar una tarjeta no borra lo que debes
+    if (delNegocio(a) || a.archived && !(a.type === 'credito' && b[a.id] < -.01)) continue; // archivar una tarjeta no borra lo que debes
     if (a.type === 'credito') {
       // Se resta lo que vas a pagar hasta el próximo corte; las mensualidades MSI posteriores son compromisos futuros
       const c = cardStatus(s, a.id, date);

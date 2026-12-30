@@ -45,7 +45,7 @@ function creible(s, acc, x) { const a = s.accounts.find(q => q.id === acc), rate
 
 // ---------- Todos los datos ----------
 export function facts(s, { asOf = todayStr() } = {}) {
-  const out = [], bal = C.balances(s, asOf), live = C.liveTx(s).filter(t => t.date <= asOf), accs = s.accounts.filter(a => !a.archived);
+  const out = [], bal = C.balances(s, asOf), live = C.liveTx(s).filter(t => t.date <= asOf), accs = s.accounts.filter(a => !a.archived && !C.delNegocio(a)) /* lo del negocio no decide sobre tu dinero */;
   const add = (id, what, value, x) => out.push({ id, area: id.split(':')[0], what, value, src: null, at: null, checked: null, until: null, why: '', fix: null, weight: 0, old: false, ...x });
   const review = (s.review || []).filter(r => !r.del);
 
@@ -94,7 +94,7 @@ export function facts(s, { asOf = todayStr() } = {}) {
   }
 
   // Tarjetas: fechas de pago (de la cuenta) y condiciones (del comparador)
-  for (const a of accs.filter(a => a.type === 'credito')) {
+  for (const a of accs.filter(a => a.type === 'credito' && !C.delNegocio(a))) {
     const ok = a.cutDay && a.payDay; add(`tarjeta:${a.id}`, `Fechas de ${a.name}`, ok ? `corte ${a.cutDay}, pago ${a.payDay}` : null, { state: ok ? 'verificado' : 'desconocido', src: 'Lo registraste tú', why: ok ? '' : 'Sin día de corte y de pago no se puede saber cuánto pagar ni cuándo.', weight: Math.abs(bal[a.id] || 0), fix: { type: 'tarjeta', acc: a.id } });
   }
   for (const c of T.cards(s)) {

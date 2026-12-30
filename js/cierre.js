@@ -16,11 +16,13 @@ import { conservado, nuevo } from './conservado.js';
 import { paso } from './paso.js';
 const { r2, todayStr, addDays, diffDays } = C, pos = n => Math.max(0, n), sum = (l, f = x => x) => r2(l.reduce((t, x) => t + (f(x) || 0), 0));
 const YMD = /^\d{4}-\d\d-\d\d$/, MIO = ['cotidiano', 'ahorro', 'patrimonio'], pesos = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('es-MX', { maximumFractionDigits: 0 });
+// Las mismas cuentas que forman tu patrimonio neto: también una tarjeta tuya que usas para el negocio
+const esMia = a => MIO.includes(a.block) || a.type === 'credito' && !C.delNegocio(a);
 export const MAXIMO = 31; // días: una foto más vieja ya no describe "la semana"
 
 // ---------- Foto ----------
 export function foto(s, asOf = todayStr()) {
-  const mias = new Set(s.accounts.filter(a => MIO.includes(a.block)).map(a => a.id)), bal = C.balances(s, asOf), h = Object.values(C.holdings(s, asOf)).filter(p => mias.has(p.acc)), pat = new Set(s.accounts.filter(a => a.block === 'patrimonio').map(a => a.id));
+  const mias = new Set(s.accounts.filter(esMia).map(a => a.id)), bal = C.balances(s, asOf), h = Object.values(C.holdings(s, asOf)).filter(p => mias.has(p.acc)), pat = new Set(s.accounts.filter(a => a.block === 'patrimonio').map(a => a.id));
   return { date: asOf, neto: C.blockTotals(s, asOf).neto, caja: r2(sum([...mias], id => bal[id])), inv: sum(h.filter(p => p.qty), p => p.value ?? p.cost), capital: C.patrimony(s, asOf).value, pos: Object.fromEntries(h.filter(p => p.qty || p.usd.any).map(p => [p.key, { q: p.qty, v: r2(p.value ?? p.cost), p: p.price, d: p.priceDate, ...(p.usd.any ? { fx: p.usd.sinceFx ?? null } : p.cur === 'USD' && p.ticker !== C.CASH_USD ? { us: 1 } : { fx: 0 }), a: pat.has(p.acc) ? 1 : 0 }])), usd: s.fx.USD?.rate ?? null };
 }
 export const fotos = s => Object.entries(s.wealth?.cfg || {}).filter(([k, x]) => k.startsWith('cierre:') && x?.v?.date && YMD.test(x.v.date)).map(([, x]) => x.v).sort((a, b) => a.date.localeCompare(b.date));
@@ -35,7 +37,7 @@ export function periodo(s, asOf = todayStr(), desde = null) {
 // neto(hoy) − neto(foto) = ingresos − gastos + rendimientos − costos + negocio + ajustes + corregido + precio + dólar. Exacto
 const INVIERTE = t => ['compra', 'venta', 'cambio'].includes(t.kind) || t.kind === 'transfer' && t.usd > 0;
 export function puente(s, f, hasta) {
-  if (!f) return null; const ya = foto(s, hasta), mias = new Set(s.accounts.filter(a => MIO.includes(a.block)).map(a => a.id)), o = { ingresos: 0, gastos: 0, rendimientos: 0, costos: 0, negocio: 0, ajustes: 0 }; let puesto = 0, enUsd = 0, alta = 0;
+  if (!f) return null; const ya = foto(s, hasta), mias = new Set(s.accounts.filter(esMia).map(a => a.id)), o = { ingresos: 0, gastos: 0, rendimientos: 0, costos: 0, negocio: 0, ajustes: 0 }; let puesto = 0, enUsd = 0, alta = 0;
   for (const t of C.liveTx(s)) {
     if (t.date <= f.date || t.date > hasta) continue; const x = r2(C.txEffects(t).filter(([id]) => mias.has(id)).reduce((a, [, v]) => a + v, 0));
     if (t.kind === 'posicion') { if (mias.has(t.acc)) { const v = t.valIni > 0 ? t.valIni : t.cost || 0; alta = r2(alta + v); o.ajustes = r2(o.ajustes + v); } continue; }
