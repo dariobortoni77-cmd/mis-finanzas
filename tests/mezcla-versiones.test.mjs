@@ -1,0 +1,9 @@
+// Mezcla al azar de esta versión con una anterior: terminan iguales y, sin cambios nuevos, nadie vuelve a subir. Datos inventados
+// Uso: node tests/mezcla-versiones.test.mjs [carpeta de la versión anterior]. Sin carpeta, usa esta misma versión en todos
+import path from 'node:path'; import assert from 'node:assert/strict'; const L=async b=>({C:await import(path.join(b,'js/core.js')),Y:await import(path.join(b,'js/sync.js'))});
+const N=await L(new URL('..',import.meta.url).pathname),vieja=process.argv[2],O=vieja?await L(path.resolve(vieja)):N;const cp=x=>JSON.parse(JSON.stringify(x));let malos=0,max=0,dist=0;
+for(const plan of ['nn','no','nno','noo'])for(let sd=0;sd<150;sd++){let n=sd*7919+1,t=1.8e12;const az=m=>(n=(n*48271)%2147483647)%m;Date.now=()=>t;const s=N.C.emptyState();s.setupDone=true;s.created='2026-12-01';s.accounts=[{id:'a',name:'A',type:'debito',block:'cotidiano',upd:1},{id:'k',name:'K',type:'credito',cutDay:5,payDay:25,block:'cotidiano',upd:1}];s.savedAt=1;const ids=[0,1].map(i=>N.C.addTx(s,{kind:'gasto',cat:'X',amt:10+i,acc:'a',date:'2026-12-02'}).id);
+const D=[...plan].map(c=>({...(c==='n'?N:O),S:cp(s),p:cp(s)}));let nube=cp(s),sub=0;const sy=d=>{const m=d.Y.merge(cp(d.S),cp(nube));if(!d.Y.same(m,nube)){sub++;nube=cp(m)}d.S=cp(m);d.p=cp(m)};
+for(let i=0;i<24;i++){t+=1000+az(5e4);const d=D[az(D.length)],id=ids[az(2)],q=az(8);if(q<2){sy(d);continue}const x=d.S.tx.find(q=>q.id===id);if(x.del)d.C.restoreTx(d.S,id);else if(q<4)d.C.deleteTx(d.S,id);else d.C.updateTx(d.S,id,[{amt:1+az(500)},{cat:'Y'+az(9)},{acc:'k',msi:6},{acc:'a',msi:undefined}][q-4]);d.C.stampChanges(d.p,d.S);d.S.savedAt=t;d.p=cp(d.S)}
+for(let r=0;r<8;r++)D.forEach(sy);sub=0;for(let r=0;r<8;r++)D.forEach(sy);if(sub)malos++;max=Math.max(max,sub);if(D.some(d=>!N.Y.same(d.S,D[0].S)))dist++}
+assert.deepEqual({malos,max,dist},{malos:0,max:0,dist:0});console.log('ok 600 historias',vieja||'(misma versión)');
