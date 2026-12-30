@@ -30,7 +30,7 @@ export function liquidez(s, { asOf = todayStr(), z = B.situation(s, asOf), menos
   pagos.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const reserva = sum(pagos, p => p.amt), caja = pos(neta), tengo = r2(caja + llega), hoy = pos(r2(tengo - reserva)), falta = pos(r2(reserva - tengo)); let queda = tengo; const detalle = pagos.map(p => { const c = Math.min(queda, p.amt); queda = r2(queda - c); return { ...p, cubierto: c, falta: r2(p.amt - c) }; });
   // Lo previsto y lo que abriría. Al llegar un ingreso hay que volver a tener cubiertos 35 días desde esa fecha
-  const previsto = ingresos(con, addDays(asOf, llega ? 1 : 0), hasta), atrasado = ingresos(con, addDays(asOf, -DIAS), addDays(asOf, -1)), fijos = previsto.length ? C.matchRecurring(s, addDays(hasta, 1), addDays(previsto.at(-1).date, DIAS)).pending.filter(p => p.r.kind === 'gasto') : [];
+  const previsto = ingresos(con, addDays(asOf, llega ? 1 : 0), hasta), atrasado = ingresos(con, addDays(asOf, -DIAS), addDays(asOf, -1)), fijos = previsto.length ? C.matchRecurring(C.soloMio(s), addDays(hasta, 1), addDays(previsto.at(-1).date, DIAS)).pending.filter(p => p.r.kind === 'gasto') : [];
   let van = 0, antes = hoy; const condicionado = previsto.map(p => { van = r2(van + p.amt); const libre = pos(r2(tengo + van - reserva - sum(fijos.filter(q => q.date <= addDays(p.date, DIAS)), q => q.amt) - (diario || 0) * diffDays(asOf, p.date))), abre = pos(r2(libre - antes)); antes = Math.max(antes, libre); return { ...p, abre, acumulado: r2(antes - hoy) }; });
   return { asOf, hasta, z, existe: r2(existe + llega), destino, caja, llega, reserva, pagos: detalle, hoy, falta, diario, sabe: diario != null, previsto, previstoTotal: sum(previsto, p => p.amt), atrasado, condicionado, condicionadoTotal: condicionado.at(-1)?.acumulado || 0, crecer: sum(pie.filter(p => p.k === 'crecimiento'), p => p.amt), respaldo: respaldo(z.lay), av };
 }
@@ -40,7 +40,7 @@ export function respaldo(lay) { const q = f => sum(lay.rows.filter(r => r.liquid
 export const comprometible = (s, lay = K.layers(s), l = liquidez(s)) => pos(r2(l.hoy + sum(lay.rows.filter(r => r.liquid && r.block === 'cotidiano' && r.purpose === 'oportunidad'), r => r.amt) - l.falta));
 // Para un gasto tuyo: lo que queda después de lo que vence antes de tu próximo ingreso, aunque caiga en el mes siguiente
 export function gastable(s, lay = K.layers(s), asOf = todayStr()) {
-  const fm = C.monthEnd(C.monthOf(asOf)), l = [...ingresos(s, addDays(asOf, 1), addDays(asOf, DIAS)).map(p => ({ date: p.date, x: -p.amt })), ...C.matchRecurring(s, asOf, addDays(asOf, DIAS)).pending.filter(p => p.r.kind === 'gasto' && p.date > fm && s.accounts.find(a => a.id === p.r.acc)?.type !== 'credito').map(p => ({ date: p.date, x: p.amt }))].sort((a, b) => a.date.localeCompare(b.date) || b.x - a.x); let van = 0, max = 0; for (const p of l) { van = r2(van + p.x); max = Math.max(max, van); }
+  const fm = C.monthEnd(C.monthOf(asOf)), l = [...ingresos(s, addDays(asOf, 1), addDays(asOf, DIAS)).map(p => ({ date: p.date, x: -p.amt })), ...C.matchRecurring(C.soloMio(s), asOf, addDays(asOf, DIAS)).pending.filter(p => p.r.kind === 'gasto' && p.date > fm && s.accounts.find(a => a.id === p.r.acc)?.type !== 'credito').map(p => ({ date: p.date, x: p.amt }))].sort((a, b) => a.date.localeCompare(b.date) || b.x - a.x); let van = 0, max = 0; for (const p of l) { van = r2(van + p.x); max = Math.max(max, van); }
   return pos(r2(sum(lay.rows.filter(r => r.liquid && r.block === 'cotidiano' && K.SPEND.includes(r.purpose)), r => r.amt) - max));
 }
 // Lo que falta hoy y no cubre tu fondo: esa parte de tu ahorro no debe quedar amarrada ni en riesgo
@@ -72,7 +72,7 @@ export function explica(r) {
 }
 // El imprevisto se toma de tu historia: tu gasto más grande de un año que no se repite. Sin historia, un mes de indispensables
 export function imprevisto(s, asOf = todayStr(), z = B.situation(s, asOf)) {
-  const fijo = C.matchRecurring(s, addDays(asOf, -365), asOf).used, l = C.liveTx(s).filter(t => t.kind === 'gasto' && !t.recur && !fijo.has(t.id) && t.date > addDays(asOf, -365) && t.date <= asOf), g = l.reduce((m, t) => (t.amt > (m?.amt || 0) ? t : m), null);
+  const fijo = C.matchRecurring(s, addDays(asOf, -365), asOf).used, l = C.liveTx(s).filter(t => t.kind === 'gasto' && !t.recur && !fijo.has(t.id) && t.date > addDays(asOf, -365) && t.date <= asOf && C.esMio(s, t)), g = l.reduce((m, t) => (t.amt > (m?.amt || 0) ? t : m), null);
   return l.length >= 10 ? { amt: g.amt, why: `Tu gasto no fijo más grande en un año: ${g.desc || g.cat}.` } : z.need ? { amt: z.need, why: 'Un mes de gastos indispensables: todavía no hay historia suficiente.' } : { amt: 0, why: 'No se sabe cuánto gastas.' };
 }
 export function pruebas(s, { asOf = todayStr(), l = liquidez(s, { asOf }), gasto = null } = {}) {

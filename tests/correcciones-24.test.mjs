@@ -1,0 +1,75 @@
+// Defectos corregidos en la 2.4. Cada uno falla con la 2.3. Todo es inventado
+import test from 'node:test'; import assert from 'node:assert/strict';
+import * as C from '../js/core.js'; import * as Y from '../js/sync.js'; import * as B from '../js/reparto.js'; import * as H from '../js/choques.js';
+import { sana, ago } from './apoyo/sana.mjs';
+const cp = x => JSON.parse(JSON.stringify(x)), near = (a, b, d = .02) => assert.ok(Math.abs(a - b) <= d, `${a} no es ${b}`); // la tarjeta corta el 5 y se paga el 25
+const con = (o = {}) => sana({ caja: 50000, ahorro: 0, tarjeta: true, ...o }), compra = (s, amt, date, msi, x = {}) => C.addTx(s, { kind: 'gasto', cat: 'Electrónica', acc: 'k', amt, date, ...(msi ? { msi } : {}), ...x }), vuelve = (s, amt, date, x = {}) => C.addTx(s, { kind: 'reembolso', cat: 'Electrónica', acc: 'k', amt, date, ...x });
+const HOY = '2026-12-29';
+
+// ---------- Reembolsos de compras a meses ----------
+test('Devolver completa una compra a meses deja todo como si no existiera', () => {
+  const sin = con(), s = con(); compra(sin, 3000, '2026-12-20'); compra(s, 3000, '2026-12-20'); const t = compra(s, 12000, '2026-12-10', 12);
+  for (const x of [{ de: t.id }, {}]) { const q = cp(s); vuelve(q, 12000, '2026-12-22', x); const a = C.available(q, HOY), b = C.available(sin, HOY); assert.equal(a.now, b.now); assert.equal(a.cardDebt, 3000); const c = C.cardStatus(q, 'k', HOY); assert.equal(c.msiPending, 0); assert.deepEqual(c.upcoming, []); assert.deepEqual(c.plans, []); }
+});
+test('Devolver con mensualidades ya cobradas no borra otra deuda que ya cortó', () => {
+  const s = con(), t = compra(s, 12000, '2026-11-10', 12); compra(s, 5000, '2026-11-20'); // el corte del 5 de diciembre trae 1,000 + 5,000
+  assert.equal(C.pagoTarjeta(s, 'k', '2026-12-20').amt, 6000); vuelve(s, 12000, '2026-12-15', { de: t.id });
+  // De los 12,000, 11,000 cancelan lo que falta y 1,000 bajan lo cobrado: siguen los 5,000
+  const c = C.cardStatus(s, 'k', '2026-12-20'); assert.equal(c.debt, 5000); assert.equal(c.toPay, 5000); assert.equal(C.pagoTarjeta(s, 'k', '2026-12-20').amt, 5000); assert.equal(C.pagoTarjeta(s, 'k', '2026-12-27').vencido.amt, 5000);
+  assert.equal(C.cardStatus(s, 'k', '2026-12-14').toPay, 6000); // el día antes de la devolución no cambia
+});
+test('Una devolución parcial quita las últimas mensualidades y no suelta dinero', () => {
+  const s = con(), t = compra(s, 12000, '2026-12-10', 12); vuelve(s, 2500, '2026-12-22', { de: t.id }); const c = C.cardStatus(s, 'k', HOY);
+  assert.equal(c.debt, 9500); assert.equal(c.msiPending, 9500); assert.equal(c.msiNext, 1000); near(c.upcoming.reduce((a, u) => a + u.amt, 0), 9500); assert.equal(c.upcoming.length, 10); assert.equal(c.upcoming.at(-1).amt, 500); assert.equal(C.available(s, HOY).cardDebt, 1000);
+});
+test('Con dos compras iguales no adivina cuál devolviste; si la ligas, sí', () => {
+  const s = con(), t = compra(s, 6000, '2026-12-10', 6); compra(s, 6000, '2026-12-11'); const a = cp(s), b = cp(s); vuelve(a, 6000, '2026-12-22'); vuelve(b, 6000, '2026-12-22', { de: t.id });
+  assert.equal(C.planMsi(a, 'k').usado.size, 0); assert.equal(C.available(b, HOY).cardDebt, 6000); assert.deepEqual(C.porDevolver(s, 'k', HOY).map(x => x.queda), [6000, 6000]); assert.equal(C.porDevolver(b, 'k', HOY).length, 1);
+});
+test('Lo devuelto no deja gastos negativos en tu historial mensual', () => {
+  const sin = con(), s = con(), t = compra(s, 3000, '2026-08-10', 3); vuelve(s, 3000, '2026-10-20', { de: t.id }); const a = B.record(sin, HOY).rows, b = B.record(s, HOY).rows; assert.deepEqual(b.map(r => r.expense), a.map(r => r.expense));
+});
+test('Al azar: la deuda se reparte exacta entre lo que cortó, lo del periodo y lo que falta', () => {
+  let n = 7; const az = m => (n = (n * 48271) % 2147483647) % m, dia = i => C.addDays('2026-07-01', i);
+  for (let j = 0; j < 150; j++) {
+    const s = con(), l = []; for (let i = 0; i < 6; i++) { const d = az(150), msi = [0, 3, 6, 12][az(4)], amt = 100 * (5 + az(100)); l.push(compra(s, amt, dia(d), msi)); }
+    for (const t of l) if (az(2)) vuelve(s, az(2) ? t.amt : 100 * (1 + az(t.amt / 100)), C.addDays(t.date, az(60)), { de: t.id });
+    // Cuenta aparte: cada compra a meses paga sus mensualidades; lo devuelto cancela primero las últimas que faltaban ese día
+    for (const d of ['2026-10-04', '2026-11-20', HOY]) { let falta = 0; for (const t of l) if (t.msi && t.date <= d) { let p = C.msiSchedule(s.accounts.find(a => a.id === 'k'), t).map(x => ({ ...x })); for (const r of s.tx.filter(r => r.de === t.id && r.date <= d)) { let x = r.amt; for (const y of p.filter(y => y.cut > r.date).reverse()) { const v = Math.min(x, y.amt); y.amt -= v; x -= v; } } falta += p.filter(y => y.cut > d).reduce((a, y) => a + y.amt, 0); }
+      const c = C.cardStatus(s, 'k', d); near(c.msiPending, falta, .1); near(c.toPay + c.periodCharges, Math.max(0, c.debt - c.msiPending), Math.max(.1, c.toPay)); near(c.upcoming.reduce((a, u) => a + u.amt, 0), falta, .1); }
+  }
+});
+
+// ---------- Ventas del negocio ----------
+const negocio = () => { const s = sana(); s.accounts.push({ id: 'n', name: 'Negocio inventado', type: 'negocio', block: 'negocio' }); let m = C.monthOf(HOY); for (let i = 0; i < 6; i++) { m = C.prevMonth(m); C.addTx(s, { kind: 'ingreso', cat: 'Negocio – utilidades', acc: 'n', amt: 20000, date: m + '-05' }); C.addTx(s, { kind: 'gasto', cat: 'Otros gastos', acc: 'n', amt: 12000, date: m + '-06' }); } return s; };
+test('Las ventas y los gastos del negocio no son tuyos', () => {
+  const s = negocio(), a = C.monthStats(s, '2026-11'), b = C.monthStats(sana(), '2026-11'); for (const k of ['income', 'expense', 'net', 'need', 'rate']) assert.equal(a[k], b[k], k); const h = B.record(s, HOY), g = B.record(sana(), HOY); assert.deepEqual(h.income, g.income); assert.deepEqual(h.sources, g.sources); assert.equal(h.biggest.amt, g.biggest.amt);
+  assert.equal(C.balances(s).n, 48000); // el saldo del negocio sí las lleva
+});
+test('Lo que te pagas y entra a tu cuenta sí cuenta, una vez', () => { const s = negocio(); C.addTx(s, { kind: 'ingreso', cat: 'Negocio – sueldo', acc: 'd', amt: 3000, date: '2026-11-15' }); assert.equal(C.monthStats(s, '2026-11').income, 13000); });
+test('Un fijo del negocio no aparta tu dinero ni promete ingresos', () => {
+  const s = negocio(), a = C.available(s, HOY); for (const [id, kind, amt] of [['v', 'ingreso', 9000], ['r', 'gasto', 4000]]) s.recurring.push({ id, name: id, kind, amt, cat: kind === 'ingreso' ? 'Negocio – utilidades' : 'Vivienda', acc: 'n', active: true, freq: 'monthly', day: 30, start: ago(90) }); const b = C.available(s, HOY); assert.equal(b.now, a.now); assert.equal(b.projected, a.projected); assert.equal(B.fixed(s, 'ingreso', HOY), null);
+});
+
+// ---------- Sincronización ----------
+const real = Date.now; let reloj = Date.parse('2027-02-10T12:00:00Z');
+const mundo = () => { const s = C.emptyState(); s.setupDone = true; s.created = '2026-12-01'; s.accounts = [{ id: 'a', name: 'A', type: 'debito', block: 'cotidiano', upd: 1 }]; const t = C.addTx(s, { kind: 'gasto', cat: 'Comida', amt: 500, acc: 'a', date: '2026-12-02', desc: 'Prueba' }); s.savedAt = 1; return { id: t.id, A: { S: s, p: cp(s) }, B: { S: cp(s), p: cp(s) } }; };
+const haz = (d, f, ms = 60000) => { reloj += ms; Date.now = () => reloj; try { f(d.S); C.stampChanges(d.p, d.S); d.S.savedAt = reloj; d.p = cp(d.S); } finally { Date.now = real; } }, une = (a, b) => { const x = Y.merge(a.S, b.S), y = Y.merge(b.S, a.S); assert.ok(Y.same(x, y), 'los dos quedan iguales'); for (const d of [a, b]) { d.S = cp(x); d.p = cp(x); } assert.ok(Y.same(Y.merge(cp(x), cp(x)), x)); return x; }, bal = s => C.balances(s).a;
+test('Recuperar un movimiento gana a un borrado que no lo sabía, y se avisa', () => {
+  const { id, A, B } = mundo(); haz(A, s => C.deleteTx(s, id)); haz(A, s => C.restoreTx(s, id)); haz(B, s => C.deleteTx(s, id)); const viejoB = cp(B), x = une(A, B); assert.equal(bal(x), -500); const l = H.lista(x); assert.equal(l.length, 1); assert.equal(l[0].quedo, 'sigue registrado'); assert.equal(l[0].otro, 'eliminado');
+  assert.equal(bal(Y.merge(cp(x), viejoB.S)), -500); // llega otra vez la copia vieja: no lo quita
+  haz(A, s => H.usaOtro(s, l[0].k)); const y = une(A, B); assert.equal(bal(y), 0); assert.equal(H.lista(y).length, 0); // y se puede elegir el otro
+});
+test('Borrar sabiendo que se recuperó sí lo borra, sin avisos', () => { const { id, A, B } = mundo(); haz(A, s => C.deleteTx(s, id)); haz(A, s => C.restoreTx(s, id)); une(A, B); haz(B, s => C.deleteTx(s, id)); const x = une(A, B); assert.equal(bal(x), 0); assert.equal(H.lista(x).length, 0); });
+test('Borrar en uno y editar en el otro se avisa, gane quien gane', () => {
+  for (const borraDespues of [true, false]) { const { id, A, B } = mundo(), ed = () => haz(A, s => C.updateTx(s, id, { amt: 800 })), bo = () => haz(B, s => C.deleteTx(s, id)); borraDespues ? (ed(), bo()) : (bo(), ed()); const x = une(A, B); assert.equal(bal(x), borraDespues ? 0 : -800); assert.equal(H.lista(x).length, 1); }
+});
+test('Un borrado de una versión anterior se decide como siempre', () => { const { id, A, B } = mundo(); haz(A, s => C.deleteTx(s, id)); haz(A, s => C.restoreTx(s, id)); haz(B, s => C.deleteTx(s, id)); for (const t of B.S.tx) delete t.horas; const x = une(A, B); assert.equal(bal(x), 0); });
+test('Editar segundos después de restaurar también se avisa', () => {
+  const { A, B } = mundo(); for (const d of [A, B]) { d.S.recurring = [{ id: 'r', name: 'Renta', kind: 'gasto', amt: 5000, cat: 'Vivienda', acc: 'a', active: true, freq: 'monthly', day: 1, upd: 5 }]; d.S.budgets = { Comida: 1000 }; d.p = cp(d.S); }
+  haz(A, s => { s.recurring[0].name = 'Renta nueva'; }); haz(A, s => { s.resetAt = reloj; s.recurring[0].name = 'Renta'; s.recurring[0].amt = 5100; });
+  haz(A, s => { s.recurring[0].amt = 6000; s.budgets = { Comida: 2000 }; }, 1500); haz(B, s => { s.recurring[0].amt = 7000; s.budgets = { Comida: 3000 }; });
+  const x = une(A, B); assert.equal(x.recurring[0].amt, 7000); assert.equal(H.lista(x).length, 2, JSON.stringify(H.lista(x)));
+});
+test('Restaurar sin editar después no inventa avisos', () => { const { A, B } = mundo(); for (const d of [A, B]) { d.S.budgets = { Comida: 1000 }; d.p = cp(d.S); } haz(A, s => { s.resetAt = reloj; s.budgets = { Comida: 900 }; }); haz(B, s => { s.budgets = { Comida: 3000 }; }); assert.equal(H.lista(une(A, B)).length, 0); });
+test('Dividir una compra después de devolver una parte no borra el reembolso', () => { const { id, A, B } = mundo(); haz(A, s => C.addTx(s, { kind: 'reembolso', cat: 'Comida', amt: 100, acc: 'a', date: '2026-12-05', de: id })); une(A, B); haz(B, s => { const t = s.tx.find(q => q.id === id); C.updateTx(s, id, { amt: 300, grp: 'g1' }); C.addTx(s, { ...t, id: 'parte', hist: undefined, horas: undefined, amt: 200, grp: 'g1', de: id }); }); assert.equal(bal(une(A, B)), -400); });

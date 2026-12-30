@@ -53,7 +53,7 @@ export function fuentes(s, p = panorama(s)) {
   const f = {}, plan = conDestino(s, p.asOf, ['crecimiento']), liq = liquidez(s, { asOf: p.asOf, z: p.z }); let hoy = r2(liq.hoy + (liq.falta > 0 ? 0 : liq.crecer));
   for (const a of s.accounts) { let v = K.freeIn(p.lay, a.id, a.block === 'cotidiano' ? ['cotidiano'] : K.FREE) - (plan[a.id] || 0); if (a.block === 'cotidiano') { v = Math.min(v, hoy); hoy = r2(hoy - pos(v)); } if (v > 0) f[saldo(a.id)] = r2(v); }
   // De lo que ahorras al mes ya están comprometidas tus mensualidades. Del mes en curso solo cuenta lo que falta por llegar: lo recibido ya está en tus saldos
-  const mes = pos(r2((p.by.capacidad ?? 0) - p.z.duties.monthly)), ym = monthOf(p.asOf), once = C.extraIncome(s, p.asOf), llego = sum(C.liveTx(s).filter(t => t.kind === 'ingreso' && monthOf(t.date) === ym && t.date <= p.asOf && !once.has(t.id)), t => t.amt), esteMes = Math.min(mes, pos(r2((p.z.income?.mid || 0) - llego)));
+  const mes = pos(r2((p.by.capacidad ?? 0) - p.z.duties.monthly)), ym = monthOf(p.asOf), once = C.extraIncome(s, p.asOf), llego = sum(C.liveTx(s).filter(t => t.kind === 'ingreso' && C.esMio(s, t) && monthOf(t.date) === ym && t.date <= p.asOf && !once.has(t.id)), t => t.amt), esteMes = Math.min(mes, pos(r2((p.z.income?.mid || 0) - llego)));
   return { de: k => (k.startsWith('flujo:') ? (k.slice(6) > ym ? mes : k.slice(6) === ym ? esteMes : 0) : f[k] || 0), saldos: f, mes, esteMes, liq, movible: pos(r2(K.spare(p.lay) - amarra(liq))) };
 }
 

@@ -104,7 +104,11 @@ export function emptyState() {
 // ¿Este gasto es indispensable? Manda lo que marcaste en él; si no, la clase de su categoría
 export const esNec = (s, t) => (t.ess ? t.ess === 'n' : s.catClass[t.cat] === 'n');
 export const liveTx = s => s.tx.filter(t => !t.del);
+// Lo que se vende, se gasta o está programado DENTRO de tu negocio no es tuyo: tuyo es lo que te pagas y entra a una cuenta personal. Sirve para movimientos y fijos
+export const esMio = (s, x) => blockOf(s, x.acc) !== 'negocio';
+export const soloMio = s => (s.accounts.some(a => a.block === 'negocio') ? { ...s, tx: s.tx.filter(t => t.kind === 'transfer' || esMio(s, t)), recurring: s.recurring.filter(r => esMio(s, r)) } : s);
 const accById = (s, id) => s.accounts.find(a => a.id === id);
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 export const blockOf = (s, id) => accById(s, id)?.block;
 
 // ---------- Saldos ----------
@@ -467,7 +471,7 @@ export const names = (name, text, all = false) => { const n = nameHits(name, tex
 export const likeFixed = (amt, due) => amt >= due * 0.5 && amt <= due * 2;
 export function matchRecurring(s, from, to) {
   // En un orden fijo: dos dispositivos con los mismos datos deben llegar a lo mismo
-  const pending = [], late = [], used = new Set(), cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0), old = addDays(from < SOMBRA ? from : SOMBRA, -45);
+  const pending = [], late = [], used = new Set(), old = addDays(from < SOMBRA ? from : SOMBRA, -45);
   const txs = liveTx(s).filter(t => (t.kind === 'gasto' || t.kind === 'ingreso') && (t.due || t.date >= old)).sort((a, b) => cmp(a.date, b.date) || (a.ts || 0) - (b.ts || 0) || cmp(a.id, b.id));
   const active = s.recurring.filter(r => r.active && !r.del).sort((a, b) => cmp(a.id, b.id)), plan = new Map(active.map(r => [r.id, fijoOcc(s, r, from, to)]));
   const isNew = (r, o) => r.kind === 'gasto' && o.date >= SOMBRA, close = (t, o) => Math.abs(t.amt - o.left) <= Math.max(1, o.left * 0.2);
@@ -535,11 +539,11 @@ export const overdueRecurring = (s, date = todayStr()) => matchRecurring(s, date
 // sola vez, salvo que se haya repetido en 3 meses. guess: categorías que se tomaron como habituales por ser las únicas.
 export const STEADY_CATS = ['Sueldo', 'Apoyo familiar', 'Negocio – sueldo'];
 export function extraIncome(s, asOf = todayStr()) {
-  const l = liveTx(s).filter(t => t.kind === 'ingreso' && t.date <= asOf), cur = monthOf(asOf), from = monthOf(addDays(asOf, -365)), done = t => monthOf(t.date) < cur && monthOf(t.date) >= from;
-  const all = new Set(liveTx(s).filter(t => ['ingreso', 'gasto'].includes(t.kind) && t.date <= asOf && done(t)).map(t => monthOf(t.date))).size, seen = {}, amts = {};
+  const l = liveTx(s).filter(t => t.kind === 'ingreso' && t.date <= asOf && esMio(s, t)), cur = monthOf(asOf), from = monthOf(addDays(asOf, -365)), done = t => monthOf(t.date) < cur && monthOf(t.date) >= from;
+  const all = new Set(liveTx(s).filter(t => ['ingreso', 'gasto'].includes(t.kind) && t.date <= asOf && done(t) && esMio(s, t)).map(t => monthOf(t.date))).size, seen = {}, amts = {};
   const year = addDays(asOf, -365);
   for (const t of l) if (t.once !== true) { if (t.date > year) (amts[t.cat] ||= []).push(t.amt); if (done(t)) (seen[t.cat] ||= new Set()).add(monthOf(t.date)); }
-  const fixed = new Set(s.recurring.filter(r => !r.del && r.active && r.kind === 'ingreso').map(r => r.cat)), n = c => seen[c]?.size || 0;
+  const fixed = new Set(s.recurring.filter(r => !r.del && r.active && r.kind === 'ingreso' && esMio(s, r)).map(r => r.cat)), n = c => seen[c]?.size || 0;
   const sure = c => STEADY_CATS.includes(c) || fixed.has(c), steady = c => sure(c) || (n(c) >= 3 && n(c) > all * 0.75);
   const none = !l.some(t => t.date > year && t.once !== true && (t.once === false || t.recur || steady(t.cat)));
   const usual = c => { const a = (amts[c] || []).slice().sort((x, y) => x - y); return a.length >= 3 ? a[(a.length - 1) >> 1] : Infinity; };
@@ -555,6 +559,7 @@ export function rangeStats(s, from, to) {
   for (const t of liveTx(s)) {
     if (t.date < from || t.date > to) continue;
     const bA = blockOf(s, t.acc), bT = t.to ? blockOf(s, t.to) : null;
+    if (bA === 'negocio' && t.kind !== 'transfer') continue; // ventas y gastos del negocio
     if (t.kind === 'ingreso' && bA !== 'patrimonio') { st.income += t.amt; st.incByCat[t.cat] = (st.incByCat[t.cat] || 0) + t.amt; }
     if (t.kind === 'ingreso' && bA === 'patrimonio' && /^Negocio|Sueldo|Apoyo/.test(t.cat || '')) { st.income += t.amt; st.direct += t.amt; st.incByCat[t.cat] = (st.incByCat[t.cat] || 0) + t.amt; }
     if (t.kind === 'gasto') { st.expense += t.amt; if (esNec(s, t)) st.need += t.amt; st.byCat[t.cat] = (st.byCat[t.cat] || 0) + t.amt; st.txs.push(t); if (bA === 'patrimonio') st.fromPatrimony += t.amt; if (bA === 'ahorro') st.fromSavings += t.amt; }
@@ -622,7 +627,7 @@ export function available(s, date = todayStr()) {
     if (a.block !== 'cotidiano' || a.liq === 'congelada') continue; // a plazo: es tuyo, pero hoy no se puede usar
     if (a.type === 'debito' || a.type === 'efectivo' || a.type === 'ahorro') liquid += b[a.id];
   }
-  const { pending, late } = matchRecurring(s, date, end), pend = [...late, ...pending], lateExp = r2(late.reduce((x, p) => x + p.amt, 0));
+  const { pending, late } = matchRecurring(soloMio(s), date, end), pend = [...late, ...pending], lateExp = r2(late.reduce((x, p) => x + p.amt, 0));
   const pendExp = r2(pend.filter(p => p.r.kind === 'gasto').reduce((x, p) => x + p.amt, 0));
   const pendInc = r2(pend.filter(p => p.r.kind === 'ingreso').reduce((x, p) => x + p.amt, 0));
   const st = monthStats(s, ym);
@@ -687,25 +692,47 @@ function prevMsiSchedule(acc, m) {
   for (let k = 0; k < m.left; k++) { out.push({ cut: c, amt: m.monthly }); c = nextCut(acc, c); }
   return out;
 }
+// ---------- Compras a meses devueltas ----------
+// La compra que devuelve un reembolso: la que tú ligaste (de) o, sin ligar, la única de esa tarjeta por el mismo monto exacto. Si hay dos iguales no se adivina
+const compraDe = (txs, r, vuelto) => { const g = txs.filter(t => t.kind === 'gasto' && t.acc === r.acc && t.date <= r.date); if (r.de) { const p = g.find(t => t.id === r.de); return p ? g.filter(t => t === p || (p.grp && t.grp === p.grp)) : []; } const l = g.filter(t => Math.abs(t.amt - r.amt) < .005 && !vuelto.has(t.id) && diffDays(t.date, r.date) <= 400); return l.length === 1 ? l : []; };
+// Mensualidades de la tarjeta y lo que cada reembolso les quita. Un reembolso cancela primero las que faltan por cobrar, de la última a la próxima; solo lo que sobra baja lo ya cobrado.
+// { l: [{ cut, amt, t, quita: [{ date, amt }] }], usado: Map(reembolso → cuánto fue a mensualidades), vuelto: Map(compra → total devuelto), deMsi: Map(reembolso → cuánto era de compras a meses) }
+export function planMsi(s, accId) {
+  const acc = accById(s, accId), txs = liveTx(s).filter(t => t.acc === accId && (t.kind === 'gasto' || t.kind === 'reembolso')).sort((a, b) => cmp(a.date, b.date) || (a.ts || 0) - (b.ts || 0) || cmp(a.id, b.id)), l = [], usado = new Map(), vuelto = new Map(), deMsi = new Map();
+  for (const t of txs) if (t.kind === 'gasto' && t.msi > 1) for (const x of msiSchedule(acc, t)) l.push({ ...x, t, quita: [] });
+  for (const r of txs) if (r.kind === 'reembolso' && r.amt > 0) {
+    let left = r.amt; const de = compraDe(txs, r, vuelto), ids = new Set(de.map(t => t.id));
+    for (const t of de) { const v = Math.min(left, r2(t.amt - (vuelto.get(t.id) || 0))); if (v > 0) { vuelto.set(t.id, r2((vuelto.get(t.id) || 0) + v)); left = r2(left - v); if (t.msi > 1) deMsi.set(r.id, r2((deMsi.get(r.id) || 0) + v)); } }
+    left = r.amt; for (const x of l.filter(x => ids.has(x.t.id) && x.cut > r.date).sort((a, b) => cmp(b.cut, a.cut))) { const v = Math.min(left, r2(x.amt - x.quita.reduce((a, q) => a + q.amt, 0))); if (v > 0) { x.quita.push({ date: r.date, amt: v }); left = r2(left - v); } }
+    if (left < r.amt) usado.set(r.id, r2(r.amt - left));
+  }
+  return { l, usado, vuelto, deMsi };
+}
+// Compras de esa tarjeta que un reembolso puede devolver: primero las de meses, luego las más recientes
+export function porDevolver(s, accId, date = todayStr(), menos = null) {
+  const { vuelto } = planMsi(menos ? { ...s, tx: s.tx.filter(t => t.id !== menos) } : s, accId);
+  return liveTx(s).filter(t => t.kind === 'gasto' && t.acc === accId && t.date <= date && diffDays(t.date, date) <= 400 && r2(t.amt - (vuelto.get(t.id) || 0)) > 0).map(t => ({ t, queda: r2(t.amt - (vuelto.get(t.id) || 0)) })).sort((a, b) => (b.t.msi > 1) - (a.t.msi > 1) || cmp(b.t.date, a.t.date));
+}
+// Cuánto valía esa mensualidad un día: antes de la devolución, completa
+const vale = (x, d) => r2(x.amt - (x.quita || []).reduce((a, q) => a + (q.date <= d ? q.amt : 0), 0));
 export function cardStatus(s, accId, date = todayStr()) {
   const acc = accById(s, accId);
   const txs = liveTx(s).filter(t => t.acc === accId || t.to === accId);
-  const schedule = [];
-  for (const t of txs) if (t.kind === 'gasto' && t.acc === accId && t.msi > 1) for (const x of msiSchedule(acc, t)) schedule.push({ ...x, t });
+  const { l: schedule, usado } = planMsi(s, accId);
   for (const m of acc.msiPrev || []) if (m.left > 0 && m.monthly > 0) for (const x of prevMsiSchedule(acc, m)) schedule.push({ ...x, prev: m });
   const debtAt = d => -(balances(s, d)[accId] || 0);
   // Lo que compraste a meses después de d aún no era deuda ese día: restarlo borraría lo que ya debías
-  const unbilled = d => r2(schedule.filter(x => x.cut > d && !(x.t && x.t.date > d)).reduce((a, x) => a + x.amt, 0));
+  const unbilled = d => r2(schedule.filter(x => x.cut > d && !(x.t && x.t.date > d)).reduce((a, x) => a + vale(x, d), 0));
   const debt = r2(debtAt(date));
   const known = !!acc.cutDay;
   const cut = lastCut(acc, date), nCut = nextCut(acc, date);
-  const msiPending = unbilled(date);
-  const msiNext = r2(schedule.filter(x => x.cut > date && x.cut <= nCut).reduce((a, x) => a + x.amt, 0));
+  const msiPending = unbilled(date), porVenir = schedule.filter(x => x.cut > date && !(x.t?.date > date) && vale(x, date) > 0);
+  const msiNext = r2(porVenir.filter(x => x.cut <= nCut).reduce((a, x) => a + vale(x, date), 0));
   const msiLater = r2(msiPending - msiNext);
   // Estado de cuenta del último corte: deuda a esa fecha sin las mensualidades MSI que aún no se cobraban
   // Si capturaste el pago de tu último estado de cuenta (por ejemplo, al empezar), ese dato manda
   const atCut = acc.stmt && acc.stmt.cut === cut ? r2(acc.stmt.amt) : r2(Math.max(0, debtAt(cut) - unbilled(cut)));
-  const paid = r2(txs.filter(t => t.date > cut && t.date <= date && ((t.kind === 'transfer' && t.to === accId) || (t.kind === 'reembolso' && t.acc === accId))).reduce((a, t) => a + t.amt, 0));
+  const paid = r2(txs.filter(t => t.date > cut && t.date <= date && ((t.kind === 'transfer' && t.to === accId) || (t.kind === 'reembolso' && t.acc === accId))).reduce((a, t) => a + t.amt - (usado.get(t.id) || 0), 0));
   const toPay = r2(Math.max(0, atCut - paid));
   const periodCharges = r2(Math.max(0, debt - msiPending - toPay));
   return {
@@ -713,8 +740,8 @@ export function cardStatus(s, accId, date = todayStr()) {
     atCut, paid, toPay, periodCharges, msiPending, msiNext, msiLater,
     nextStatement: r2(Math.max(0, debt - msiLater - toPay)), // estimado del próximo estado de cuenta
     // Mensualidades MSI comprometidas por corte futuro
-    upcoming: Object.entries(schedule.filter(x => x.cut > date).reduce((m, x) => { m[x.cut] = r2((m[x.cut] || 0) + x.amt); return m; }, {})).sort().map(([cut, amt]) => ({ cut, payDate: payDateFor(acc, cut), amt })),
-    plans: [...txs.filter(t => t.kind === 'gasto' && t.acc === accId && t.msi > 1).map(t => ({ desc: t.desc || t.cat, total: t.amt, n: t.msi, left: msiSchedule(acc, t).filter(x => x.cut > date).length, monthly: r2(t.amt / t.msi) })),
+    upcoming: Object.entries(porVenir.reduce((m, x) => { m[x.cut] = r2((m[x.cut] || 0) + vale(x, date)); return m; }, {})).sort().map(([cut, amt]) => ({ cut, payDate: payDateFor(acc, cut), amt })),
+    plans: [...txs.filter(t => t.kind === 'gasto' && t.acc === accId && t.msi > 1).map(t => ({ desc: t.desc || t.cat, total: t.amt, n: t.msi, left: porVenir.filter(x => x.t === t).length, monthly: r2(t.amt / t.msi) })),
       ...(acc.msiPrev || []).map(m => ({ desc: m.desc, total: r2(m.monthly * m.left), n: m.left, left: prevMsiSchedule(acc, m).filter(x => x.cut > date).length, monthly: m.monthly }))].filter(p => p.left > 0)
   };
 }
@@ -727,7 +754,7 @@ export function cambiaFechas(s, accId, cutDay, payDay, date = todayStr(), corrig
   else if (a.cutDay && a.payDay && a.ciclos?.at(-1)?.hasta !== date) a.ciclos = [...(a.ciclos || []), { hasta: date, cutDay: a.cutDay, payDay: a.payDay }];
   a.cutDay = cutDay; a.payDay = payDay;
 }
-const pagado = (s, accId, desde, hasta, ajustes = true) => r2(liveTx(s).filter(t => t.date > desde && t.date <= hasta && ((t.kind === 'transfer' && t.to === accId) || ((t.kind === 'reembolso' || (ajustes && t.kind === 'ajuste')) && t.acc === accId && t.amt > 0))).reduce((a, t) => a + t.amt, 0));
+const pagado = (s, accId, desde, hasta, ajustes = true, usado = planMsi(s, accId).usado) => r2(liveTx(s).filter(t => t.date > desde && t.date <= hasta && ((t.kind === 'transfer' && t.to === accId) || ((t.kind === 'reembolso' || (ajustes && t.kind === 'ajuste')) && t.acc === accId && t.amt > 0))).reduce((a, t) => a + t.amt - (usado.get(t.id) || 0), 0));
 // Estados de cuenta ya cerrados que siguen sin cubrirse, del más viejo al más nuevo, cada uno con lo suyo: lo que pagas cubre primero el más viejo
 function sinCubrir(s, a, date, ajustes) {
   const l = [], hoy = cardStatus(s, a.id, date); let c = hoy, tope = r2(Math.max(0, hoy.debt - hoy.msiPending)); // nunca más de lo que hoy debes
@@ -758,7 +785,7 @@ export function monthProjection(s, date = todayStr()) {
   const st = monthStats(s, ym, day);
   const fixedUsed = matchRecurring(s, monthStart(ym), date).used;
   const variable = st.txs.filter(t => !t.recur && !fixedUsed.has(t.id) && !(t.msi > 1)).reduce((x, t) => x + t.amt, 0);
-  const m = matchRecurring(s, addDays(date, 1), monthEnd(ym)), pend = [...m.late, ...m.pending]; // lo vencido también está por salir
+  const m = matchRecurring(s, addDays(date, 1), monthEnd(ym)), pend = [...m.late, ...m.pending].filter(p => esMio(s, p.r)); // lo vencido también está por salir
   const pendExp = pend.filter(p => p.r.kind === 'gasto').reduce((x, p) => x + p.amt, 0);
   const pendInc = pend.filter(p => p.r.kind === 'ingreso').reduce((x, p) => x + p.amt, 0);
   const daily = day > 0 ? variable / day : 0;
@@ -905,7 +932,7 @@ export function updateTx(s, id, patch) {
   { const { hist, id: _i, ts, ...rest } = patch; patch = rest; } // el historial solo crece: el formulario trae uno viejo
   const t = s.tx.find(x => x.id === id);
   if (!t) return null;
-  const before = { ...t }; delete before.hist;
+  const before = { ...t }; delete before.hist; delete before.horas; delete before.rec;
   const at = now();
   t.hist = [...(t.hist || []), { at, before }];
   Object.assign(t, patch, { upd: at }); for (const k of Object.keys(patch)) if (patch[k] === undefined) delete t[k]; // lo que se manda vacío se quita: elegir "de contado" borra los meses
@@ -1138,10 +1165,18 @@ export function stampChanges(prev, cur, abierto = null) {
     for (const k of STAMP_KEYED) if (abierto[k] && prev[k] && cur[k]) CA.respetaMapa(abierto[k], prev[k], cur[k], CA.SECCIONES.includes(k) ? (i, v, l, _, h) => nota('seccion', k, i, v, l, now(), h) : null);
     if (abierto.wealth?.cfg && prev.wealth?.cfg && cur.wealth?.cfg) CA.respetaMapa(abierto.wealth.cfg, prev.wealth.cfg, cur.wealth.cfg, (k, v, l, fecha, h) => { if (CA.avisaCfg(k)) nota('cfg', k, '=', v, l, now(), h, { fecha }); });
   }
-  const t = now(), after = old => Math.max(t, (old || 0) + 1), last = x => Math.max(x.upd || 0, x.ts || 0, x.del || 0);
+  // Al restaurar, todo lo que cambia lleva la hora de ese guardado. resetFin dice hasta qué hora fue la restauración: lo de después sí son ediciones tuyas
+  const restaura = (cur.resetAt || 0) > (prev.resetAt || 0), fin = !restaura && cur.resetFin?.r === cur.resetAt ? cur.resetFin.t : 0, t = Math.max(now(), fin + 1), after = old => Math.max(t, (old || 0) + 1), last = x => Math.max(x.upd || 0, x.ts || 0, x.del || 0);
   const each = (a, b, f) => { const m = new Map((a || []).map(x => [x.id, x])); for (const x of b || []) { const o = m.get(x.id); if (o !== x && (!o || sansUpd(o) !== sansUpd(x))) f(x, o); } };
   for (const k of STAMP_ARRAYS) each(prev[k], cur[k], (x, o) => { x.upd = after(o?.upd); });
-  each(prev.tx, cur.tx, (x, o) => { if (o && last(x) <= last(o)) x.upd = after(last(o)); });
+  // horas: [hora de esta versión, horas de las versiones que ya se conocían]. rec: cuándo lo recuperaste. Con eso, al unir se sabe si quien borró había visto lo último (sync.js)
+  each(prev.tx, cur.tx, (x, o) => {
+    if (!o) { if (fin && last(x) <= fin) x.ts = t; return; }
+    if (last(x) <= last(o) || last(x) <= fin) x.upd = after(last(o));
+    const l = [last(o), ...(o.horas || []), ...(o.hist || []).map(h => h.before?.upd || h.before?.ts || 0).reverse()], yo = last(x);
+    x.horas = [yo, ...[...new Set(l)].filter(n => n > 0 && n !== yo)].slice(0, 8);
+    if (x.del) delete x.rec; else if (o.del && !restaura) x.rec = yo;
+  });
   for (const k of ['refs', 'reserves', 'products', 'plans', 'cards', 'insts']) each(prev.wealth?.[k], cur.wealth?.[k], (x, o) => { if (o && (x.upd || 0) <= (o.upd || 0)) x.upd = after(o.upd); });
   for (const [k, x] of Object.entries(cur.wealth?.cfg || {})) { const o = prev.wealth?.cfg?.[k]; if (x && o && (x.upd || 0) <= (o.upd || 0) && sansUpd(o) !== sansUpd(x)) x.upd = after(o.upd); }
   // Hora por dato: así dos dispositivos pueden cambiar cosas distintas del mismo elemento sin pisarse
@@ -1154,4 +1189,5 @@ export function stampChanges(prev, cur, abierto = null) {
     if (STAMP_KEYED.includes(k) && f) st[k + '/*'] = f;
     if (STAMP_KEYED.includes(k)) for (const i of new Set([...Object.keys(prev[k] || {}), ...Object.keys(cur[k] || {})])) if (diff(prev[k]?.[i], cur[k]?.[i])) { const n = k + '/' + i; st[n] = Math.max(st[k], (ps[n] || 0) + 1, (st[n] || 0) + 1); if (CA.SECCIONES.includes(k)) { const w = cur.wealth ||= { refs: [], reserves: [], products: [], cfg: {} }, o = w.cfg?.campos, v = { ...o?.v }; CA.marcaSeccion(v, n, prev[k]?.[i], cur[k]?.[i], st[n]); w.cfg = { ...w.cfg, campos: { v, date: null, upd: Math.max(st[n], (o?.upd || 0) + 1) } }; } }
   }
+  if (restaura) { let m = t; const mira = x => { if (x && typeof x === 'object') m = Math.max(m, x.upd || 0, x.ts || 0, x.del || 0); }; for (const l of [...STAMP_ARRAYS.map(k => cur[k]), cur.tx, ...['products', 'plans', 'cards', 'insts'].map(k => cur.wealth?.[k]), Object.values(cur.wealth?.cfg || {})]) (l || []).forEach(mira); for (const v of Object.values(st)) m = Math.max(m, v || 0); cur.resetFin = { r: cur.resetAt, t: m }; }
 }

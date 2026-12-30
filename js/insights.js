@@ -148,7 +148,7 @@ export function canIBuy(s, price, date = todayStr()) {
   const ym = monthOf(date);
   const st = monthStats(s, ym);
   const extra = extraIncome(s, date), once = st.income > 0 ? r2(liveTx(s).filter(t => extra.has(t.id) && monthOf(t.date) === ym && blockOf(s, t.acc) !== 'patrimonio').reduce((x, t) => x + t.amt, 0)) : 0;
-  const monthlyIncome = Math.max(st.income - once + av.pendInc, s.recurring.filter(r => r.kind === 'ingreso' && r.active).reduce((x, r) => x + (r.freq === 'weekly' ? r.amt * 52 / 12 : r.freq === 'biweekly' ? r.amt * 2 : r.amt), 0));
+  const monthlyIncome = Math.max(st.income - once + av.pendInc, s.recurring.filter(r => r.kind === 'ingreso' && r.active && blockOf(s, r.acc) !== 'negocio').reduce((x, r) => x + (r.freq === 'weekly' ? r.amt * 52 / 12 : r.freq === 'biweekly' ? r.amt * 2 : r.amt), 0));
   const res = { price, av, ahorro: r2(tot.ahorro), lines: [] };
   const left = r2(av.projected - price);
   if (price <= av.now && left >= av.projected * 0.35) {

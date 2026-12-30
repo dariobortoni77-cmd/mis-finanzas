@@ -18,14 +18,18 @@ export const MIN_MONTHS = 3, GOOD_MONTHS = 6;
 // Ingresos: solo los que se repiten definen un mes bajo, un mes típico y tu ingreso principal. Los de una sola vez van aparte.
 // Compras a meses: mientras las pagas cuentan por mensualidad (duties); las ya terminadas, repartidas en sus meses.
 export function record(s, asOf = todayStr(), n = 12) {
-  const live = C.liveTx(s), own = live.filter(t => ['gasto', 'ingreso'].includes(t.kind) && t.date <= asOf), first = own.map(t => t.date).sort()[0], rows = [], once = C.extraIncome(s, asOf), ended = {};
-  for (const t of own) if (t.kind === 'gasto' && t.msi > 1) { const a = s.accounts.find(x => x.id === t.acc), l = a ? C.msiSchedule(a, t) : []; if (l.length && l.at(-1).cut <= C.nextCut(a, asOf)) for (const x of l) { const m = monthOf(x.cut); (ended[m] ||= []).push({ cat: t.cat, amt: x.amt, n: C.esNec(s, t) }); } }
+  const live = C.liveTx(s), own = live.filter(t => ['gasto', 'ingreso'].includes(t.kind) && t.date <= asOf && C.esMio(s, t)), first = own.map(t => t.date).sort()[0], rows = [], once = C.extraIncome(s, asOf), ended = {};
+  // Lo devuelto de una compra a meses se quita de sus propias mensualidades, no del mes en que te lo regresaron
+  const hoy = { ...s, tx: live.filter(t => t.date <= asOf) }, plan = {}, dePlan = t => (plan[t.acc] ||= C.planMsi(hoy, t.acc)), aMeses = new Map();
+  for (const t of own) if (t.kind === 'gasto' && t.msi > 1) { const a = s.accounts.find(x => x.id === t.acc), l = a ? C.msiSchedule(a, t) : [], queda = l.length ? 1 - (dePlan(t).vuelto.get(t.id) || 0) / t.amt : 0; if (queda > 1e-6 && l.at(-1).cut <= C.nextCut(a, asOf)) for (const x of l) { const m = monthOf(x.cut); (ended[m] ||= []).push({ cat: t.cat, amt: r2(x.amt * queda), n: C.esNec(s, t) }); } }
+  for (const r of live) if (r.kind === 'reembolso' && r.date <= asOf && s.accounts.find(a => a.id === r.acc)?.type === 'credito') { const v = dePlan(r).deMsi.get(r.id); if (v) aMeses.set(r, v); }
   if (first) {
     // El primer mes solo cuenta si se registró desde el principio
     const from = +first.slice(8) <= 3 ? monthOf(first) : nextMonth(monthOf(first));
     for (let ym = prevMonth(monthOf(asOf)), i = 0; i < n && ym >= from; i++, ym = prevMonth(ym)) {
       const m = C.monthStats(s, ym), by = { ...m.byCat }, inc = { ...m.incByCat }; let extra = 0, nec = m.need;
       for (const t of m.txs) if (t.msi > 1) { by[t.cat] -= t.amt; if (C.esNec(s, t)) nec -= t.amt; }
+      for (const [t, v] of aMeses) if (monthOf(t.date) === ym) { by[t.cat] = (by[t.cat] || 0) + v; if (C.esNec(s, t)) nec += v; }
       for (const x of ended[ym] || []) { by[x.cat] = (by[x.cat] || 0) + x.amt; if (x.n) nec += x.amt; }
       for (const t of own) if (once.has(t.id) && monthOf(t.date) === ym && inc[t.cat] > 0 && (C.blockOf(s, t.acc) !== 'patrimonio' || /^Negocio|Sueldo|Apoyo/.test(t.cat || ''))) { inc[t.cat] = r2(inc[t.cat] - t.amt); extra = r2(extra + t.amt); }
       const all = sum(Object.values(by)), need = r2(nec);
@@ -50,7 +54,7 @@ export function record(s, asOf = todayStr(), n = 12) {
 }
 // Promedio mensual de tus ingresos y gastos fijos dados de alta. Uno que empieza después del próximo mes todavía no cuenta
 export function fixed(s, kind, asOf = todayStr()) {
-  const l = s.recurring.filter(r => !r.del && r.active && r.kind === kind && !(r.start > addDays(asOf, 31)));
+  const l = s.recurring.filter(r => !r.del && r.active && C.esMio(s, r) && r.kind === kind && !(r.start > addDays(asOf, 31)));
   return l.length ? sum(l, r => r.amt * C.occurrences({ ...r, start: null }, addDays(asOf, 1), addDays(asOf, 365)).length / 12) : null;
 }
 const monthsTo = (d, asOf) => Math.max(1, Math.ceil(diffDays(asOf, d) / 30.4));

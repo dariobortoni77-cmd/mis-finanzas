@@ -21,7 +21,7 @@ import { fmt, spendingInsights, budgetStatus, canIBuy, answer } from './insights
 const { todayStr, monthOf, parseD, r2, uid, BLOCKS, ACC_TYPES, TRANSFER_SUBS, KIND_LABEL, INCOME_CATS } = C;
 
 // ================= Almacenamiento =================
-export const VERSION = '2.3';
+export const VERSION = '2.4';
 // Datos SIN cifrar de versiones anteriores: solo se leen una vez para migrarlos
 const KEY = 'mf-state-v1', SNAP = 'mf-snaps-v1', SKEY = 'mf-sync-v1';
 // Bóveda: metadatos (llaves envueltas, sin datos) y bloques cifrados con AES-GCM
@@ -965,6 +965,7 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
     const more = ['rendimiento', 'reembolso', 'compra', 'venta', 'dividendo', 'ajuste'];
     // Sin marca, la app lo deduce por la categoría y tu historial; solo se guarda si tú lo cambias
     const isOnce = () => f.once ?? (isNew || f.cat !== t.cat ? !f.recur && !C.STEADY_CATS.includes(f.cat) : C.extraIncome(S).has(t.id));
+    const porDev = () => { const l = C.porDevolver(S, f.acc, f.date || todayStr(), isNew ? null : t.id), i = l.findIndex(x => x.t.id === f.de); return [...(i >= 20 ? [l[i]] : []), ...l.slice(0, 20)]; };
     const draw = () => {
       const k = f.kind, inv = k === 'compra' || k === 'venta' || k === 'dividendo';
       const cats = k === 'ingreso' ? INCOME_CATS : expCats();
@@ -981,6 +982,8 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
         <label class="field"><span>Tipo de transferencia</span><select id="fsub">${Object.entries(TRANSFER_SUBS).map(([v, l]) => `<option value="${v}" ${(f.sub || autoSub) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label><p class="small" id="fsubh" style="margin:-6px 0 12px"></p>`
       : `<label class="field"><span>${k === 'ingreso' || k === 'rendimiento' || k === 'reembolso' || k === 'dividendo' || k === 'venta' ? 'Cuenta donde entró' : 'Cuenta'}</span><select id="facc">${accOptions(f.acc, a => !inv || a.type === 'inversion')}</select></label>`}
       ${k === 'gasto' && acc(f.acc)?.type === 'credito' ? `<label class="field"><span>Meses sin intereses</span><select id="fmsi"><option value="">No, de contado</option>${[3, 6, 9, 12, 18, 24].map(n => `<option value="${n}" ${f.msi === n ? 'selected' : ''}>${n} meses</option>`).join('')}</select></label>` : ''}
+      ${k === 'reembolso' && acc(f.acc)?.type === 'credito' ? (l => `<label class="field"><span>¿De qué compra?</span><select id="fde"><option value="">No sé o no está</option>${l.map(({ t: q, queda }) => `<option value="${esc(q.id)}" ${f.de === q.id ? 'selected' : ''}>${esc(q.desc || q.cat)} · ${fmt(queda)} · ${esc(dShort(q.date))}${q.msi > 1 ? ` · ${q.msi} meses` : ''}</option>`).join('')}</select></label><p class="small" style="margin:-6px 0 12px">Si fue a meses, elegirla cancela las mensualidades que faltan.</p>`)(porDev()) : ''}
+      ${acc(f.acc)?.block === 'negocio' && ['gasto', 'ingreso', 'reembolso'].includes(k) ? `<p class="small" style="margin:-6px 0 12px">Es de tu negocio: no cuenta como ${k === 'ingreso' ? 'ingreso tuyo. Lo que te pagas, regístralo en tu cuenta personal' : 'gasto tuyo'}.</p>` : ''}
       ${k === 'gasto' || k === 'ingreso' || k === 'reembolso' ? `<label class="field"><span>Categoría</span><select id="fcat">${catOps(cats, f.cat)}</select></label>` : ''}
       ${k === 'ingreso' ? `<label class="field"><span>¿Es un ingreso que se repite?</span><select id="fonce"><option value="no">Sí, como un sueldo</option><option value="si" ${isOnce() ? 'selected' : ''}>No: bono, regalo, venta…</option></select></label>` : ''}
       <div class="row2"><label class="field"><span>Fecha</span><input id="fd" type="date" value="${esc(f.date)}" max="${C.addDays(todayStr(), 366)}"></label><label class="field"><span>Nota</span><input id="fds" value="${esc(f.desc || '')}" placeholder="Opcional"></label></div>`;
@@ -989,7 +992,8 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
       const px = () => { const el = $('#fpx', tf); if (!el) return; const q = num($('#fq', tf)?.value), a = num($('#fa', tf).value); el.textContent = q > 0 && a > 0 ? `Precio por título: ${fmt(a / q)}` : ''; };
       ['#fq', '#fa'].forEach(s => { const el = $(s, tf); if (el) el.addEventListener('input', px); }); px();
       const sh2 = () => { const el = $('#fsubh', tf); if (!el) return; const s = $('#fsub', tf).value; const w = s === 'retiro_rend' ? W3.distributable() : null; el.innerHTML = w ? (w.available == null ? esc(w.missing[0]) : `Puedes retirar hasta ${M(r2(w.available + w.reserved.left - w.reserveShort))} sin tocar el dinero que proteges.`) : s === 'pago_tarjeta' ? 'No es un gasto nuevo: tus compras ya se registraron.' : ''; };
-      const fa = $('#facc', tf); if (fa && f.kind === 'gasto') fa.addEventListener('change', () => { read(); draw(); });
+      const fde = $('#fde', tf); if (fde) fde.onchange = () => { read(); const x = porDev().find(x => x.t.id === f.de); if (x) { f.cat = x.t.cat; if (!(f.amt > 0)) f.amt = x.queda; } draw(); };
+      const fa = $('#facc', tf); if (fa && ['gasto', 'ingreso', 'reembolso'].includes(f.kind)) fa.addEventListener('change', () => { read(); draw(); });
       ['#facc', '#fto'].forEach(s => { const el = $(s, tf); if (el && f.kind === 'transfer') el.addEventListener('change', () => { const sub = suggestSub($('#facc', tf).value, $('#fto', tf).value); $('#fsub', tf).value = sub; sh2(); }); });
       const fo = $('#fonce', tf); if (fo) { fo.onchange = () => { f.once = fo.value === 'si'; }; $('#fcat', tf).addEventListener('change', () => { if (f.once == null) { read(); fo.value = isOnce() ? 'si' : 'no'; } }); }
       const fs = $('#fsub', tf); if (fs) { fs.onchange = sh2; sh2(); }
@@ -1000,6 +1004,7 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
       f.amt = num(v('#fa')); f.acc = v('#facc') || f.acc; f.date = v('#fd') || f.date; f.desc = (v('#fds') ?? f.desc ?? '').trim();
       if ($('#fcat', tf)) f.cat = v('#fcat');
       if ($('#fmsi', tf)) { const m = +v('#fmsi'); if (m > 1) f.msi = m; else delete f.msi; } else delete f.msi;
+      if ($('#fde', tf)) { if (v('#fde')) f.de = v('#fde'); else delete f.de; } else if (f.kind === 'reembolso' || (isNew && f.de)) { if (acc(f.acc)?.type === 'credito' ? f.kind !== 'reembolso' : true) delete f.de; }
       if (f.kind === 'transfer') { f.to = v('#fto'); f.sub = v('#fsub'); } else { delete f.to; delete f.sub; }
       if ($('#ftk', tf)) f.ticker = (v('#ftk') || '').trim().toUpperCase();
       if ($('#fq', tf)) f.qty = num(v('#fq'));
