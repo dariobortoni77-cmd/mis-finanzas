@@ -7,7 +7,7 @@
 | GitHub: cada cambio sube todo el archivo | Archivo base y otro pequeño con lo nuevo (`js/compacto.js`) | 1,016 → 9 MB al año | Lee y escribe; apagado |
 | Espacio del teléfono | Comprimir antes de cifrar (`opciones.comprime` en `js/vault.js`) | Casi siete veces menos | Lee las dos formas; apagado |
 | Fotos en el teléfono | Guardarlas en binario (`opciones.binario` en `js/comprobantes.js`) | 44% menos | Lee las dos formas; apagado |
-| Fotos sin copia | Respaldo aparte, cifrado y opcional | No aplica | Listo en `infra-2.4` |
+| Fotos sin copia | Respaldo aparte, cifrado y opcional | No aplica | Listo en `infra-2.5` |
 
 ## Por qué en dos versiones
 Una versión anterior no puede leer los formatos nuevos. Si se activan de golpe, un dispositivo atrasado se queda sin sincronizar y no se puede volver a la versión anterior.
@@ -18,5 +18,5 @@ Una versión anterior no puede leer los formatos nuevos. Si se activan de golpe,
 
 Un dispositivo viejo que encuentre el formato nuevo se detiene sin escribir encima.
 
-## Comprobado sobre la candidata 2.4
+## Comprobado sobre la 2.5 experimental
 Con las reglas nuevas para unir movimientos: 60 historias al azar con tres dispositivos y cortes de conexión, y 120 rondas de activar y regresar. Nada se perdió. La 2.1.1, la 2.2.1 y la 2.3 no escribieron encima. No está probado en Safari ni en un iPhone.
