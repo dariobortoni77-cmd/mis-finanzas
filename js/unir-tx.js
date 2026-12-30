@@ -4,10 +4,10 @@
 const canon = x => JSON.stringify(x, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(i => [i, v[i]])) : v));
 const hora = t => Math.max(t.upd || 0, t.ts || 0, t.del || 0), sola = ({ hist, horas, rec, ...t }) => t, igual = (a, b) => canon(a ?? null) === canon(b ?? null);
 // Lo que cambia el movimiento completo: mezclarlo con otra corrección podría dar algo que nadie registró
-const ENTERO = ['kind', 'sub', 'to', 'grp', 'de', 'ticker', 'qty', 'price', 'priceUSD', 'fx', 'usd', 'usdAt', 'fxBuy'], LISTA = ['fotos', 'vio', 'lote'], JUNTOS = { amt: 'monto', orig: 'monto' }, FUERA = new Set(['id', 'ts', 'upd', 'del', 'hist', 'horas', 'rec']);
-const NOTA = new Set(['amt', 'monto', 'cat', 'acc', 'date', 'desc', 'merch']);
+const ENTERO = ['kind', 'sub', 'to', 'grp', 'de', 'ticker', 'qty', 'price', 'priceUSD', 'fx', 'usd', 'usdAt', 'fxBuy'], LISTA = ['fotos', 'vio', 'lote'], JUNTOS = { amt: 'monto', orig: 'monto', acc: 'pago', msi: 'pago' }, DE = { monto: ['amt', 'orig'], pago: ['acc', 'msi'] }, FUERA = new Set(['id', 'ts', 'upd', 'del', 'hist', 'horas', 'rec']);
+const NOTA = new Set(['amt', 'monto', 'cat', 'pago', 'date', 'desc', 'merch']);
 const suelta = ({ ts, upd, vio, lote, ...t }) => t, versiones = (t, f = v => v) => new Map([...(t.hist || []).map(h => sola(h.before || {})), sola(t)].map(v => [canon(f(v)), v]));
-const valor = (t, g) => (g === 'monto' ? { amt: t.amt ?? null, orig: t.orig ?? null } : t[g]);
+const valor = (t, g) => (DE[g] ? Object.fromEntries(DE[g].map(k => [k, t[k] ?? null])) : t[g]);
 const lista = (b = [], x = [], y = []) => [...new Set([...b, ...x, ...y])].filter(i => !b?.includes(i) || (x?.includes(i) && y?.includes(i)));
 export function uneTx(x, y, anota = null) {
   if (x.del || y.del) return null;
@@ -24,7 +24,7 @@ export function uneTx(x, y, anota = null) {
   if (entero && [...cw].some(g => !LISTA.includes(g))) { avisa('=', sola(win), sola(lose)); }
   else for (const g of cl) {
     if (LISTA.includes(g)) { const l = lista(comun?.[g], win[g], lose[g]); if (l.length) out[g] = l.sort(); else delete out[g]; continue; }
-    if (!cw.has(g)) { for (const k of g === 'monto' ? ['amt', 'orig'] : [g]) if (lose[k] === undefined) delete out[k]; else out[k] = lose[k]; continue; }
+    if (!cw.has(g)) { for (const k of DE[g] || [g]) if (lose[k] === undefined) delete out[k]; else out[k] = lose[k]; continue; }
     if (!igual(valor(win, g), valor(lose, g)) && NOTA.has(g)) avisa(g, valor(win, g), valor(lose, g));
   }
   const dato = t => canon(suelta(sola(t))), nuevo = dato(out) !== dato(win); if (!nuevo && LISTA.every(g => igual([...(out[g] || [])].sort(), [...(win[g] || [])].sort()))) return null; // la más reciente ya lo tiene todo

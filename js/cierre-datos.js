@@ -27,7 +27,7 @@ export function explica(s, acc, dif, { asOf = todayStr(), desde = null, list = n
   const wait = (s.review || []).filter(r => !r.del && r.pre && r.date <= asOf).map(r => ({ r, v: effect({ ...r.pre, amt: r.pre.amt || 0 }, acc) })).filter(x => x.v);
   for (const { r, v } of wait) add('por_revisar', `Está en "Por revisar": ${r.text}.`, v, { date: r.date, review: r.id });
   if (wait.length > 1) { const t = sum(wait, x => x.v); if (same(t, dif)) add('por_revisar', `Los ${wait.length} que están en "Por revisar" suman justo la diferencia.`, t); }
-  for (const p of C.overdueRecurring(s, asOf)) if (p.r.acc === acc) add('fijo', `${p.r.name} venció y no está registrado.`, -p.amt, { date: p.date, recur: p.r.id });
+  for (const p of C.matchRecurring(s, asOf, C.monthEnd(C.monthOf(asOf))).late) if (p.r.acc === acc) add('fijo', `${p.r.name} venció y no está registrado.`, -p.amt, { date: p.date, recur: p.r.id });
   for (const m of faltantes(s, acc, { asOf })) add('habitual', m.texto, m.amt, { date: m.date });
   if (!dif) return out;
   const near = live.filter(t => t.date > from && t.date <= asOf && !(t.kind === 'ajuste' && t.sub === 'inicial')).map(t => ({ t, v: effect(t, acc) })).filter(x => x.v);

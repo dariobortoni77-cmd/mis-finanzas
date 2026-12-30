@@ -4,7 +4,7 @@ import {
   monthStats, available, monthProjection, liveTx, blockOf, patrimony, exposure, holdings,
   balances, pendingRecurring, monthEnd
 } from './core.js';
-import { pagoTarjeta, extraIncome, esNec } from './core.js';
+import { pagoTarjeta, extraIncome, esNec, esMio } from './core.js';
 import { distributable } from './rendimientos.js';
 import { layers } from './capas.js';
 import { fundNote } from './riesgo.js';
@@ -56,7 +56,7 @@ export function spendingInsights(s, ym = monthOf(todayStr()), date = todayStr())
   // Retiros del ahorro personal
   if (st.fromSavings >= 1000) out.push({ id: 'ahorro', sev: 2, title: `Sacaste ${fmt(st.fromSavings)} de tu ahorro personal`, body: `Ese dinero estaba apartado para tus objetivos. Revisa si fue un gasto planeado.`, filter: { fromBlock: 'ahorro' } });
   // Suscripciones
-  const subs = s.recurring.filter(r => r.active && r.kind === 'gasto' && r.cat === 'Suscripciones');
+  const subs = s.recurring.filter(r => r.active && !r.del && esMio(s, r) && r.kind === 'gasto' && r.cat === 'Suscripciones');
   const subY = subs.reduce((x, r) => x + (r.freq === 'weekly' ? r.amt * 52 : r.freq === 'biweekly' ? r.amt * 24 : r.amt * 12), 0);
   if (subs.length >= 3) out.push({ id: 'subs', sev: 1, title: `${subs.length} suscripciones: ${fmt(subY)} al año`, body: `¿Usas todas? Cancelar una de ${fmt(subs[0].amt)} al mes libera ${fmt(subs[0].amt * 12)} al año.`, filter: { kind: 'gasto', cat: 'Suscripciones' } });
   return out.sort((a, b) => b.sev - a.sev);

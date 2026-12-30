@@ -15,7 +15,7 @@ const steady = l => { const m = median(l); return m > 0 && l.every(v => Math.abs
 
 export function findings(s, { asOf = todayStr(), prefs = null } = {}) {
   const out = [], seen = R.cfg(s, 'hallazgos', {}) || {}, add = x => { const q = seen[x.id]; if (q && q.until > asOf && !(x.amount > (q.v || 0) * 1.1 + 1)) return; out.push({ confidence: 'media', ask: null, evidence: [], period: null, ...x, title: TYPES[x.type] }); };
-  const from = addDays(asOf, -400), tx = C.liveTx(s).filter(t => t.date > from && t.date <= asOf), buys = tx.filter(t => t.kind === 'gasto' && !(t.msi > 1)), by = new Map(), acc = Object.fromEntries(s.accounts.map(a => [a.id, a]));
+  const from = addDays(asOf, -400), tx = C.liveTx(s).filter(t => t.date > from && t.date <= asOf), buys = tx.filter(t => t.kind === 'gasto' && C.esMio(s, t) && !(t.msi > 1)), by = new Map(), acc = Object.fromEntries(s.accounts.map(a => [a.id, a]));
   for (const t of buys) { const k = merchant(t); if (k) (by.get(k) || by.set(k, []).get(k)).push(t); }
   const fixed = s.recurring.filter(r => r.active && r.kind === 'gasto'), isFixed = (l, k) => l.some(t => t.recur) || fixed.some(r => { const m = merchant({ desc: r.name }); return m && (k.includes(m) || m.includes(k)); });
 

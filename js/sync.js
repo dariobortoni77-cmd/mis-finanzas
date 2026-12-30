@@ -60,8 +60,9 @@ const face = t => { const { hist, upd, del, vio, lote, horas, rec, ...x } = t; r
 const claro = t => t.horas?.[0] === stamp(t), sumaHoras = (yo, ...l) => [yo, ...[...new Set(l.flatMap(t => [stamp(t), ...(claro(t) ? t.horas : [])]))].filter(n => n > 0 && n !== yo).sort((a, b) => b - a)].slice(0, 20);
 function borrado(x, y, anota, fin) {
   const d = x.del ? x : y, v = d === x ? y : x, D = stamp(d), V = stamp(v), gana = D > V || (D === V && top(x, y) === d) ? d : v;
-  if (!claro(d) || (gana === v && !claro(v)) || d.horas.includes(V) || (claro(v) && v.horas.includes(D)) || V <= fin || D <= fin) return gana;
-  const vive = gana === v || (v.rec > fin && !d.horas.includes(v.rec)), hora = Math.max(D, V), out = vive ? { ...v, upd: gana === v ? V : hora + 1 } : (v.hist || []).some(h => face(h.before || {}) === face(d)) ? { ...v, del: d.del, upd: hora + 1 } : { ...d }; // si lo recuperas, vuelve con lo que corrigió el otro
+  const nuevo = v.rec > fin && !d.horas?.includes(v.rec) && !(d.horas?.length >= 20 && v.rec < d.horas.at(-1)); // lo recuperaron y quien borró no lo sabía
+  if (!claro(d) || (gana === v && !claro(v)) || (d.horas.includes(V) && !nuevo) || (claro(v) && v.horas.includes(D)) || V <= fin || D <= fin) return gana;
+  const vive = gana === v || nuevo, hora = Math.max(D, V), out = vive ? { ...v, upd: gana === v ? V : hora + 1 } : (v.hist || []).some(h => face(h.before || {}) === face(d)) ? { ...v, del: d.del, upd: hora + 1 } : { ...d }; // si lo recuperas, vuelve con lo que corrigió el otro
   if (!vive) delete out.rec; out.horas = sumaHoras(stamp(out), d, v); if (anota) anota('tx', x.id, 'del', vive ? null : true, vive ? true : null, hora, `${Math.min(D, V)}-${hora}`, { name: v.desc || v.cat || null, fecha: v.date });
   return out;
 }
@@ -75,6 +76,7 @@ function pickTx(x, y, anota = null, fin = 0) {
 // Lo que perdió queda en el historial del que ganó, y el que ganó ya conoce lo que conocía el otro
 function historia(win, lose) {
   if (claro(win)) { const horas = sumaHoras(stamp(win), win, lose); if (canon(horas) !== canon(win.horas)) win = { ...win, horas }; }
+  if (!win.del && !lose.del && (lose.rec || 0) > (win.rec || 0)) win = { ...win, rec: lose.rec }; // que se recuperó no se olvida al ganar otra edición
   if (!win.hist && !lose.hist && face(win) === face(lose)) return win;
   const m = new Map(); for (const h of [...(win.hist || []), ...(lose.hist || [])]) m.set(canon(h), h);
   if (face(lose) !== face(win) && ![...m.values()].some(h => face(h.before || {}) === face(lose))) { const { hist, horas, rec, ...before } = lose, h = { at: stamp(lose), before }; m.set(canon(h), h); }
