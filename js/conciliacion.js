@@ -50,7 +50,7 @@ export function plan(s, accId, st, { payFrom = null } = {}) {
   // Lo que falta registrar
   const others = s.accounts.filter(a => a.id !== accId && !a.archived), taken = new Set(), before = live.filter(t => t.kind === 'gasto' && t.acc === accId), back = new Map(), put = (r, t, why = '') => out.add.push({ id: `p${r.i}`, row: r, tx: { ...t, src: 'import', imp: r.key }, why });
   for (const t of live) if (t.kind === 'reembolso' && t.de) back.set(t.de, r2((back.get(t.de) || 0) + t.amt));
-  const pool = { ...s, tx: s.tx.filter(t => !used.has(t.id) && !patch(t)), review: [] }, seen = {}; const rev = new Set((s.review || []).map(r => r.id));
+  const pool = { ...s, tx: s.tx.filter(t => !used.has(t.id) && !patch(t)), review: [] }, seen = {}, lote = 'l' + C.uid(); const rev = new Set((s.review || []).map(r => r.id));
   for (const r of rest) {
     const d = norm(r.desc), amt = r2(Math.abs(r.v)), b = { date: r.date, desc: String(r.desc || '').trim().slice(0, 80), amt, acc: accId };
     // Mensualidad de una compra a meses que ya registraste completa
@@ -70,7 +70,7 @@ export function plan(s, accId, st, { payFrom = null } = {}) {
       if (RE.refund.test(d)) { ask(r, 'devolucion', 'Es una devolución, pero no encontré la compra.', ['reembolso', 'omitir'], { tx0: { ...b, kind: 'reembolso', cat: 'Otros gastos' } }); continue; }
     }
     // Lo demás se clasifica igual que siempre
-    const p = planImport(pool, accId, [r], { payFrom }); if (p.dups) { out.same.push({ row: r, id: null, date: r.date }); continue; }
+    const p = planImport(pool, accId, [r], { payFrom, lote, conoce: live }); if (p.dups) { out.same.push({ row: r, id: null, date: r.date }); continue; }
     if (p.add[0]) { put(r, p.add[0], p.add[0].kind === 'transfer' ? 'Entre tus cuentas' : ''); continue; }
     if (p.review[0]) { const v = p.review[0], k = seen[v.id] = (seen[v.id] || 0) + 1, id = k > 1 ? `${v.id}-${k}` : v.id; if (rev.has(id)) { out.same.push({ row: r, id: null, date: r.date, review: true }); continue; } ask(r, 'revisar', v.why, ['despues'], { review: { ...v, id } }); }
   }
@@ -131,7 +131,7 @@ export function apply(s, p, { choices = {}, skip = [], confirmed = false } = {})
     else if (c === 'corregir') { const t = s.tx.find(q => q.id === x.tx); edit(x.tx, { amt: t.kind === 'ajuste' ? x.row.v : Math.abs(x.row.v), imp: x.row.key }); }
     else if (c === 'transferencia') { del(x.tx); add(x.tx0, x.row); }
     else if (['devolucion', 'reembolso', 'gasto'].includes(c)) add(x.tx0, x.row);
-    else if (c === 'otro') { const q = planImport({ ...s, tx: [], review: [] }, p.acc, [x.row]); if (q.add[0]) add(q.add[0], x.row); else left.push({ r: x.row, why: q.review[0]?.why || x.text, pre: q.review[0]?.pre }); }
+    else if (c === 'otro') { const q = planImport({ ...s, tx: [], review: [] }, p.acc, [x.row], { conoce: C.liveTx(s) }); if (q.add[0]) add(q.add[0], x.row); else left.push({ r: x.row, why: q.review[0]?.why || x.text, pre: q.review[0]?.pre }); }
     else left.push({ r: x.row, why: x.text, pre: x.review?.pre || x.tx0, id: x.review?.id });
   }
   for (const x of p.extra) if (choices[x.id] === 'borrar') del(x.tx);

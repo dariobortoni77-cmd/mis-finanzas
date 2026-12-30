@@ -1174,7 +1174,7 @@ export function stampChanges(prev, cur, abierto = null) {
     if (!o) { if (fin && last(x) <= fin) x.ts = t; return; }
     if (last(x) <= last(o) || last(x) <= fin) x.upd = after(last(o));
     const l = [last(o), ...(o.horas || []), ...(o.hist || []).map(h => h.before?.upd || h.before?.ts || 0).reverse()], yo = last(x);
-    x.horas = [yo, ...[...new Set(l)].filter(n => n > 0 && n !== yo)].slice(0, 8);
+    x.horas = [yo, ...[...new Set(l)].filter(n => n > 0 && n !== yo).sort((a, b) => b - a)].slice(0, 8);
     if (x.del) delete x.rec; else if (o.del && !restaura) x.rec = yo;
   });
   for (const k of ['refs', 'reserves', 'products', 'plans', 'cards', 'insts']) each(prev.wealth?.[k], cur.wealth?.[k], (x, o) => { if (o && (x.upd || 0) <= (o.upd || 0)) x.upd = after(o.upd); });

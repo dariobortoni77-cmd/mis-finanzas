@@ -24,3 +24,23 @@ test('Cinco meses sin abrir Norte: lo que nunca se entregó entra; lo ya resuelt
   const s = base(), linea = (id, dias) => JSON.stringify({ v: 1, id, origen: 'applepay', fecha: new Date(Date.now() - dias * 864e5).toISOString(), monto: '$85', comercio: 'Cafe Inventado', tarjeta: 'Nu' }); s.review.push({ id: 'cap-uno-vieja', cap: { origen: 'applepay' }, at: Date.now() - 160 * 864e5, del: 1, upd: 1, date: d(-160), text: '' });
   const l = [linea('uno-antes', 170), linea('uno-vieja', 160), linea('uno-nueva', 150), linea('uno-reciente', 20)].join('\n'), r = Cap.recibe(s, l); assert.deepEqual([r.nuevas.length, r.viejas, r.repetidas], [2, 1, 1]); for (const p of Cap.pendientes(s)) Cap.descarta(s, p.id); const o = Cap.recibe(s, l); assert.equal(o.nuevas.length, 0);
 });
+
+const dos = (a, b, prep = () => 0) => { let x = base(); prep(x); let y = cp(x); importa(x, 'k', a); importa(y, 'k', b); [x, y] = une(x, y); return x; };
+test('Los dos dispositivos importan el mismo mes desde archivos distintos: se pregunta y queda uno', () => {
+  const s = dos([fila(d(-5), 'CAFE INVENTADO', -100), fila(d(-9), 'TIENDA FALSA', -250)], [fila(d(-5), 'CAFE INVENTADO SA DE CV', -100), fila(d(-8), 'TIENDA FALSA', -250)]); assert.equal(DO.dobles(s).length, 2); for (let p; (p = DO.dobles(s)[0]);) DO.esElMismo(s, p); assert.deepEqual([n(s, 100), n(s, 250)], [1, 1]);
+  for (const r of [[fila(d(-5), 'CAFE INVENTADO', -100)], [fila(d(-5), 'CAFE INVENTADO SA DE CV', -100)], [fila(d(-9), 'TIENDA FALSA', -250)], [fila(d(-8), 'TIENDA FALSA', -250)]]) { const p = Im.planImport(s, 'k', r); assert.equal(p.add.length + p.review.length, 0); }
+});
+test('El mismo archivo en los dos, o uno más largo: dos compras iguales y seguidas no se preguntan', () => {
+  const A = [fila(d(-9), 'CAFE INVENTADO', -85)], B = [...A, fila(d(-7), 'CAFE INVENTADO', -85)]; for (const s of [dos(A, B), dos(B, A), dos(B, B)]) assert.deepEqual([n(s, 85), DO.dobles(s).length], [2, 0]);
+  const s = base(); importa(s, 'k', A); importa(s, 'k', [fila(d(-7), 'CAFE INVENTADO', -85)]); assert.deepEqual([n(s, 85), DO.dobles(s).length], [2, 0]);
+});
+test('Una corrección no se pierde si el otro dispositivo importa después el mismo archivo', () => {
+  const s = base(); let a = cp(s), b = cp(s); const r = [fila(d(-5), 'CAFE INVENTADO', -100)]; const [id] = importa(a, 'k', r).ids; C.updateTx(a, id, { cat: 'Restaurantes' }); for (let i = 0; i < 9; i++) C.now(); importa(b, 'k', r); b.tx.find(t => t.id === id).ts = Date.now() + 5000;
+  const m = merge(cp(a), cp(b)); assert.equal(m.tx.find(t => t.id === id).cat, 'Restaurantes'); assert.ok(same(m, merge(cp(b), cp(a)))); for (const x of [a, b]) assert.ok(same(merge(cp(m), cp(x)), m)); assert.equal(n(m, 100), 1);
+});
+test('Un cargo unido a otra compra solo por el monto: al llegar el suyo se corrige, el total no cambia y se puede deshacer', () => {
+  const s = base(); gasto(s, d(-8), 250, 'Cafe Inventado'); importa(s, 'k', [fila(d(-8), 'PAPELERIA FICTICIA', -250), fila(d(-1), 'OTRA COSA', -10)]); assert.equal(n(s, 250), 1); const antes = JSON.stringify(C.balances(s));
+  const p = importa(s, 'k', [fila(d(-7), 'CAFE INVENTADO MX', -250), fila(d(-8), 'PAPELERIA FICTICIA', -250)]); assert.equal(p.cambios.length, 1); assert.deepEqual(vivos(s).filter(t => t.amt === 250).map(t => t.desc).sort(), ['Cafe Inventado', 'PAPELERIA FICTICIA']); assert.equal(DO.dobles(s).length, 0);
+  for (const r of [fila(d(-7), 'CAFE INVENTADO MX', -250), fila(d(-8), 'PAPELERIA FICTICIA', -250)]) { const q = Im.planImport(s, 'k', [r]); assert.equal(q.add.length + q.review.length, 0); }
+  Im.undoImport(s, p, p.ids); assert.equal(JSON.stringify(C.balances(s)), antes); assert.equal(importa(s, 'k', [fila(d(-7), 'CAFE INVENTADO MX', -250)]).cambios.length, 1); assert.equal(n(s, 250), 2);
+});

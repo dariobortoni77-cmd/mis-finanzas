@@ -1,6 +1,7 @@
 import { guardedFetch } from './net.js';
 import { intact } from './diario.js';
 import { STAMP_KEYED, keyFloor } from './core.js';
+import { uneTx } from './unir-tx.js';
 import { TIPOS, SECCIONES, une, uneCfg, uneSecciones, finDe } from './campos.js';
 // Sincronización cifrada entre dispositivos usando un repositorio PRIVADO de GitHub.
 // Los datos se cifran en el dispositivo (AES-GCM 256, llave derivada de tu
@@ -53,7 +54,7 @@ const canon = x => JSON.stringify(x, (k, v) => (v && typeof v === 'object' && !A
 export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b) || canon(a) === canon(b);
 const top = (x, y) => (canon(y) > canon(x) ? y : x); // empate exacto: los dos dispositivos eligen lo mismo
 // Movimiento editado en dos dispositivos a la vez: gana el más reciente y la otra versión queda en su historial
-const face = t => { const { hist, upd, del, horas, rec, ...x } = t; return canon(x); };
+const face = t => { const { hist, upd, del, vio, lote, horas, rec, ...x } = t; return canon(x); };
 // Uno lo borró y el otro lo conserva. horas (core.js) dice qué versiones conocía cada quien; si falta o es de otra edición, la hizo una versión anterior y manda el más reciente, como siempre.
 // Si nadie se había enterado del otro, se avisa. Y si uno acababa de recuperarlo, se queda: borrar algo que no sabías recuperado no puede quitarlo de los dos en silencio.
 const claro = t => t.horas?.[0] === stamp(t), sumaHoras = (yo, ...l) => [yo, ...[...new Set(l.flatMap(t => [stamp(t), ...(claro(t) ? t.horas : [])]))].filter(n => n > 0 && n !== yo).sort((a, b) => b - a)].slice(0, 8);
@@ -68,10 +69,12 @@ function pickTx(x, y, anota = null, fin = 0) {
   if (x === y || JSON.stringify(x) === JSON.stringify(y)) return x;
   if (!x.del !== !y.del) { const b = borrado(x, y, anota, fin), o = b.id === x.id && !!b.del === !!x.del ? y : x; return historia(b, o); }
   const win = stamp(y) > stamp(x) ? y : stamp(x) > stamp(y) ? x : top(x, y), lose = win === x ? y : x;
-  return historia(win, lose);
+  // Si el más reciente ya conocía al otro, no hay nada que mezclar
+  return (!(claro(win) && win.horas.includes(stamp(lose))) && uneTx(x, y, anota)) || historia(win, lose);
 }
-// Lo que perdió queda en el historial del que ganó
+// Lo que perdió queda en el historial del que ganó, y el que ganó ya conoce lo que conocía el otro
 function historia(win, lose) {
+  if (claro(win)) { const horas = sumaHoras(stamp(win), win, lose); if (canon(horas) !== canon(win.horas)) win = { ...win, horas }; }
   if (!win.hist && !lose.hist && face(win) === face(lose)) return win;
   const m = new Map(); for (const h of [...(win.hist || []), ...(lose.hist || [])]) m.set(canon(h), h);
   if (face(lose) !== face(win) && ![...m.values()].some(h => face(h.before || {}) === face(lose))) { const { hist, horas, rec, ...before } = lose, h = { at: stamp(lose), before }; m.set(canon(h), h); }
@@ -193,11 +196,11 @@ export function merge(local, remote) {
   const lt = local.savedAt || 0, rt = remote.savedAt || 0, newer = rt > lt ? remote : lt > rt ? local : top(local, remote);
   const older = newer === remote ? local : remote;
   const out = { ...older, ...newer };
+  const { anota, pon } = apunta();
   // Se respeta el orden de lo ya subido: si cada dispositivo pusiera primero lo suyo, nunca dejarían de subir
   const preferNewer = (x, y) => (newer === remote ? x : y);
   // Cuentas, fijos, metas y pendientes: gana la edición más reciente de CADA elemento
   // y, si los dos lados la editaron, dato por dato. Lo que ambos cambiaron distinto queda anotado en wealth.cfg['choque:…']
-  const { anota, pon } = apunta();
   out.tx = sinSueltas(unionBy(remote.tx, local.tx, (x, y) => pickTx(x, y, anota)));
   for (const k of ['accounts', 'recurring', 'goals', 'review']) out[k] = unionBy(remote[k], local[k], porDato(k, byUpd(preferNewer), 0, anota));
   // Secciones de configuración: gana la que se modificó más recientemente

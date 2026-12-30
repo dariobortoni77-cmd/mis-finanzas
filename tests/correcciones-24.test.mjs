@@ -54,7 +54,7 @@ test('Un fijo del negocio no aparta tu dinero ni promete ingresos', () => {
 // ---------- Sincronización ----------
 const real = Date.now; let reloj = Date.parse('2027-02-10T12:00:00Z');
 const mundo = () => { const s = C.emptyState(); s.setupDone = true; s.created = '2026-12-01'; s.accounts = [{ id: 'a', name: 'A', type: 'debito', block: 'cotidiano', upd: 1 }]; const t = C.addTx(s, { kind: 'gasto', cat: 'Comida', amt: 500, acc: 'a', date: '2026-12-02', desc: 'Prueba' }); s.savedAt = 1; return { id: t.id, A: { S: s, p: cp(s) }, B: { S: cp(s), p: cp(s) } }; };
-const haz = (d, f, ms = 60000) => { reloj += ms; Date.now = () => reloj; try { f(d.S); C.stampChanges(d.p, d.S); d.S.savedAt = reloj; d.p = cp(d.S); } finally { Date.now = real; } }, une = (a, b) => { const x = Y.merge(a.S, b.S), y = Y.merge(b.S, a.S); assert.ok(Y.same(x, y), 'los dos quedan iguales'); for (const d of [a, b]) { d.S = cp(x); d.p = cp(x); } assert.ok(Y.same(Y.merge(cp(x), cp(x)), x)); return x; }, bal = s => C.balances(s).a;
+const haz = (d, f, ms = 60000) => { reloj += ms; Date.now = () => reloj; try { f(d.S); C.stampChanges(d.p, d.S); d.S.savedAt = reloj; d.p = cp(d.S); } finally { Date.now = real; } }, une = (a, b) => { const antes = [cp(a.S), cp(b.S)], x = Y.merge(a.S, b.S), y = Y.merge(b.S, a.S); assert.ok(Y.same(x, y), 'los dos quedan iguales'); for (const d of [a, b]) { d.S = cp(x); d.p = cp(x); } for (const d of antes) assert.ok(Y.same(Y.merge(cp(x), d), x), 'volver a unir no cambia nada'); return x; }, bal = s => C.balances(s).a;
 test('Recuperar un movimiento gana a un borrado que no lo sabía, y se avisa', () => {
   const { id, A, B } = mundo(); haz(A, s => C.deleteTx(s, id)); haz(A, s => C.restoreTx(s, id)); haz(B, s => C.deleteTx(s, id)); const viejoB = cp(B), x = une(A, B); assert.equal(bal(x), -500); const l = H.lista(x); assert.equal(l.length, 1); assert.equal(l[0].quedo, 'sigue registrado'); assert.equal(l[0].otro, 'eliminado');
   assert.equal(bal(Y.merge(cp(x), viejoB.S)), -500); // llega otra vez la copia vieja: no lo quita
@@ -73,3 +73,15 @@ test('Editar segundos después de restaurar también se avisa', () => {
 });
 test('Restaurar sin editar después no inventa avisos', () => { const { A, B } = mundo(); for (const d of [A, B]) { d.S.budgets = { Comida: 1000 }; d.p = cp(d.S); } haz(A, s => { s.resetAt = reloj; s.budgets = { Comida: 900 }; }); haz(B, s => { s.budgets = { Comida: 3000 }; }); assert.equal(H.lista(une(A, B)).length, 0); });
 test('Dividir una compra después de devolver una parte no borra el reembolso', () => { const { id, A, B } = mundo(); haz(A, s => C.addTx(s, { kind: 'reembolso', cat: 'Comida', amt: 100, acc: 'a', date: '2026-12-05', de: id })); une(A, B); haz(B, s => { const t = s.tx.find(q => q.id === id); C.updateTx(s, id, { amt: 300, grp: 'g1' }); C.addTx(s, { ...t, id: 'parte', hist: undefined, horas: undefined, amt: 200, grp: 'g1', de: id }); }); assert.equal(bal(une(A, B)), -400); });
+test('Al azar, 3 dispositivos: terminan iguales y ningún borrado se decide en silencio', () => {
+  let cruces = 0; const hora = q => Math.max(q.upd || 0, q.ts || 0, q.del || 0);
+  try { for (let sd = 0; sd < 150; sd++) {
+    let n = sd * 7919 + 1, t = 18e11; const az = m => (n = (n * 48271) % 2147483647) % m; Date.now = () => t;
+    const s = C.emptyState(); s.setupDone = true; s.created = '2026-12-01'; s.accounts = [{ id: 'a', name: 'A', type: 'debito', block: 'cotidiano', upd: 1 }]; s.savedAt = 1;
+    const ids = [0, 1].map(i => C.addTx(s, { kind: 'gasto', cat: 'X', amt: 10 + i, acc: 'a', date: '2026-12-02' }).id), D = [0, 1, 2].map(() => ({ S: cp(s), p: cp(s) })), de = (w, id) => w.tx.find(q => q.id === id); let nube = cp(s);
+    const sube = d => { const m = Y.merge(cp(d.S), cp(nube)); assert.ok(Y.same(m, Y.merge(cp(nube), cp(d.S))), 'el orden no importa ' + sd); for (const o of [d.S, nube]) assert.ok(Y.same(Y.merge(cp(m), cp(o)), m), 'volver a unir no cambia nada ' + sd);
+      for (const id of ids) { const a = de(d.S, id), b = de(nube, id); if (!a.del !== !b.del && !a.horas?.includes(hora(b)) && !b.horas?.includes(hora(a))) { cruces++; assert.ok(Object.keys(m.wealth.cfg).some(k => k.startsWith(`choque:tx:${id}:del`)), 'se avisa ' + sd); } } d.S = cp(m); d.p = cp(m); nube = cp(m); };
+    for (let i = 0; i < 30; i++) { t += 1000 + az(5e4); const d = D[az(3)], id = ids[az(2)], q = az(6); if (q < 2) { sube(d); continue; } if (de(d.S, id).del) C.restoreTx(d.S, id); else if (q < 4) C.deleteTx(d.S, id); else C.updateTx(d.S, id, q === 4 ? { amt: 1 + az(500) } : { cat: 'Y' + az(9) }); C.stampChanges(d.p, d.S); d.S.savedAt = t; d.p = cp(d.S); }
+    for (let r = 0; r < 3; r++) D.forEach(sube); assert.ok(Y.same(D[0].S, D[1].S) && Y.same(D[1].S, D[2].S));
+  } } finally { Date.now = real; } assert.ok(cruces > 200, String(cruces));
+});

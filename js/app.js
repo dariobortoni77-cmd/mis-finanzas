@@ -239,7 +239,7 @@ const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 
 // Dos dispositivos cambiaron el mismo dato sin conexión: se quedó el más reciente y aquí se puede recuperar el otro
 function choquesSheet() {
   const l = H.lista(S); if (!l.length) return syncSheet();
-  openSheet('Cambios cruzados', `<p class="lbl">Cambiaste lo mismo en dos dispositivos antes de que se sincronizaran. Se quedó el cambio más reciente. El otro sigue aquí.</p>${l.map((c, i) => `<div class="kv"><span><b>${esc(c.titulo)}</b> · ${esc(c.que)}<br><span class="small">Se quedó: ${esc(c.quedo)}<br>El otro: ${esc(c.otro)}</span></span><span><button class="link" data-cv="${i}">Así está bien</button>${c.puede ? `<br><button class="link" data-cu="${i}">Usar el otro</button>` : ''}</span></div>`).join('')}`, sh => {
+  openSheet('Cambios cruzados', `<p class="lbl">Cambiaste lo mismo en dos dispositivos antes de que se sincronizaran. Aquí ves cuál se quedó y puedes usar el otro.</p>${l.map((c, i) => `<div class="kv"><span><b>${esc(c.titulo)}</b> · ${esc(c.que)}<br><span class="small">Se quedó: ${esc(c.quedo)}<br>El otro: ${esc(c.otro)}</span></span><span><button class="link" data-cv="${i}">Así está bien</button>${c.puede ? `<br><button class="link" data-cu="${i}">Usar el otro</button>` : ''}</span></div>`).join('')}`, sh => {
     $$('[data-cv]', sh).forEach(b => b.onclick = () => { H.visto(S, l[+b.dataset.cv].k); rerender(); choquesSheet(); });
     $$('[data-cu]', sh).forEach(b => b.onclick = () => { const ok = H.usaOtro(S, l[+b.dataset.cu].k); rerender(); choquesSheet(); toast(ok ? 'Listo' : 'Ese dato ya no existe'); });
   });
@@ -1121,7 +1121,7 @@ function importCSV(file) {
       const plan = () => { const o = opts(); return Importer.planImport(S, o.a, parsed.map(p => ({ ...p, v: o.inv ? -p.v : p.v })), { payFrom: o.payFrom, other }); };
       const preview = () => {
         $('#ipfw', sh).hidden = acc($('#ia', sh).value)?.type !== 'credito';
-        const p = plan(); $('#iprev', sh).textContent = `Se registrarán ${p.add.length}, quedarán ${p.review.length} por revisar y se omitirán ${p.dups} ya registrados.`;
+        const p = plan(); $('#iprev', sh).textContent = `Se registrarán ${p.add.length}, quedarán ${p.review.length} por revisar y se omitirán ${p.dups} ya registrados.${p.cambios.map(x => ` ${x.desc} (${M(Math.abs(x.v))}, ${dShort(x.date)}) estaba unido a tu compra en ${x.tuyo}: se registra aparte, porque ya llegó el cargo de ${x.tuyo}.`).join('')}`;
         // Lo que se parece a algo registrado sin ser idéntico: se enseña con qué se emparejó, y puedes decir que es otro
         $('#imat', sh).innerHTML = p.matched.length || other.size ? `<details${other.size ? ' open' : ''}><summary>${p.matched.length} se parecen a algo que ya registraste. Revísalos</summary>${[...p.matched, ...[...other].map(i => ({ row: i, date: parsed[i].date, desc: parsed[i].desc, v: parsed[i].v, new: true }))].sort((a, b) => a.row - b.row).map(m => `<label class="toggle"><span>${esc(m.desc || 'Sin descripción')} · ${M(Math.abs(m.v))}<br><small class="small">${dShort(m.date)}${m.new ? ' · se registrará como otro' : ` · es ${esc(m.with.desc || 'el tuyo')} del ${dShort(m.with.date)}`}</small></span><input type="checkbox" class="sw" data-same="${m.row}" aria-label="Ya lo tenía" ${m.new ? '' : 'checked'}></label>`).join('')}</details>` : '';
         $$('[data-same]', sh).forEach(b => b.onchange = () => { b.checked ? other.delete(+b.dataset.same) : other.add(+b.dataset.same); preview(); });
