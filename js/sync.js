@@ -1,6 +1,7 @@
 import { guardedFetch } from './net.js';
 import { intact } from './diario.js';
 import { STAMP_KEYED, keyFloor } from './core.js';
+import { uneTx } from './unir-tx.js';
 import { TIPOS, SECCIONES, une, uneCfg, uneSecciones } from './campos.js';
 // Sincronización cifrada entre dispositivos usando un repositorio PRIVADO de GitHub.
 // Los datos se cifran en el dispositivo (AES-GCM 256, llave derivada de tu
@@ -54,8 +55,9 @@ export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b) || canon(a
 const top = (x, y) => (canon(y) > canon(x) ? y : x); // empate exacto: los dos dispositivos eligen lo mismo
 // Movimiento editado en dos dispositivos a la vez: gana el más reciente y la otra versión queda en su historial
 const face = t => { const { hist, upd, del, ...x } = t; return canon(x); };
-function pickTx(x, y) {
+function pickTx(x, y, anota = null) {
   if (x === y || JSON.stringify(x) === JSON.stringify(y)) return x;
+  const dos = uneTx(x, y, anota); if (dos) return dos;
   const win = stamp(y) > stamp(x) ? y : stamp(x) > stamp(y) ? x : top(x, y), lose = win === x ? y : x;
   if (!x.hist && !y.hist && face(x) === face(y)) return win;
   const m = new Map(); for (const h of [...(x.hist || []), ...(y.hist || [])]) m.set(canon(h), h);
@@ -120,7 +122,7 @@ function adopt(win, lose) {
       more2[k] = o; more2.stamps = joinStamps(ws, late);
     }
     const edited = new Map((lose.tx || []).filter(t => ids.has(t.id) && stamp(t) > R).map(t => [t.id, t]));
-    if (edited.size) more2.tx = win.tx.map(t => (edited.has(t.id) ? pickTx(t, edited.get(t.id)) : t));
+    if (edited.size) more2.tx = win.tx.map(t => (edited.has(t.id) ? pickTx(t, edited.get(t.id), anota) : t));
   }
   const extra = (lose.tx || []).filter(t => (t.ts || 0) > R && !ids.has(t.id) && accs.has(t.acc) && (!t.to || accs.has(t.to)));
   const w = lose.wealth, late = w && {
@@ -177,12 +179,12 @@ export function merge(local, remote) {
   const lt = local.savedAt || 0, rt = remote.savedAt || 0, newer = rt > lt ? remote : lt > rt ? local : top(local, remote);
   const older = newer === remote ? local : remote;
   const out = { ...older, ...newer };
+  const { anota, pon } = apunta();
   // Se respeta el orden de lo ya subido: si cada dispositivo pusiera primero lo suyo, nunca dejarían de subir
-  out.tx = sinSueltas(unionBy(remote.tx, local.tx, pickTx));
+  out.tx = sinSueltas(unionBy(remote.tx, local.tx, (x, y) => pickTx(x, y, anota)));
   const preferNewer = (x, y) => (newer === remote ? x : y);
   // Cuentas, fijos, metas y pendientes: gana la edición más reciente de CADA elemento
   // y, si los dos lados la editaron, dato por dato. Lo que ambos cambiaron distinto queda anotado en wealth.cfg['choque:…']
-  const { anota, pon } = apunta();
   for (const k of ['accounts', 'recurring', 'goals', 'review']) out[k] = unionBy(remote[k], local[k], porDato(k, byUpd(preferNewer), 0, anota));
   // Secciones de configuración: gana la que se modificó más recientemente
   const ls = local.stamps || {}, rs = remote.stamps || {};
