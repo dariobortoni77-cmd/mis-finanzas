@@ -527,8 +527,8 @@ export function matchRecurring(s, from, to) {
 }
 export const pendingRecurring = (s, from, to) => matchRecurring(s, from, to).pending;
 // Gastos fijos que vencieron antes de esa fecha y siguen sin registrarse ni resolverse
-// Los fijos tuyos. Se emparejan con TODOS los movimientos (pudiste pagar tu renta desde el negocio) y después se quitan los del negocio
-export const misFijos = (s, from, to) => { const m = matchRecurring(s, from, to), f = p => esMio(s, p.r); return { ...m, late: m.late.filter(f), pending: m.pending.filter(f) }; };
+// Los fijos tuyos, con tus movimientos. Lo que pagaste desde el negocio solo cubre un fijo tuyo si lo ligaste: un gasto parecido del negocio no cuenta
+export const misFijos = (s, from, to) => { if (!s.accounts.some(a => a.block === 'negocio')) return matchRecurring(s, from, to); const recurring = s.recurring.filter(r => esMio(s, r)), mios = new Set(recurring.map(r => r.id)); return matchRecurring({ ...s, recurring, tx: s.tx.filter(t => t.kind === 'transfer' || esMio(s, t) || mios.has(t.recur)) }, from, to); };
 export const overdueRecurring = (s, date = todayStr()) => misFijos(s, date, monthEnd(monthOf(date))).late;
 
 // ---------- Mes ----------
