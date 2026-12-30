@@ -1,7 +1,7 @@
 // Guardado compacto en GitHub: un archivo base completo y otro pequeño con lo que cambió desde entonces. APAGADO: nada lo activa todavía.
 // Cada subida deja una copia en el historial del repositorio, así que subir solo lo nuevo evita que crezca.
 // Es seguro porque unir es repetible: aplicar dos veces los cambios, o sobre una base más nueva, da lo mismo. Si no da exacto, se sube completo.
-import { merge, open, seal, same } from './sync.js';
+import { merge, open, seal, same, nadaQueSubir } from './sync.js';
 // Interruptor de los controles. false: no se ofrece ni se anuncia nada. Si otro dispositivo ya lo activó, regresar siempre se puede
 export const CONTROLES = false;
 export const MARCA = 'dos', CAMBIOS = 'finanzas.cambios.json';
@@ -22,7 +22,7 @@ export async function sincroniza(store, local, key, salt) {
   for (let i = 0; i < 4; i++) {
     const [b, c] = await store.getDos(aparte); let base = null, remoto = null, suma = 0, m = local;
     if (b) { base = await open(b.text, key); remoto = base; if (c && esCompacto(b.text)) { const x = await open(c.text, key); suma = x.de === b.sha ? x.suma || 0 : 0; /* con base nueva la cuenta empieza de cero */ remoto = junta(base, x.s); } m = merge(local, remoto); }
-    if (b && esCompacto(b.text) && same(m, remoto)) return { state: m, pushed: false, compacto: true };
+    if (b && esCompacto(b.text) && nadaQueSubir(m, remoto)) return { state: m, pushed: false, compacto: true };
     let r = null, d = b && esCompacto(b.text) ? diferencia(base, m) : null;
     if (d) { let t = await seal({ suma: 0, de: b.sha, s: d }, key, salt, true); suma += t.length; if (suma <= b.text.length * 1.5) { t = await seal({ suma, de: b.sha, s: d }, key, salt, true); r = await aparte.put(t, c?.sha); } }
     // Al juntar todo en la base no se borra el archivo de cambios: otro dispositivo pudo escribir ahí en este momento
@@ -54,7 +54,7 @@ export async function activa(store, local, key, salt, o) {
 export async function vuelve(store, local, key, salt) {
   local = JSON.parse(J(local)); const aparte = store.hermano(CAMBIOS);
   for (let i = 0; i < 6; i++) {
-    const b = await store.read(store.path), c = await aparte.read(CAMBIOS); let m = local; if (b) { let s = await open(b.text, key); if (c && esCompacto(b.text)) s = junta(s, (await open(c.text, key)).s); m = merge(local, s); if (!esCompacto(b.text) && same(m, s)) return { state: m, pushed: false }; }
+    const b = await store.read(store.path), c = await aparte.read(CAMBIOS); let m = local; if (b) { let s = await open(b.text, key); if (c && esCompacto(b.text)) s = junta(s, (await open(c.text, key)).s); m = merge(local, s); if (!esCompacto(b.text) && nadaQueSubir(m, s)) return { state: m, pushed: false }; }
     const r = await store.put(await seal(m, key, salt), b?.sha); local = m; if (r.conflict) continue;
     // Alguien pudo guardar cambios entre que se leyeron y se escribió la base: se revisa otra vez antes de terminar
     const d = await aparte.read(CAMBIOS); if ((d?.sha || null) === (c?.sha || null)) return { state: m, pushed: true }; local = merge(m, junta(m, (await open(d.text, key)).s));
