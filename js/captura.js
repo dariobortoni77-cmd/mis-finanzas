@@ -50,7 +50,8 @@ const huella = s => { let a = 5381, b = 0x811c9dc5; for (const c of s) { const k
 // ---------- Entender ----------
 const MON = [[/us\$|\busd\b|\bdlls?\b|d[oó]lares/i, 'USD'], [/€|\beur\b|euros?/i, 'EUR'], [/£|\bgbp\b/i, 'GBP'], [/ca\$|\bcad\b/i, 'CAD'], [/r\$|\bbrl\b/i, 'BRL'], [/¥|\bjpy\b/i, 'JPY'], [/\bcop\b/i, 'COP'], [/\bars\b/i, 'ARS']];
 export const moneda = t => (/mx\$|\bmxn\b|\$\s*mx/i.test(t || '') ? 'MXN' : MON.find(([re]) => re.test(t || ''))?.[1] || 'MXN');
-const cifra = t => { const m = String(t || '').match(/-?\d[\d.,']*/); return m ? money(m[0].replace(/[.,]$/, '')) : null; };
+// Según la región del iPhone, los miles pueden venir con espacio y el signo antes de la moneda
+const cifra = t => { const x = String(t || '').replace(/(\d)[ \u00a0\u202f](?=\d{3}(?:\D|$))/g, '$1'), m = x.match(/\d[\d.,']*/), n = m ? money(m[0].replace(/[.,]$/, '')) : null; return n && /[-\u2212(]\s*(?:[a-z]{0,3}\$|[a-z]{3}|[€£¥])?\s*$/i.test(x.slice(0, m.index)) ? -n : n; };
 const RE = { fallo: /rechazad|declinad|no (?:fue )?(?:aprobad|autorizad)|declined|fondos insuficientes|no pudimos/i, cancel: /cancelad|anulad|reversad|reverso|voided/i, dev: /devoluci|reembols|refund|te devolvi|bonificaci/i };
 // En un aviso el monto suele ser el que lleva "$"; así no se confunde con los últimos cuatro dígitos de la tarjeta
 // Un saldo, un límite o una comisión no son la compra
