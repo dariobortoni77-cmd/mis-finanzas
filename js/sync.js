@@ -54,7 +54,7 @@ const canon = x => JSON.stringify(x, (k, v) => (v && typeof v === 'object' && !A
 export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b) || canon(a) === canon(b);
 const top = (x, y) => (canon(y) > canon(x) ? y : x); // empate exacto: los dos dispositivos eligen lo mismo
 // Movimiento editado en dos dispositivos a la vez: gana el más reciente y la otra versión queda en su historial
-const face = t => { const { hist, upd, del, ...x } = t; return canon(x); };
+const face = t => { const { hist, upd, del, vio, lote, horas, rec, ...x } = t; return canon(x); };
 function pickTx(x, y, anota = null) {
   if (x === y || JSON.stringify(x) === JSON.stringify(y)) return x;
   const dos = uneTx(x, y, anota); if (dos) return dos;

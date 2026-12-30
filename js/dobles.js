@@ -14,17 +14,18 @@ export const hash2 = str => { let h = 0x811c9dc5; for (const c of str) h = Math.
 export const raizLiga = key => 'lig-' + hash(key) + hash2(key);
 const cuentaDe = imp => String(imp || '').split('|')[0];
 export function ligas(s) { const l = (s.review || []).filter(r => r.tx && !r.undone && r.id.startsWith('lig-')); if (!l.length) return l; const vivos = new Set(C.liveTx(s).map(t => t.id)); return l.filter(r => vivos.has(r.tx)); }
-export function liga(s, key, tx, date, usa = new Set(ligas(s).map(r => r.id))) {
+export function liga(s, key, tx, date, usa = new Set(ligas(s).map(r => r.id)), extra = {}) {
   const raiz = raizLiga(key); let n = 1; while (usa.has(raiz + '-' + n)) n++;
-  const at = C.now(), r = { id: raiz + '-' + n, tx, acc: cuentaDe(key), date, del: at, upd: at }, i = (s.review ||= []).findIndex(x => x.id === r.id);
+  const at = C.now(), r = { id: raiz + '-' + n, tx, acc: cuentaDe(key), date, del: at, upd: at, ...extra }, i = (s.review ||= []).findIndex(x => x.id === r.id);
   if (i < 0) s.review.push(r); else s.review[i] = r; usa.add(r.id); return r.id;
 }
 export function desliga(s, id) { const r = (s.review || []).find(x => x.id === id); if (r && !r.undone) { r.undone = true; r.upd = C.now(); } }
+export function religa(s, id) { const r = (s.review || []).find(x => x.id === id); if (r?.undone) { delete r.undone; r.upd = C.now(); } }
 
 // ---------- Dobles ----------
 const lugar = t => t.merch || t.desc, esPago = t => t.kind === 'transfer' && t.sub === 'pago_tarjeta', sirve = t => ['gasto', 'reembolso'].includes(t.kind) || esPago(t);
 // Un pago de tarjeta es el mismo aunque digas que salió de otra cuenta; y puede venir en dos estados de cuenta
-const cerca = (t, x) => t.kind === x.kind && cents(t.amt) === cents(x.amt) && Math.abs(C.diffDays(t.date, x.date)) <= DIAS && (esPago(x) ? esPago(t) && t.to === x.to && (t.src !== 'import' || cuentaDe(t.imp) !== cuentaDe(x.imp)) : t.acc === x.acc && t.src !== 'import');
+const cerca = (t, x) => t.kind === x.kind && cents(t.amt) === cents(x.amt) && Math.abs(C.diffDays(t.date, x.date)) <= DIAS && (esPago(x) ? esPago(t) && t.to === x.to && (t.src !== 'import' || cuentaDe(t.imp) !== cuentaDe(x.imp)) : t.acc === x.acc);
 export const conocidos = (l, x) => (sirve(x) ? l.filter(t => t.id !== x.id && cerca(t, x)).map(t => t.id) : []);
 
 // Uno contra uno: si compraste dos iguales y solo una está repetida, se pregunta por una
@@ -36,14 +37,16 @@ export function dobles(s) {
   for (const t of imp) for (const id of conocidos(l, t)) {
     const c = por.get(id), pago = esPago(t);
     if (t.vio.includes(id) || con.get(id)?.includes(cuentaDe(t.imp)) || c.vio?.includes(t.id)) continue; // ya lo conocía, o ya es de otro renglón
+    // Dos archivos del mismo mes, uno en cada dispositivo (CSV y PDF, o con la fecha corrida). Del mismo archivo son dos compras de verdad
+    const banco = c.src === 'import' && !pago; if (banco && (!t.lote || !c.lote || c.lote.some(q => t.lote.includes(q)))) continue;
     const igual = pago ? 2 : parecido(lugar(c), t.desc);
-    if (!igual && c.merch) continue; // se sabe el comercio y es otro
+    if (!igual && (c.merch || (banco && t.date !== c.date))) continue; // se sabe el comercio y es otro
     pares.push({ t, c, igual, d: Math.abs(C.diffDays(t.date, c.date)) });
   }
   const ya = new Set();
-  return pares.sort((a, b) => b.igual - a.igual || a.d - b.d || (a.t.id < b.t.id ? -1 : 1))
+  return pares.sort((a, b) => b.igual - a.igual || a.d - b.d || !!b.c.hist - !!a.c.hist || (a.t.id < b.t.id ? -1 : 1))
     .filter(({ t, c }) => (ya.has(t.id) || ya.has(c.id) ? false : (ya.add(t.id), ya.add(c.id), true)))
-    .map(({ t, c }) => ({ id: t.id, con: c.id, amt: t.amt, acc: esPago(t) ? t.to : t.acc, pago: esPago(t), banco: { date: t.date, desc: t.desc }, tuyo: { date: c.date, desc: lugar(c) || c.cat || (esPago(c) ? 'Pago de tarjeta' : '') } }));
+    .map(({ t, c }) => ({ id: t.id, con: c.id, amt: t.amt, acc: esPago(t) ? t.to : t.acc, pago: esPago(t), archivos: c.src === 'import' && !esPago(t), banco: { date: t.date, desc: t.desc }, tuyo: { date: c.date, desc: lugar(c) || c.cat || (esPago(c) ? 'Pago de tarjeta' : '') } }));
 }
 // Se queda el tuyo, con tus detalles, ligado al renglón del banco para que no vuelva a importarse. Se puede deshacer
 export function esElMismo(s, p) {
