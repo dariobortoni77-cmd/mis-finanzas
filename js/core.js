@@ -727,6 +727,12 @@ export function porDevolver(s, accId, date = todayStr(), menos = null) {
 }
 // Cuánto valía esa mensualidad un día: antes de la devolución, completa
 const vale = (x, d) => r2(x.amt - (x.quita || []).reduce((a, q) => a + (q.date <= d ? q.amt : 0), 0));
+// Mensualidades que se cobran después del próximo corte, sin las que ya pagaste por adelantado. Las de antes de la app van como las escribiste: su total ya está en el saldo.
+// Lo demás que debes es lo más que pueden sumar las compras nuevas. Archivar la tarjeta no las cancela
+export function mensualidades(s, accId, date = todayStr()) {
+  const c = cardStatus(s, accId, date), previas = {}; let antes = 0; for (const m of accById(s, accId).msiPrev || []) if (m.left > 0 && m.monthly > 0) for (const x of prevMsiSchedule(accById(s, accId), m)) if (x.cut > date) { previas[x.cut] = r2((previas[x.cut] || 0) + x.amt); antes = r2(antes + x.amt); }
+  let queda = Math.max(0, r2(c.debt - antes)); return c.upcoming.filter(u => u.cut > c.nextCut).map(u => { const p = previas[u.cut] || 0, n = Math.min(queda, r2(u.amt - p)); queda = r2(queda - n); return { cut: u.cut, amt: r2(p + n) }; });
+}
 export function cardStatus(s, accId, date = todayStr(), plan = planMsi(s, accId)) {
   const acc = accById(s, accId);
   const txs = liveTx(s).filter(t => t.acc === accId || t.to === accId);
