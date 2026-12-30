@@ -52,6 +52,10 @@ const stamp = t => Math.max(t.upd || 0, t.ts || 0, t.del || 0);
 // Comparación que no depende del orden de los campos
 const canon = x => JSON.stringify(x, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(i => [i, v[i]])) : v));
 export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b) || canon(a) === canon(b);
+// ¿Hay algo que subir? Si lo único distinto es qué versiones conocía cada quien (horas), espera al siguiente cambio real:
+// una versión anterior escoge una de las dos copias y, con tres dispositivos, devolvérsela cada vez se subiría sin fin
+const sinHoras = s => ({ ...s, tx: (s.tx || []).map(({ horas, ...t }) => t) });
+export const nadaQueSubir = (a, b) => same(a, b) || (a.tx?.length === b.tx?.length && canon(sinHoras(a)) === canon(sinHoras(b)));
 const top = (x, y) => (canon(y) > canon(x) ? y : x); // empate exacto: los dos dispositivos eligen lo mismo
 // Movimiento editado en dos dispositivos a la vez: gana el más reciente y la otra versión queda en su historial
 const face = t => { const { hist, upd, del, vio, lote, horas, rec, ...x } = t; return canon(x); };
@@ -320,7 +324,7 @@ export async function syncOnce(store, local, keyB64, salt) {
     const remote = await store.get();
     let merged = local, remoteState = null;
     if (remote) { remoteState = await open(remote.text, keyB64); merged = merge(local, remoteState); }
-    if (remote && same(merged, remoteState)) return { state: merged, pushed: false };
+    if (remote && nadaQueSubir(merged, remoteState)) return { state: merged, pushed: false };
     const res = await store.put(await seal(merged, keyB64, salt), remote?.sha);
     if (!res.conflict) return { state: merged, pushed: true };
     local = merged;
