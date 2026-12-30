@@ -14,6 +14,7 @@ import { guideUI } from './guia-ui.js';
 import { growthUI } from './crecimiento-ui.js';
 import { productsUI } from './productos-ui.js';
 import { registroUI } from './registro-ui.js';
+import { fotosUI } from './fotos-respaldo-ui.js';
 import { nombre } from './categorias.js';
 import * as G from './riesgo.js';
 import { avisosUI } from './avisos-ui.js';
@@ -481,6 +482,7 @@ function go(where, filter) {
   location.hash = where === 'inv' ? 'inversiones' : where;
 }
 $('#fab').onclick = () => REG.rapido();
+const FOT = fotosUI({ S: () => S, $, $$, esc, openSheet, closeSheet, rerender, toast, dek: () => DEK, hoy: todayStr, comparte: (...a) => shareFile(...a) });
 const REG = registroUI({ S: () => S, $, $$, esc, M, num, openSheet, closeSheet, rerender, render, save, toast, fecha: dShort, sub: suggestSub, dek: () => DEK, completo: (p, o = {}) => txSheet(null, '', p, o), edita: id => txSheet(S.tx.find(t => t.id === id), '', null, { detalles: true }) });
 const catOps = (l, sel) => l.map(c => `<option value="${esc(c)}" ${c === sel ? 'selected' : ''}>${esc(nombre(S, c))}</option>`).join('');
 
@@ -1573,7 +1575,7 @@ function vPlan() {
     ${ATAJO_ON && syncCfg() ? `<button class="item" id="atajoB"><span class="tx"><b>Registro rápido desde Atajos</b><span>Registra sin abrir la app: widget, Siri o botón de acción</span></span><span class="chev"></span></button>` : ''}
     <p class="lbl" style="margin:14px 0 12px">${syncCfg() ? 'Además de la sincronización, puedes guardar un respaldo en un archivo.' : 'Sin sincronización, tus datos viven solo en este dispositivo. Haz un respaldo de vez en cuando y guárdalo en iCloud Drive.'}</p>
     <div class="btns"><button class="btn" id="bk">Crear respaldo</button><label class="btn sec2" style="display:grid;place-items:center">Restaurar respaldo<input type="file" id="rs" accept=".json,application/json" hidden></label>
-    <button class="btn sec2" id="csv2">Exportar movimientos (CSV)</button></div>
+    ${FOT.boton()}<button class="btn sec2" id="csv2">Exportar movimientos (CSV)</button></div>
     <p class="small" style="margin-top:10px">${S.settings.lastBackup ? `Último respaldo: ${esc(dShort(S.settings.lastBackup))}.` : 'Aún no haces ningún respaldo.'}</p>
     <details class="more"><summary>Más opciones</summary>
       <label class="field"><span>Tu edad (para las proyecciones)</span><input id="age" inputmode="numeric" value="${S.settings.age ?? ''}"></label>
@@ -1606,7 +1608,7 @@ function bPlan(v) {
   $('#buyGo', v).onclick = go2; $('#buyP', v).onkeydown = e => e.key === 'Enter' && go2();
   $('#addG', v).onclick = () => goalSheet(null);
   $$('[data-goal]', v).forEach(b => b.onclick = () => goalSheet(S.goals.find(g => g.id === b.dataset.goal)));
-  $('#bk', v).onclick = backupSheet;
+  $('#bk', v).onclick = backupSheet; FOT.liga(v);
   $('#rs', v).onchange = pickBackup;
   $('#snaps', v).onclick = snapsSheet;
   $('#secB', v).onclick = secSheet;
@@ -2049,7 +2051,7 @@ function backupSheet() {
     <p class="lbl">El archivo queda cifrado (AES-256) con la contraseña que elijas. Puede ser la misma de la app.</p>
     <label class="field"><span>Contraseña del respaldo (mínimo 10)</span><input id="bp" type="password" autocomplete="new-password"></label>
     <label class="field"><span>Repítela</span><input id="bp2" type="password" autocomplete="new-password"></label>
-    <p class="note warn">Sin esta contraseña el respaldo no se puede abrir. Nadie puede recuperarla.</p>
+    <p class="note warn">Sin esta contraseña el respaldo no se puede abrir. Nadie puede recuperarla.</p>${FOT.nota()}
     <p class="err" id="be"></p><div class="btns"><button class="btn" id="bok">Crear respaldo</button></div>`, sh => {
     $('#bok', sh).onclick = async () => {
       const a = $('#bp', sh).value;

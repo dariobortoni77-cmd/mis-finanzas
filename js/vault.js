@@ -32,6 +32,11 @@ async function open(keyRaw, box, aad = '') {
   return new Uint8Array(await subtle().decrypt({ name: 'AES-GCM', iv: unb64(box.iv), additionalData: enc.encode(aad) }, await aesKey(keyRaw), unb64(box.ct)));
 }
 
+// Para archivos grandes (fotos): bytes en vez de texto. Los primeros 12 son el vector; "name" se autentica igual
+export async function cifraBytes(keyRaw, bytes, name) { const iv = rand(12), ct = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(name) }, await aesKey(keyRaw), bytes)), o = new Uint8Array(12 + ct.length); o.set(iv); o.set(ct, 12); return o; }
+export async function abreBytes(keyRaw, bytes, name) { return new Uint8Array(await subtle().decrypt({ name: 'AES-GCM', iv: bytes.subarray(0, 12), additionalData: enc.encode(name) }, await aesKey(keyRaw), bytes.subarray(12))); }
+export const llaveDe = (password, salt, iter = ITER) => pbkdf2(password, salt, iter), VUELTAS = ITER;
+
 // ---------- Bóveda local ----------
 export class BadSecret extends Error { constructor(m = 'Contraseña incorrecta.') { super(m); this.code = 'bad'; } }
 
