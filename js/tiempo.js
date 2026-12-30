@@ -28,6 +28,9 @@ export function proyecta({ start, months, rate, monthly = 0, infl = null, enjoyP
   }
   return pts;
 }
+// Lo que de verdad cambia entre dos proyecciones: lo que tienes menos lo que faltó. Sin esto, con déficit todo parece dar igual porque v no baja de cero
+export const saldo = p => r2(p.v - p.falta);
+export const deHoy = (n, meses, infl) => (infl == null ? null : r2(n / Math.pow(1 + infl / 100, meses / 12))); // pesos de dentro de unos meses, en pesos de hoy
 export const MAX = 720; // 60 años: más allá, decir una fecha no significa nada
 // Primer mes en que llegas a la meta. enReal: la meta está en pesos de hoy. null = no se llega en 60 años
 export function mesesA(meta, p, { enReal = false, max = MAX } = {}) {

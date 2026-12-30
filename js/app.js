@@ -21,7 +21,7 @@ import { fmt, spendingInsights, budgetStatus, canIBuy, answer } from './insights
 const { todayStr, monthOf, parseD, r2, uid, BLOCKS, ACC_TYPES, TRANSFER_SUBS, KIND_LABEL, INCOME_CATS } = C;
 
 // ================= Almacenamiento =================
-export const VERSION = '2.4';
+export const VERSION = '2.5-experimental';
 // Datos SIN cifrar de versiones anteriores: solo se leen una vez para migrarlos
 const KEY = 'mf-state-v1', SNAP = 'mf-snaps-v1', SKEY = 'mf-sync-v1';
 // Bóveda: metadatos (llaves envueltas, sin datos) y bloques cifrados con AES-GCM
@@ -1590,7 +1590,7 @@ function bPlan(v) {
   const go2 = () => {
     const n = num($('#buyP', v).value); if (!(n > 0)) return $('#buyP', v).focus();
     const r = canIBuy(S, n);
-    $('#buyR', v).innerHTML = `<div class="rec" style="border-top:0"><b><i class="dot ${r.state === 'comodo' ? '' : r.state === 'ajustar' ? 'aviso' : 'alerta'}"></i>${esc(r.title)}</b>${r.lines.map(l => `<p>${esc(l)}</p>`).join('')}</div>`;
+    $('#buyR', v).innerHTML = `<div class="rec" style="border-top:0"><b><i class="dot ${r.state === 'comodo' ? '' : r.state === 'ajustar' ? 'aviso' : 'alerta'}"></i>${esc(r.title)}</b>${r.lines.map(l => `<p>${esc(l)}</p>`).join('')}<button class="link" id="buyM">Comparar formas de pago y lo que dejarías de ganar</button></div>`; $('#buyM', v).onclick = () => CX.open('permitir', n);
   };
   $('#buyGo', v).onclick = go2; $('#buyP', v).onkeydown = e => e.key === 'Enter' && go2();
   $('#addG', v).onclick = () => goalSheet(null);

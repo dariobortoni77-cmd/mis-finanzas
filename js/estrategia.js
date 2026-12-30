@@ -5,6 +5,8 @@ import * as R from './rendimientos.js';
 import * as K from './capas.js';
 import * as G from './riesgo.js';
 import * as D from './decisiones.js';
+import { liquidez } from './liquidez.js';
+import { situation } from './reparto.js';
 const { r2, todayStr, diffDays } = C, pos = n => Math.max(0, n), sum = (l, f = x => x) => r2(l.reduce((t, x) => t + (f(x) || 0), 0)), $ = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('es-MX', { maximumFractionDigits: 0 });
 
 export const CLASES = {
@@ -47,9 +49,12 @@ export function aporta(s, amt, { asOf = todayStr(), mensual = null } = {}) {
   const act = G.activeLimits(s), L = act?.usable ? act.values : null, x = G.exposures(s, asOf), notas = [], em = L ? G.emergency(s, L) : null; const SEV = { dolares: G.STRESS.severa.fx, fibra: 1, mx: 1, eu: 1, intl: 1 }; // sin saber qué comprarás se supone lo peor: que pueda valer cero
   let usaP = L ? pos(Math.min(L.lossTotal, G.capacity(s, L).amount ?? L.lossTotal) - G.stress(s, 'severa', x).lost) : 0, usaR = L ? pos(L.riskCapital - x.risky) : 0, usaFx = L?.maxFx != null ? pos(L.maxFx / 100 * fin - x.usd) : Infinity, espera = 0;
   for (const r of rows) { r.pide = r.amt = r.c / 100; const q = CLASES[r.k]; if (q.riesgo) { let tope = Infinity, why = null; const baja = (v, w) => { if (v < tope) { tope = v; why = w; } }; if (!L) baja(0, 'aún no apruebas tus límites de riesgo'); else { if (em?.missing > 0 || em?.target == null) baja(0, 'tu fondo de emergencia va primero'); if (r.k !== 'dolares') baja(usaR, 'llegas a tu límite de capital en inversiones que suben y bajan'); baja(usaP / SEV[r.k], 'llegas a tu pérdida máxima total'); if (r.k !== 'dolares') baja(L.lossIdea, 'llegas a tu pérdida máxima en una inversión, si compras una sola'); if (q.usd) baja(usaFx, 'llegas a tu límite en dólares'); } if (r.amt > tope) { const corte = r2(r.amt - tope); r.amt = r2(tope); espera = r2(espera + corte); notas.push(`${$(corte)} de ${q.name} no se proponen: ${why}.`); } if (L) usaP = pos(usaP - r.amt * SEV[r.k]); if (L && r.k !== 'dolares') usaR = pos(usaR - r.amt); if (q.usd) usaFx = pos(usaFx - r.amt); } delete r.c; delete r.r; }
+  // Amarrar dinero a plazo con el fondo incompleto también lo deja sin poder usarse
+  const fondo = situation(s, asOf).em.missing || 0; for (const r of rows) if (r.k === 'plazo' && fondo > 0 && r.amt > 0) { espera = r2(espera + r.amt); notas.push(`${$(r.amt)} de ${CLASES.plazo.name} no se proponen: a tu fondo de emergencia le faltan ${$(fondo)} y ahí no podrías usarlos.`); r.amt = 0; }
+  const lq = liquidez(s, { asOf }), hay = r2(lq.hoy + (lq.falta > 0 ? 0 : lq.crecer)); if (amt > hay + .01) notas.unshift(`De tu cuenta de gastos hoy puedes comprometer ${$(hay)}. Aporta el resto solo cuando ya lo tengas${lq.falta > 0 ? `: te faltan ${$(lq.falta)} para tus próximos pagos` : ''}.`);
   // Con aportaciones iguales, cuándo dejas de tener de más en alguna clase
   const m = mensual || amt, tarda = Math.max(0, ...d.filter(x => x.hoy > 0).map(x => (c.mezcla[x.k] > 0 ? (x.hoy / (c.mezcla[x.k] / 100) - h.total) / m : Infinity)));
-  return { errs: [], amt, rows: rows.filter(r => r.pide > 0).map(r => ({ ...r, name: CLASES[r.k].name })), espera, notas, antes: h.pct, despues: Object.fromEntries(d.map(x => [x.k, (x.hoy + (rows.find(r => r.k === x.k)?.amt || 0)) / fin * 100])), aportes: isFinite(tarda) ? Math.ceil(tarda - 1e-9) : null, nota: isFinite(tarda) ? null : 'Tienes algo que no está en tu mezcla: con aportaciones baja su peso, pero nunca llega a cero.' };
+  return { errs: [], amt, hay, rows: rows.filter(r => r.pide > 0).map(r => ({ ...r, name: CLASES[r.k].name })), espera, notas, antes: h.pct, despues: Object.fromEntries(d.map(x => [x.k, (x.hoy + (rows.find(r => r.k === x.k)?.amt || 0)) / fin * 100])), aportes: isFinite(tarda) && !(espera > 0) ? Math.ceil(tarda - 1e-9) : null, nota: espera > 0 ? 'Mientras una parte siga detenida no se puede decir cuándo llegas a tu mezcla.' : isFinite(tarda) ? null : 'Tienes algo que no está en tu mezcla: con aportaciones baja su peso, pero nunca llega a cero.' };
 }
 
 // ---------- Riesgo combinado ----------
