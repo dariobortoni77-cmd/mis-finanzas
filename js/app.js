@@ -138,8 +138,7 @@ function migrate(s) {
   });
   return out;
 }
-let saveT = null; const copiaDelDia = () => { clearTimeout(saveT); saveT = null; return snapshot(); };
-addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveT) copiaDelDia(); });
+let saveT;
 function save(fromSync = false) {
   if (!S || !DEK) return;
   // Datos que mueven tus límites (inflación, clasificación, seguros): cada cambio queda en el historial
@@ -151,8 +150,7 @@ function save(fromSync = false) {
   if (mostraba) alAbrir = mostraba;
   prevJSON = JSON.stringify(S);
   persistState();
-  // La copia del día vuelve a cifrar todas las copias: una sola vez al terminar de registrar, o al salir de la app
-  clearTimeout(saveT); saveT = setTimeout(copiaDelDia, 20000);
+  clearTimeout(saveT); saveT = setTimeout(snapshot, 1500);
   if (!fromSync) scheduleSync();
 }
 
@@ -1920,7 +1918,7 @@ async function openVault(dek) {
 }
 function lock(autoFace = false) {
   if (!DEK) return;
-  clearTimeout(syncT); if (saveT) copiaDelDia(); // la copia lleva su llave: termina aunque se bloquee
+  clearTimeout(syncT); clearTimeout(saveT);
   // Las escrituras pendientes terminan solas: ya llevan su llave
   DEK = null; S = null; CFG = null; SNAPS = []; prevJSON = null;
   showLock(autoFace); // Face ID solo se ofrece solo al volver a la app, no por inactividad
