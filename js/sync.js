@@ -57,17 +57,17 @@ const top = (x, y) => (canon(y) > canon(x) ? y : x); // empate exacto: los dos d
 const face = t => { const { hist, upd, del, vio, lote, horas, rec, ...x } = t; return canon(x); };
 // Uno lo borró y el otro lo conserva. horas (core.js) dice qué versiones conocía cada quien; si falta o es de otra edición, la hizo una versión anterior y manda el más reciente, como siempre.
 // Si nadie se había enterado del otro, se avisa. Y si uno acababa de recuperarlo, se queda: borrar algo que no sabías recuperado no puede quitarlo de los dos en silencio.
-const claro = t => t.horas?.[0] === stamp(t), sumaHoras = (yo, ...l) => [yo, ...[...new Set(l.flatMap(t => [stamp(t), ...(claro(t) ? t.horas : [])]))].filter(n => n > 0 && n !== yo).sort((a, b) => b - a)].slice(0, 8);
+const claro = t => t.horas?.[0] === stamp(t), sumaHoras = (yo, ...l) => [yo, ...[...new Set(l.flatMap(t => [stamp(t), ...(claro(t) ? t.horas : [])]))].filter(n => n > 0 && n !== yo).sort((a, b) => b - a)].slice(0, 20);
 function borrado(x, y, anota, fin) {
   const d = x.del ? x : y, v = d === x ? y : x, D = stamp(d), V = stamp(v), gana = D > V || (D === V && top(x, y) === d) ? d : v;
   if (!claro(d) || (gana === v && !claro(v)) || d.horas.includes(V) || (claro(v) && v.horas.includes(D)) || V <= fin || D <= fin) return gana;
-  const vive = gana === v || (v.rec > fin && !d.horas.includes(v.rec)), hora = Math.max(D, V), out = vive ? { ...v, upd: gana === v ? V : hora + 1 } : { ...d };
-  out.horas = sumaHoras(stamp(out), d, v); if (anota) anota('tx', x.id, 'del', vive ? null : true, vive ? true : null, hora, `${Math.min(D, V)}-${hora}`, { name: v.desc || v.cat || null, fecha: v.date });
+  const vive = gana === v || (v.rec > fin && !d.horas.includes(v.rec)), hora = Math.max(D, V), out = vive ? { ...v, upd: gana === v ? V : hora + 1 } : (v.hist || []).some(h => face(h.before || {}) === face(d)) ? { ...v, del: d.del, upd: hora + 1 } : { ...d }; // si lo recuperas, vuelve con lo que corrigió el otro
+  if (!vive) delete out.rec; out.horas = sumaHoras(stamp(out), d, v); if (anota) anota('tx', x.id, 'del', vive ? null : true, vive ? true : null, hora, `${Math.min(D, V)}-${hora}`, { name: v.desc || v.cat || null, fecha: v.date });
   return out;
 }
 function pickTx(x, y, anota = null, fin = 0) {
   if (x === y || JSON.stringify(x) === JSON.stringify(y)) return x;
-  if (!x.del !== !y.del) { const b = borrado(x, y, anota, fin), o = b.id === x.id && !!b.del === !!x.del ? y : x; return historia(b, o); }
+  if (!x.del !== !y.del) return historia(historia(borrado(x, y, anota, fin), x.del ? x : y), x.del ? y : x);
   const win = stamp(y) > stamp(x) ? y : stamp(x) > stamp(y) ? x : top(x, y), lose = win === x ? y : x;
   // Si el más reciente ya conocía al otro, no hay nada que mezclar
   return (!(claro(win) && win.horas.includes(stamp(lose))) && uneTx(x, y, anota)) || historia(win, lose);

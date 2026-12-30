@@ -967,7 +967,7 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
     const more = ['rendimiento', 'reembolso', 'compra', 'venta', 'dividendo', 'ajuste'];
     // Sin marca, la app lo deduce por la categoría y tu historial; solo se guarda si tú lo cambias
     const isOnce = () => f.once ?? (isNew || f.cat !== t.cat ? !f.recur && !C.STEADY_CATS.includes(f.cat) : C.extraIncome(S).has(t.id));
-    const porDev = () => { const l = C.porDevolver(S, f.acc, f.date || todayStr(), isNew ? null : t.id), i = l.findIndex(x => x.t.id === f.de); return [...(i >= 20 ? [l[i]] : []), ...l.slice(0, 20)]; };
+    const porDev = () => { const l = C.porDevolver(S, f.acc, f.date || todayStr(), isNew ? null : t.id), i = l.findIndex(x => x.t.id === f.de); const q = f.de && i < 0 && S.tx.find(x => x.id === f.de && !x.del && x.acc === f.acc); return [...(i >= 20 ? [l[i]] : q ? [{ t: q, queda: 0 }] : []), ...l.slice(0, 20)]; };
     const draw = () => {
       const k = f.kind, inv = k === 'compra' || k === 'venta' || k === 'dividendo';
       const cats = k === 'ingreso' ? INCOME_CATS : expCats();
@@ -1006,7 +1006,7 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
       f.amt = num(v('#fa')); f.acc = v('#facc') || f.acc; f.date = v('#fd') || f.date; f.desc = (v('#fds') ?? f.desc ?? '').trim();
       if ($('#fcat', tf)) f.cat = v('#fcat');
       if ($('#fmsi', tf)) { const m = +v('#fmsi'); if (m > 1) f.msi = m; else delete f.msi; } else delete f.msi;
-      if ($('#fde', tf)) { if (v('#fde')) f.de = v('#fde'); else delete f.de; } else if (f.kind === 'reembolso' || (isNew && f.de)) { if (acc(f.acc)?.type === 'credito' ? f.kind !== 'reembolso' : true) delete f.de; }
+      if ($('#fde', tf)) { if (v('#fde')) f.de = v('#fde'); else delete f.de; } else if (f.de && (isNew || t.kind === 'reembolso' || f.kind === 'reembolso') && !(f.kind === 'reembolso' && acc(f.acc)?.type === 'credito')) delete f.de;
       if (f.kind === 'transfer') { f.to = v('#fto'); f.sub = v('#fsub'); } else { delete f.to; delete f.sub; }
       if ($('#ftk', tf)) f.ticker = (v('#ftk') || '').trim().toUpperCase();
       if ($('#fq', tf)) f.qty = num(v('#fq'));

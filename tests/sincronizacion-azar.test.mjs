@@ -55,7 +55,8 @@ async function corre(seed, conRestaurar) {
   for (const [id, l] of libro) {
     const t = m.get(id); if (!t) { if (!conRestaurar || l.alta > R0) { falla('movimiento perdido ' + id); rastro.perdidos++; if (nube.vistos.has(id)) rastro.enGitHub++; if (D.some(d => d.S.log.some(l => l.id === id))) rastro.enRegistro++; } continue; }
     // Lo final tiene que ser algo que alguien hizo de verdad, y toda edición debe estar vigente o en el historial
-    if (!l.v.some(x => x[2] === t.amt && x[3] === !!t.del)) falla('movimiento alterado ' + id);
+    // Borrado en uno y corregido en el otro: queda borrado, con la corrección guardada por si lo recuperas
+    if (!l.v.some(x => x[2] === t.amt && x[3] === !!t.del) && !(t.del && l.v.some(x => x[2] === t.amt) && l.v.some(x => x[3]))) falla('movimiento alterado ' + id);
     if (!conRestaurar) for (const x of l.v) if (x[2] !== t.amt && !(t.hist || []).some(h => h.before.amt === x[2])) falla('edición perdida sin rastro ' + id);
   }
   for (const id of m.keys()) if (!libro.has(id)) falla('movimiento inventado ' + id);

@@ -62,7 +62,7 @@ test('Recuperar un movimiento gana a un borrado que no lo sabía, y se avisa', (
 });
 test('Borrar sabiendo que se recuperó sí lo borra, sin avisos', () => { const { id, A, B } = mundo(); haz(A, s => C.deleteTx(s, id)); haz(A, s => C.restoreTx(s, id)); une(A, B); haz(B, s => C.deleteTx(s, id)); const x = une(A, B); assert.equal(bal(x), 0); assert.equal(H.lista(x).length, 0); });
 test('Borrar en uno y editar en el otro se avisa, gane quien gane', () => {
-  for (const borraDespues of [true, false]) { const { id, A, B } = mundo(), ed = () => haz(A, s => C.updateTx(s, id, { amt: 800 })), bo = () => haz(B, s => C.deleteTx(s, id)); borraDespues ? (ed(), bo()) : (bo(), ed()); const x = une(A, B); assert.equal(bal(x), borraDespues ? 0 : -800); assert.equal(H.lista(x).length, 1); }
+  for (const borraDespues of [true, false]) { const { id, A, B } = mundo(), ed = () => haz(A, s => C.updateTx(s, id, { amt: 800 })), bo = () => haz(B, s => C.deleteTx(s, id)); borraDespues ? (ed(), bo()) : (bo(), ed()); const x = une(A, B); assert.equal(bal(x), borraDespues ? 0 : -800); assert.equal(H.lista(x).length, 1); if (borraDespues) { haz(A, s => H.usaOtro(s, H.lista(s)[0].k)); assert.equal(bal(une(A, B)), -800); } }
 });
 test('Un borrado de una versión anterior se decide como siempre', () => { const { id, A, B } = mundo(); haz(A, s => C.deleteTx(s, id)); haz(A, s => C.restoreTx(s, id)); haz(B, s => C.deleteTx(s, id)); for (const t of B.S.tx) delete t.horas; const x = une(A, B); assert.equal(bal(x), 0); });
 test('Editar segundos después de restaurar también se avisa', () => {
