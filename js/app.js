@@ -139,7 +139,8 @@ function migrate(s) {
   });
   return out;
 }
-let saveT;
+let saveT = null; const copiaDelDia = () => { clearTimeout(saveT); saveT = null; return snapshot(); };
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveT) copiaDelDia(); });
 function save(fromSync = false) {
   if (!S || !DEK) return;
   // Datos que mueven tus límites (inflación, clasificación, seguros): cada cambio queda en el historial
@@ -151,7 +152,8 @@ function save(fromSync = false) {
   if (mostraba) alAbrir = mostraba;
   prevJSON = JSON.stringify(S);
   persistState();
-  clearTimeout(saveT); saveT = setTimeout(snapshot, 1500);
+  // La copia del día vuelve a cifrar todas las copias: una sola vez al terminar de registrar, o al salir de la app
+  clearTimeout(saveT); saveT = setTimeout(copiaDelDia, 20000);
   if (!fromSync) scheduleSync();
 }
 
@@ -464,7 +466,7 @@ function render() {
   if (setup) return renderSetup();
   $$('#tabs a').forEach(a => a.dataset.t === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const v = $('#view');
-  v.innerHTML = ({ inicio: vHome, movimientos: vMov, inversiones: vInv, plan: vPlan, asistente: vAsk })[tab]();
+  v.innerHTML = C.enUnDibujo(S, { inicio: vHome, movimientos: vMov, inversiones: vInv, plan: vPlan, asistente: vAsk }[tab]);
   bindCommon(v);
   (({ inicio: bHome, movimientos: bMov, inversiones: bInv, plan: bPlan, asistente: bAsk })[tab])(v);
 }
@@ -1929,7 +1931,7 @@ async function openVault(dek) {
 }
 function lock(autoFace = false) {
   if (!DEK) return;
-  clearTimeout(syncT); clearTimeout(saveT);
+  clearTimeout(syncT); if (saveT) copiaDelDia(); // la copia lleva su llave: termina aunque se bloquee
   // Las escrituras pendientes terminan solas: ya llevan su llave
   DEK = null; S = null; CFG = null; SNAPS = []; prevJSON = null;
   showLock(autoFace); // Face ID solo se ofrece solo al volver a la app, no por inactividad

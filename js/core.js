@@ -132,7 +132,13 @@ export function txEffects(t) {
   return e;
 }
 
-export function balances(s, upTo = null) {
+// Dibujar Inicio pedía los mismos saldos más de cien veces. Mientras dura UN dibujo, y solo para tus datos reales (no para copias de una simulación),
+// se calculan una vez por fecha. Al terminar se olvida: nunca queda un saldo viejo guardado
+let memo = null;
+export const enUnDibujo = (s, f) => { if (memo) return f(); memo = { s, m: new Map() }; try { return f(); } finally { memo = null; } };
+const unaVez = (s, k, f, copia) => { if (memo?.s !== s) return f(); const n = `${k}|${s.tx.length}|${s.accounts.length}`; if (!memo.m.has(n)) memo.m.set(n, f()); return copia(memo.m.get(n)); };
+export const balances = (s, upTo = null) => unaVez(s, 'saldos|' + upTo, () => saldos(s, upTo), b => ({ ...b }));
+function saldos(s, upTo) {
   const b = Object.fromEntries(s.accounts.map(a => [a.id, 0]));
   for (const t of liveTx(s)) {
     if (upTo && t.date > upTo) continue;
@@ -159,7 +165,8 @@ export function usdDelta(t) {
   if (t.cur !== 'USD') return null;
   return t.kind === 'compra' ? at(-(t.usd + fee)) : t.kind === 'comision' ? at(-t.usd) : t.kind === 'venta' || t.kind === 'dividendo' ? at(t.usd - fee) : null;
 }
-export function holdings(s, upTo = null) {
+export const holdings = (s, upTo = null) => unaVez(s, 'posiciones|' + upTo, () => posiciones(s, upTo), h => structuredClone(h));
+function posiciones(s, upTo) {
   const h = {};
   const txs = liveTx(s).filter(t => (['compra', 'venta', 'dividendo', 'posicion'].includes(t.kind) || touchesUsd(t)) && (!upTo || t.date <= upTo))
     .sort((a, b) => a.date.localeCompare(b.date) || (a.kind === 'posicion' ? -1 : 0) - (b.kind === 'posicion' ? -1 : 0) || a.ts - b.ts);
