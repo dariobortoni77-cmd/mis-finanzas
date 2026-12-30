@@ -9,7 +9,7 @@ Parte de la 2.4 publicada. El diseño no cambia.
 - Agregar un negocio no cambia ninguna cifra personal: `tests/negocio-aparte.test.mjs` lo comprueba en 23 cálculos y pantallas.
 
 ## Crecimiento, simuladores e ingresos
-Una revisión independiente encontró 11 fallas; cada una tiene prueba en `tests/revision-25.test.mjs`. Las principales: no decir "Sí" si después no alcanza para un pago conocido, restar completo un compromiso que no cabe en su cuenta, y no quitar las mensualidades de una tarjeta archivada.
+Una revisión independiente encontró 17 en dos vueltas; cada una tiene prueba en `tests/revision-25.test.mjs`. Las principales: no decir "Sí" si después no alcanza para un pago conocido, restar completo un compromiso que no cabe en su cuenta, y no quitar las mensualidades de una tarjeta archivada.
 
 ## Avisos, reportes y recordatorios
 Avisos al abrir, posponer, resumen mensual y calendario. Los avisos con la app cerrada necesitan un servicio publicado: no están incluidos.

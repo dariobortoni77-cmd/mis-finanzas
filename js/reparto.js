@@ -61,7 +61,7 @@ const monthsTo = (d, asOf) => Math.max(1, Math.ceil(diffDays(asOf, d) / 30.4));
 // Mensualidades sin intereses que siguen, mes por mes (la próxima ya está en tus tarjetas por pagar)
 function msiAhead(s, asOf) {
   const list = [], next = [];
-  for (const a of s.accounts) if (a.type === 'credito' && !C.delNegocio(a)) { /* archivarla no cancela sus mensualidades */ const c = C.cardStatus(s, a.id, asOf); c.upcoming.filter(u => u.cut > c.nextCut).forEach((u, i) => { next[i] = r2((next[i] || 0) + u.amt); if (!i) list.push({ name: `Mensualidades de ${a.name}`, amt: u.amt }); }); }
+  for (const a of s.accounts) if (a.type === 'credito' && !C.delNegocio(a)) { /* archivarla no cancela sus mensualidades */ const c = C.cardStatus(s, a.id, asOf); let queda = a.msiPrev?.length ? Infinity /* las de antes de la app se cuentan como las escribiste */ : Math.min(pos(c.debt), pos(c.msiLater)) /* si pagaste por adelantado, nunca más de lo que debes */; c.upcoming.filter(u => u.cut > c.nextCut).forEach((u, i) => { const x = r2(Math.min(queda, u.amt)); queda = r2(queda - x); if (!(x > 0)) return; next[i] = r2((next[i] || 0) + x); if (!i) list.push({ name: `Mensualidades de ${a.name}`, amt: x }); }); }
   return { list, next };
 }
 // Lo que ya debes cada mes, aparte de lo indispensable
