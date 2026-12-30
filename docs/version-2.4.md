@@ -15,6 +15,8 @@ Sale de la 2.3 publicada (`24756c2`), con el registro rápido, la bandeja y las 
 
 Tus cifras mensuales pueden cambiar al actualizar si tienes cuentas de negocio o reembolsos de compras a meses. Los movimientos no se tocan; cambia cómo se cuentan.
 
+Una tarjeta marcada como del negocio sí cuenta: su deuda baja tu disponible, así que sus compras también son gasto tuyo.
+
 ## Sincronización
 
 Cada movimiento lleva las horas de las versiones que ya conocía (`horas`) y cuándo se recuperó (`rec`). Una versión anterior conserva esos datos y no los usa.
@@ -29,7 +31,7 @@ Cada movimiento lleva las horas de las versiones que ya conocía (`horas`) y cu�
 | Divides una compra que ya tenía un reembolso | Se borraba el reembolso | Se conserva |
 | Los dos importan el mismo mes desde archivos distintos | Cargos dobles | Pregunta |
 
-Cuando el otro dispositivo sigue en una versión anterior, sus borrados se deciden como antes: por hora y sin aviso. Conviene actualizar los dos el mismo día.
+Cuando el otro dispositivo sigue en una versión anterior, los borrados y las correcciones cruzadas se deciden como antes: por hora y sin aviso. Conviene actualizar los dos el mismo día.
 
 ## Registro de movimientos
 Tres pasos, bandeja por confirmar, sugerencias con su razón, confirmar uno o todos, editar, descartar, deshacer y posibles repetidos que se preguntan y nunca se borran solos. Detalle en `registro-rapido.md`, `integracion-diaria.md` y `menos-pasos-apple-pay.md`.

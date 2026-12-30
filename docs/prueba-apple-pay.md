@@ -1,5 +1,25 @@
 # Prueba con una compra real
 
+## Dónde vamos
+| Comprobado en un iPhone con iOS 27 | Falta comprobar |
+|---|---|
+| Wallet deja elegir **Amount**, **Merchant** y **Card or Pass** | Que corra sola al pagar |
+| El atajo de prueba añade los tres a `norte-prueba.txt` | Qué trae cada dato y en qué formato |
+| Existe el activador **Notification** | Qué texto entrega el aviso de Nu |
+
+**Sigue:** haz una compra normal con Apple Pay y abre `norte-prueba.txt`. Contesta esto; no hace falta que mandes el monto ni el comercio reales:
+1. ¿Se creó un renglón? ¿Tardó segundos o minutos? ¿Pidió permiso o tuviste que tocar algo?
+2. **Amount:** ¿cómo se ve? Cambia los números por otros, pero deja los signos: `$123.45`, `MX$123.45`, `123.45 MXN`…
+3. **Merchant:** ¿es el nombre de la tienda, uno raro del banco, o viene vacío?
+4. **Card or Pass:** ¿dice el nombre de tu tarjeta?
+5. En una automatización nueva, elige **App > Is Opened**: ¿aparece Norte en la lista? Es la respuesta que más cambia el diseño.
+
+Norte ya entiende esos formatos, también con espacios, con coma decimal y en negativo. Lo probé con textos inventados, no con los de tu iPhone.
+
+**Al terminar borra `norte-prueba.txt`:** es texto sin cifrar. En iOS 27 el diseño definitivo usa el almacenamiento de Atajos.
+
+Lo que sigue es la guía original, por si quieres rehacer la prueba.
+
 Sirve para ver qué datos entrega Apple Pay en tu iPhone. No toca Norte ni manda nada a internet. Toma unos 10 minutos y una compra normal. Los nombres de los botones pueden variar un poco según tu versión.
 
 ## 1. Arma el atajo
