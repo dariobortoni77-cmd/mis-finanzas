@@ -1,4 +1,4 @@
-# Versión 2.5 (experimental, sin publicar)
+# Versión 2.5 (candidata, sin publicar)
 
 Parte de la 2.4 publicada. El diseño no cambia.
 

@@ -23,7 +23,7 @@ import { fmt, spendingInsights, budgetStatus, canIBuy, answer } from './insights
 const { todayStr, monthOf, parseD, r2, uid, BLOCKS, ACC_TYPES, TRANSFER_SUBS, KIND_LABEL, INCOME_CATS } = C;
 
 // ================= Almacenamiento =================
-export const VERSION = '2.5-experimental';
+export const VERSION = '2.5';
 // Datos SIN cifrar de versiones anteriores: solo se leen una vez para migrarlos
 const KEY = 'mf-state-v1', SNAP = 'mf-snaps-v1', SKEY = 'mf-sync-v1';
 // Bóveda: metadatos (llaves envueltas, sin datos) y bloques cifrados con AES-GCM
