@@ -1,0 +1,12 @@
+// Uso: node tests/subidas-sin-fin.mjs <carpeta nueva> <carpeta anterior> <desde> <hasta>. Caso conocido con 3 dispositivos: 8492 8493
+// Dispositivos de distinta versión contra un mismo archivo remoto. Al dejar de editar, deben dejar de subir y quedar iguales
+const [,, nueva, vieja, de, a] = process.argv; const carga = async d => ({ C: await import(d + '/js/core.js'), Y: await import(d + '/js/sync.js') }), N = await carga(nueva), V = await carga(vieja), { sana } = await import(nueva + '/tests/apoyo/sana.mjs');
+const cp = x => JSON.parse(JSON.stringify(x)), Real = Date; let t = Real.now() - 40 * 864e5; globalThis.Date = class extends Real { constructor(...x) { x.length ? super(...x) : super(t); } static now() { return t; } };
+let sinfin = 0, distintos = 0, historias = 0, ejemplo = null, maxr = 0;
+for (let q = +de; q < +a; q++) { let z = q * 7919 + 13; const r = k => (z = (z * 48271) % 2147483647) % k; const D = [[N, V], [V, N], [N, V, N], [N, V, V], [V, V, N]][q % 5], hoy = N.C.todayStr(); const s0 = sana({ dia: N.C.addDays(hoy, -20), caja: 50000, tarjeta: { name: 'Nu', cutDay: 12, payDay: 2 } }); s0.savedAt = t; for (let i = 0; i < 4; i++) N.C.addTx(s0, { kind: 'gasto', cat: 'Comida', acc: 'k', amt: 100 + i, date: hoy, desc: 'c' + i });
+  const L = D.map(() => cp(s0)); let R = cp(s0), ops = []; const sinc = i => { const m = D[i].Y.merge(cp(L[i]), cp(R)); L[i] = m; if (D[i].Y.same(m, R)) return 0; R = cp(m); return 1; };
+  for (let k = 0; k < 26; k++) { t += 1000 * (1 + r(5000)); const i = r(D.length), { C } = D[i], s = L[i], prev = cp(s), x = s.tx.filter(y => y.kind === 'gasto')[r(2)]; const o = r(10); ops.push([i, o]); if (!x) continue;
+    if (o < 2) { if (!x.del) C.deleteTx(s, x.id); } else if (o < 4) { if (x.del) C.restoreTx(s, x.id); } else if (o < 6) { if (!x.del) C.updateTx(s, x.id, { amt: 50 + r(99) }); } else if (o === 6) { if (!x.del) C.updateTx(s, x.id, { cat: ['Hogar', 'Salud'][r(2)] }); } else if (o === 7) { if (!x.del) C.updateTx(s, x.id, { acc: 'k', msi: [3, 6][r(2)] }); } else { sinc(i); continue; }
+    C.stampChanges(prev, s); s.savedAt = t; }
+  let ult = 0, v = 0; for (; v < 12; v++) { let n = 0; for (let i = 0; i < D.length; i++) { t += 1000; n += sinc(i); } if (n) ult = v + 1; } historias++; maxr = Math.max(maxr, ult); if (ult >= 10) { sinfin++; ejemplo ||= [q, ops]; } else if (!L.every(x => N.Y.same(x, L[0]))) distintos++; }
+console.log(`historias ${historias}, subidas sin fin ${sinfin}, distintos ${distintos}, vueltas para calmarse ${maxr}`, ejemplo ? JSON.stringify(ejemplo).slice(0, 200) : '');
