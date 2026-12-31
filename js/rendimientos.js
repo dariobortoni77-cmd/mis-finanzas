@@ -361,8 +361,8 @@ export function distributable(s, asOf = todayStr(), as = null) {
   const limits = [], missing = [];
   const res = reserved(s), liquid = bd.liquidNow;
   const out = { mode, value: bd.value, ref, reserved: res, liquid, limits, missing, lines: [], available: null, status: 'pendiente', basis: null, protected: null, quality: 'pendiente' };
-  const sueltas = C.huecos(s, asOf).filter(x => C.deTitulos(x) && isPat(accById(s, x.acc)));
-  if (sueltas.length) { out.status = 'falta_dato'; missing.push(`${sueltas.length === 1 ? 'Hay una venta' : `Hay ${sueltas.length} ventas`} de ${[...new Set(sueltas.map(x => x.ticker))].join(', ')} que no cuadra${sueltas.length === 1 ? '' : 'n'}. Puede faltar la compra, ser de otra casa de bolsa o estar repetida: hasta aclararlo no se sabe cuánto es ganancia.`); return out; }
+  const sueltas = C.huecos(s, asOf).filter(x => isPat(accById(s, x.acc)));
+  if (sueltas.length) { out.status = 'falta_dato'; missing.push(`${sueltas.length === 1 ? 'Hay una operación' : `Hay ${sueltas.length} operaciones`} de ${[...new Set(sueltas.map(x => (x.ticker === C.CASH_USD ? 'dólares' : x.ticker)))].join(', ')} que no cuadra${sueltas.length === 1 ? '' : 'n'}. Puede faltar una compra o un depósito, ser de otra casa de bolsa o estar repetida: hasta aclararlo no se sabe cuánto es ganancia.`); return out; }
   const histKnown = !pt.histUnknown;
   if (!ref && !histKnown) {
     missing.push('No se conoce cuánto capital aportaste. Elige un capital de referencia para poder evaluar retiros.');

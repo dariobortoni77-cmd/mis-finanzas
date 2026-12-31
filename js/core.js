@@ -221,7 +221,7 @@ function posiciones(s, upTo) {
   const spend = (t, usd) => {
     const c = cashOf(t.acc), tr = bring(c, usd); if (tr) c.huecos.push({ tipo: 'usdCasa', id: t.id, date: t.date, acc: t.acc, kind: t.kind, ticker: t.ticker || CASH_USD, falta: tr.q, tenia: r6(c.qty - tr.q) }); const falta = r6(usd - Math.max(0, c.qty)), part = take(c, c.qty > 0 ? usd / c.qty : 1); c.qty = r6(c.qty - usd);
     if (falta > .005) { part.mxn = part.baseMxn = null; c.debe = r6(c.debe + falta); c.huecos.push({ tipo: 'usd', id: t.id, date: t.date, acc: t.acc, kind: t.kind, ticker: t.ticker || CASH_USD, falta, tenia: r6(usd - falta) }); }
-    return { c, part };
+    return { c, part, tr };
   };
   // Dólares que entran. Los que tapan un faltante anterior ya se gastaron: sus pesos no son costo de los que quedan
   const entra = (c, usd, mxn) => { const paga = Math.min(c.debe, usd), f = usd > 0 ? 1 - paga / usd : 1; c.debe = r6(c.debe - paga); add(c, r6(usd * f), true, mxn == null ? (f > 0 ? null : 0) : r2(mxn * f), r6(usd * f), mxn == null ? (f > 0 ? null : 0) : r2(mxn * f)); c.qty = r6(c.qty + usd); };
@@ -229,7 +229,7 @@ function posiciones(s, upTo) {
   const vende = (p, t, q, net) => { const falta = +(t.qty - q).toFixed(8); if (!(falta > 1e-6)) return net; const suyo = net * q / t.qty; p.realizedPending = true; p.usd.rsKnown = false; p.huecos.push({ tipo: 'titulos', id: t.id, date: t.date, acc: t.acc, kind: t.kind, ticker: p.ticker, falta, tenia: q, cur: t.cur === 'USD' ? 'USD' : 'MXN', amt: r2(net - suyo), fx: t.fx > 0 ? t.fx : null }); return suyo; };
   // Títulos que salieron de otra casa, o una venta idéntica a otra: el total cuadra, pero la ganancia no está demostrada. Se aparta; una pérdida sí se cuenta
   const vistas = new Set(), exceso = (rep, tr, q, net, costo, suyo) => (rep ? Math.max(0, net - costo) : tr && q > 0 ? Math.max(0, net * tr.q / q - suyo) : 0);
-  const repetida = t => { const k = [t.date, t.ticker, t.acc, t.qty, t.cur === 'USD' ? 'u' + t.usd : t.amt].join('|'), ya = vistas.has(k); vistas.add(k); return ya && !t.otra; };
+  const repetida = t => { const k = [t.date, t.ticker, t.acc, t.qty, t.kind, t.usd, t.kind === 'venta' && t.cur === 'USD' ? '' : t.amt].join('|'), ya = vistas.has(k); vistas.add(k); return ya && !t.otra; };
   const duda = (p, t, q, tr, rep, mxn) => {
     if (!tr && !rep) return; p.realizedPending = true; p.usd.rsKnown = false; const x = { id: t.id, date: t.date, acc: t.acc, kind: t.kind, ticker: p.ticker };
     if (tr) p.huecos.push({ ...x, tipo: 'casa', falta: tr.q, tenia: r6(q - tr.q), mxn: rep ? 0 : r2(mxn) }); if (rep) p.huecos.push({ ...x, tipo: 'repetida', falta: 0, tenia: q, mxn: r2(mxn) });
@@ -247,8 +247,10 @@ function posiciones(s, upTo) {
       const c = cashOf(acc); c.history.push(t);
       if (inUsd) entra(c, t.usd, t.amt);
       else {
-        const { part } = spend(t, t.usd);
-        if (part.mxn != null) { c.realized = r2(c.realized + t.amt - part.mxn); c.sold.push({ id: t.id, date: t.date, res: r2(t.amt - part.mxn) }); } else c.realizedPending = true;
+        // Convertir dólares es venderlos: si eran de otra casa o la conversión es idéntica a otra, su ganancia también espera
+        const { part, tr } = spend(t, t.usd), rep = t.kind === 'cambio' && repetida(t) && part.mxn != null, aparte = part.mxn == null ? 0 : r2(exceso(rep, tr, t.usd, t.amt, part.mxn, tr?.mxn));
+        if (tr || rep) { c.realizedPending = true; c.usd.rsKnown = false; } if (tr) c.huecos.at(-1).mxn = rep ? 0 : aparte; if (rep) c.huecos.push({ id: t.id, date: t.date, acc: t.acc, kind: t.kind, ticker: CASH_USD, tipo: 'repetida', falta: 0, tenia: t.usd, mxn: aparte });
+        if (part.mxn != null) { const res = r2(t.amt - part.mxn - aparte); c.realized = r2(c.realized + res); c.sold.push({ id: t.id, date: t.date, res }); } else c.realizedPending = true;
         realizeSince(c, t.amt, part, t.amt / t.usd);
       }
       continue;
@@ -361,7 +363,7 @@ export function heldAll(h, tk) {
 export const huecos = (s, upTo = null) => Object.values(holdings(s, upTo)).flatMap(p => p.huecos || []).sort((a, b) => a.date.localeCompare(b.date));
 export const deTitulos = x => !x.tipo.startsWith('usd');
 // Lo que no se puede demostrar que sea ganancia, en pesos: puede ser capital, una venta repetida o de otra casa
-export const porAclarar = (s, x, cam = x.fx || s.fx.USD?.rate || 0) => (!deTitulos(x) ? 0 : x.mxn != null ? x.mxn : x.cur === 'USD' ? x.amt * cam : x.amt);
+export const porAclarar = (s, x, cam = x.fx || s.fx.USD?.rate || 0) => (x.mxn != null ? x.mxn : !deTitulos(x) ? 0 : x.cur === 'USD' ? x.amt * cam : x.amt);
 const sinCompra = (s, l) => r2(l.filter(x => blockOf(s, x.acc) === 'patrimonio').reduce((t, x) => t + porAclarar(s, x), 0));
 // Efectivo en dólares de una cuenta
 export const usdCash = (s, accId) => heldAt(holdings(s), CASH_USD, accId)?.qty || 0;
@@ -444,7 +446,7 @@ export function patrimony(s, asOf = todayStr()) {
   for (const p of Object.values(h)) { if (blockOf(s, p.acc) === 'patrimonio') { unreal += p.unrealized || 0; realized += p.realized; } }
   // Si no se sabe el capital original de alguna cuenta o el costo de alguna posición, el rendimiento
   // solo es confiable desde que usas la app: el histórico es desconocido
-  const histUnknown = s.accounts.some(a => a.block === 'patrimonio' && a.capUnknown && !a.archived) || Object.values(h).some(p => p.huecos?.some(deTitulos) && blockOf(s, p.acc) === 'patrimonio') || Object.values(h).some(p => p.costPending && p.qty > 0 && blockOf(s, p.acc) === 'patrimonio');
+  const histUnknown = s.accounts.some(a => a.block === 'patrimonio' && a.capUnknown && !a.archived) || Object.values(h).some(p => p.huecos && blockOf(s, p.acc) === 'patrimonio') || Object.values(h).some(p => p.costPending && p.qty > 0 && blockOf(s, p.acc) === 'patrimonio');
   return { value, netContrib, returns, withdrawable, flows: f, unrealized: r2(unreal), realized: r2(realized), estimated: tot.estimated, histUnknown, ...(ajeno ? { sinCompra: ajeno } : {}) };
 }
 
