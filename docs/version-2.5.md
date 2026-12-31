@@ -1,4 +1,9 @@
-# Versión 2.5 (candidata, sin publicar)
+# Versión 2.5 (publicada el 30 de diciembre de 2026)
+
+- Commit publicado en `main`: `a44d16a5e699160a41bb8678fd424317f78fa74d`. Los 210 archivos en línea se compararon con ese commit y son idénticos.
+- Copia recuperable de la versión anterior: rama `respaldo-v2.4`, commit `c4e75a519d84d0c9e538a976ec58f753b2a4025e`.
+- Este documento se completó después de publicar, en la rama `documentacion-2.5`. No forma parte de lo publicado.
+- Pruebas sobre ese commit: 73 archivos de pruebas unitarias, 17 de navegador, 1,200 historias mezcladas con la 2.3 y la 2.4, y una revisión independiente sin fallas en lo revisado.
 
 Parte de la 2.4 publicada. El diseño no cambia.
 
@@ -33,5 +38,20 @@ La app guarda un solo precio por inversión, el más reciente. De antes solo hay
 
 **Para la siguiente versión:** guardar un precio de fin de mes por inversión, con fecha y origen, más el tipo de cambio. Requiere decidir cuántos meses conservar, cómo unirlos entre dispositivos y si se permite escribir precios antiguos a mano. No se reconstruye el pasado con precios supuestos.
 
-## Pendiente
-Probar en Safari y en un iPhone.
+## Pendientes conocidos
+Sin comprobar:
+- Safari y un iPhone real.
+- Un dividendo en dólares con fecha anterior al depósito.
+
+Límites que ya estaban en la 2.4:
+- Un dividendo, un interés o un retiro en dólares idéntico, registrado en dos dispositivos, puede contarse dos veces sin aviso.
+- Una venta o conversión repetida con otra fecha, monto o cantidad no se detecta si quedan títulos o dólares suficientes.
+- No hay registro de divisiones de títulos ni de préstamos.
+- Se aceptan fechas muy lejanas, montos infinitos y una posición inicial en pesos sobre otra en dólares.
+- El valor de una inversión en Cuentas incluye movimientos con fecha futura; el de Inicio no.
+- La última mensualidad de una compra a meses anterior a la app puede quedar corta si no se incluyó en el saldo inicial.
+
+Efecto del nuevo historial:
+- Un mes sin precio guardado queda vacío. Un mes con valor también puede vaciarse al actualizar el precio si ese mes no hubo cierre semanal. La solución de fondo es la descrita en "Para la siguiente versión".
+
+Apagado a propósito: formatos comprimidos, avisos con la app cerrada, proveedores de precios y cualquier servicio externo.
