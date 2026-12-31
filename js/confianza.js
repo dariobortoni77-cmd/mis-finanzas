@@ -101,6 +101,9 @@ export function facts(s, { asOf = todayStr() } = {}) {
     const l = T.staleParts(s, c, asOf), max = T.staleDays(s), d = c.verified; add(`tarjeta:${c.id}`, `Condiciones de ${c.name}`, null, { src: srcOf(c), at: d || null, checked: d || null, until: d ? addDays(d, max) : null, fix: { type: 'condiciones', card: c.id }, ...(d ? dated(d, max, asOf) : { state: 'pendiente', why: 'No tiene fecha de comprobación.' }), ...(d && l.length && d <= asOf ? { state: 'desactualizado', why: l.map(p => p.text).join(' ') } : {}) });
   }
 
+  // Una venta sin su compra, o dólares que salieron antes de entrar: la ganancia no se puede saber
+  for (const x of C.huecos(s, asOf)) add(`movs:inv:${x.id}`, `Operación de ${x.ticker === C.CASH_USD ? 'dólares' : x.ticker}`, null, { state: 'contradictorio', src: 'Lo que registraste', at: x.date, why: x.tipo === 'titulos' ? `Vendiste ${x.falta} títulos más de los que había registrados el ${x.date}. Falta la compra o la venta está repetida.` : `El ${x.date} salieron más dólares de los que había registrados. Falta un depósito o tiene otra fecha.`, weight: Math.abs(r2(x.tipo === 'titulos' && x.cur === 'MXN' ? x.amt : (x.amt ?? x.falta) * (s.fx?.USD?.rate || 0))), fix: { type: 'inversion', ticker: x.ticker } });
+
   // Inversiones: precio, costo y dividendos
   const h = Object.values(C.holdings(s, asOf)).filter(p => p.qty > 1e-8 && p.ticker !== C.CASH_USD), seen = new Set(); let usd = false;
   for (const p of h) {

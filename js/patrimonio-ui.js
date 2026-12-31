@@ -31,7 +31,7 @@ export function wealthUI(ctx) {
     const why = { sin_margen: 'Sin margen sobre el dinero que proteges', no_realizado: 'Tu ganancia está en papel: aún no vendes', reservado: 'Ya está todo reservado', sin_efectivo: 'No hay efectivo disponible' };
     return `<div class="stats pick">
       ${stat('trabajo', 'Dinero trabajando', M(w.working), parked > 0 ? `${M(parked)} sin rendimiento conocido` : w.est ? `~${M(w.est.monthly)} al mes estimado` : 'Todo tu capital')}
-      ${stat('generado', 'Dinero generado', SM(y.generated), y.estimated ? 'Parcial: falta un precio' : 'Desde que usas la app')}
+      ${stat('generado', 'Dinero generado', SM(y.generated), C.huecos(S()).length ? 'Parcial: hay operaciones que no cuadran' : y.estimated ? 'Parcial: falta un precio' : 'Desde que usas la app')}
       ${stat('disfrutar', 'Disponible para disfrutar', d.available == null ? '<span class="mut">Por definir</span>' : M(d.available), d.available == null ? (d.status === 'falta_dato' ? 'Falta el dato de una inversión' : d.missing[0]?.includes('inflación') ? 'Falta la inflación' : 'Elige un capital de referencia') : d.reserved.left ? `${M(d.reserved.left)} ya reservados` : why[d.status] || (d.quality === 'parcial' ? QUAL.parcial : `${QUAL[d.quality] ? 'Estimado, sin' : 'Sin'} tocar el dinero que proteges`))}
       ${stat('oport', 'Mi dinero', mm.nothing ? { igual: 'Todo bien', pendiente: 'Por confirmar', oculto: 'Sin avisos', vacio: 'Sin datos' }[mm.calm] : `${mm.hoy.length} ${mm.hoy.length === 1 ? 'pendiente' : 'pendientes'}`, mm.total.yearly > 0 ? `${mm.total.sure >= mm.total.yearly - .01 ? '' : 'Hasta '}${M(mm.total.monthly)} más al mes · ${M(mm.total.yearly)} al año` : later ? `${later} por vigilar` : { igual: 'No necesitas hacer nada', oculto: 'Hay avisos que elegiste no ver', vacio: 'Registra tus cuentas y tasas' }[mm.calm] || 'Falta información')}
     </div>`;
@@ -70,7 +70,7 @@ export function wealthUI(ctx) {
   function genSheet() {
     const s = S(), y = R.yields(s), z = y.sinceRef, res = R.reserved(s), d = R.distributable(s), need = R.reinvestNeed(s);
     openSheet('Dinero generado', `
-      <div class="mid">${SM(y.generated)}</div><p class="lbl">Desde que usas la app, incluido lo que ya retiraste</p>
+      <div class="mid">${SM(y.generated)}</div><p class="lbl">Desde que usas la app, incluido lo que ya retiraste</p>${C.huecos(S()).length ? '<p class="note warn">Parcial: hay operaciones que no cuadran. Esta cifra puede cambiar cuando las corrijas en Inversiones.</p>' : ''}
       <div style="margin-top:12px">${kv('Intereses cobrados', SM(y.interest))}${kv('Dividendos cobrados', SM(y.dividends))}${kv('Cambio de valor de tus inversiones', SM(y.market))}
       ${y.adj ? kv('Ajustes sin clasificar', SM(y.adj)) : ''}${y.taxes ? kv('ISR retenido', M(-y.taxes)) : ''}${y.accFees ? kv('Comisiones de la cuenta', M(-y.accFees)) : ''}
       ${kv('Total generado', SM(y.generated), 'total')}</div>

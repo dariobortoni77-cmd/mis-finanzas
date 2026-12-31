@@ -361,6 +361,8 @@ export function distributable(s, asOf = todayStr(), as = null) {
   const limits = [], missing = [];
   const res = reserved(s), liquid = bd.liquidNow;
   const out = { mode, value: bd.value, ref, reserved: res, liquid, limits, missing, lines: [], available: null, status: 'pendiente', basis: null, protected: null, quality: 'pendiente' };
+  const sueltas = C.huecos(s, asOf).filter(x => x.tipo === 'titulos' && isPat(accById(s, x.acc)));
+  if (sueltas.length) { out.status = 'falta_dato'; missing.push(`${sueltas.length === 1 ? 'Hay una venta' : `Hay ${sueltas.length} ventas`} de ${[...new Set(sueltas.map(x => x.ticker))].join(', ')} con más títulos de los que tenías registrados a esa fecha. Puede faltar la compra o estar repetida la venta: hasta aclararlo no se sabe cuánto es ganancia.`); return out; }
   const histKnown = !pt.histUnknown;
   if (!ref && !histKnown) {
     missing.push('No se conoce cuánto capital aportaste. Elige un capital de referencia para poder evaluar retiros.');

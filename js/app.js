@@ -493,17 +493,17 @@ function vHome() {
   const st = C.monthStats(S, ym), prev = C.monthStats(S, C.prevMonth(ym), day);
   const proj = C.monthProjection(S, d);
   const p = C.patrimony(S, d);
-  const pStart = C.patrimony(S, C.addDays(C.monthStart(ym), -1));
+  const pStart = C.patrimonyAt(S, C.addDays(C.monthStart(ym), -1)), sinIni = pStart.value == null; // sin precio de entonces, el cambio de valor no se sabe
   const series = C.patrimonySeries(S, 12, d);
   const firstMonth = S.created && monthOf(S.created) === ym;
   const tot = C.blockTotals(S, d);
   const missing = S.accounts.filter(a => a.needsBal && !a.archived);
   const expDelta = prev.expense > 0 ? (st.expense - prev.expense) / prev.expense : null;
-  const dChange = r2(p.value - pStart.value);
+  const dChange = sinIni ? null : r2(p.value - pStart.value);
   const fm = C.patrimonyFlows(S, C.monthStart(ym), d);
   const contribM = r2(fm.original + fm.inicialRend + fm.aportaciones + fm.ingresosDirectos - fm.retirosCap);
   const startM = firstMonth ? r2(fm.original + fm.inicialRend) : 0;
-  const retM = r2(dChange - contribM + fm.retirosRend + fm.gastosPagados);
+  const retM = sinIni ? null : r2(dChange - contribM + fm.retirosRend + fm.gastosPagados - (r2((p.sinCompra || 0) - (C.patrimony(S, C.addDays(C.monthStart(ym), -1)).sinCompra || 0))));
   return `
   <div class="top"><small>${esc(dLong(d))}</small>${privBtn()}</div>
   <div class="home-grid"><div>
@@ -534,7 +534,7 @@ function vHome() {
 
   <div class="sec"><h2>Capital patrimonial <button data-go="inv">Ver<span class="chev"></span></button></h2>
     <div class="mid">${M(p.value)}</div>
-    <p class="note" style="margin-top:6px">${dChange === 0 && !contribM ? 'Sin cambios este mes.' : `${firstMonth ? `Empezaste con ${M(startM)}. ` : ''}Este mes ${SM(r2(dChange - startM))}: ${M(r2(contribM - startM))} por aportaciones y ${SM(retM)} por rendimientos.`}${p.estimated ? ' Incluye precios sin actualizar.' : ''}</p>
+    <p class="note" style="margin-top:6px">${sinIni ? `Este mes ${M(contribM)} por aportaciones y ${SM(R.confirmedBetween(S, C.monthStart(ym), d).total)} ya cobrados por rendimientos. Cuánto cambió su valor no se sabe: falta el precio de ${esc(pStart.sinPrecio.join(', '))} al cierre del mes pasado.` : dChange === 0 && !contribM ? 'Sin cambios este mes.' : `${firstMonth ? `Empezaste con ${M(startM)}. ` : ''}Este mes ${SM(r2(dChange - startM))}: ${M(r2(contribM - startM))} por aportaciones y ${SM(retM)} por rendimientos.`}${p.estimated ? ' Incluye precios sin actualizar.' : ''}</p>
     ${series.length > 1 ? `<div class="chart" id="pchart"></div>` : `<p class="small" style="margin-top:8px">La gráfica aparecerá conforme pasen los meses.</p>`}
   </div>
 
@@ -552,20 +552,20 @@ function bHome(v) {
   CX.bind(v);
   const pe = $('#rgPend', v); if (pe) pe.onclick = REG.bandeja; const tr = $('#rgTrae', v); if (tr) tr.onclick = REG.directo;
   AX.bind(v);
-  const el = $('#pchart', v); if (el) drawChart(el, C.patrimonySeries(S, 12).map(x => ({ x: monthName(x.ym).slice(0, 3), y: x.value, c: x.contrib })));
+  const el = $('#pchart', v); if (el) drawChart(el, C.patrimonySeries(S, 12).map(x => ({ x: monthName(x.ym).slice(0, 3), y: x.value, c: x.contrib, falta: x.sinPrecio })));
 }
 
 function drawChart(el, pts) {
   const draw = () => {
     const w = el.clientWidth || 300, h = 120, pad = 6;
-    const ys = pts.flatMap(p => [p.y, p.c]), min = Math.min(...ys), max = Math.max(...ys), span = max - min || 1;
+    const ys = pts.flatMap(p => [p.y, p.c]).filter(y => y != null), min = Math.min(...ys), max = Math.max(...ys), span = max - min || 1;
     const X = i => pad + i * (w - 2 * pad) / Math.max(1, pts.length - 1), Y = v => h - 18 - (v - min) / span * (h - 34);
-    const line = k => pts.map((p, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p[k]).toFixed(1)).join(' ');
-    el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" aria-label="Evolución del capital patrimonial"><path d="${line('c')}" fill="none" stroke="#c7c7cc" stroke-width="1.5" stroke-dasharray="3 4"/><path d="${line('y')}" fill="none" stroke="#000" stroke-width="2" stroke-linejoin="round"/>
+    const line = k => pts.map((p, i) => (p[k] == null ? '' : (i && pts[i - 1][k] != null ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p[k]).toFixed(1))).join(' '), hay = i => pts[i]?.y != null, huecos = pts.some(p => p.y == null); // un mes sin precio queda vacío: no se une con una línea
+    el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" aria-label="Evolución del capital patrimonial"><path d="${line('c')}" fill="none" stroke="#c7c7cc" stroke-width="1.5" stroke-dasharray="3 4"/><path d="${line('y')}" fill="none" stroke="#000" stroke-width="2" stroke-linejoin="round"/>${pts.map((p, i) => (hay(i) && !hay(i - 1) && !hay(i + 1) && i < pts.length - 1 ? `<path d="M${X(i).toFixed(1)} ${Y(p.y).toFixed(1)}h.01" stroke="#000" stroke-width="5" stroke-linecap="round"/>` : '')).join('')}
       ${pts.map((p, i) => `<text x="${X(i)}" y="${h - 2}" font-size="11" fill="#8e8e93" text-anchor="${i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle'}">${esc(p.x)}</text>`).join('')}<circle r="4" fill="#000" cx="${X(pts.length - 1)}" cy="${Y(pts.at(-1).y)}"/></svg><div class="tip" hidden></div>
-      <p class="small">Línea punteada: lo que aportaste. La diferencia es rendimiento.</p>`;
+      <p class="small">Línea punteada: lo que aportaste. La diferencia es rendimiento.${huecos ? ` Los meses vacíos no tienen un precio guardado de entonces${esc((l => (l.length ? ` (${l.join(', ')})` : ''))([...new Set(pts.flatMap(p => p.falta || []))]))}. Tu cierre semanal guarda los precios de ese día.` : ''}</p>`;
     const svg = $('svg', el), tip = $('.tip', el), dot = $('circle', el);
-    const show = e => { const r = svg.getBoundingClientRect(); const i = Math.max(0, Math.min(pts.length - 1, Math.round((e.clientX - r.left - pad) / ((w - 2 * pad) / Math.max(1, pts.length - 1))))); dot.setAttribute('cx', X(i)); dot.setAttribute('cy', Y(pts[i].y)); tip.hidden = false; tip.style.left = X(i) + 'px'; tip.innerHTML = `${esc(pts[i].x)} · <span class="m">${esc(fmt(pts[i].y))}</span>`; };
+    const show = e => { const r = svg.getBoundingClientRect(); const i = Math.max(0, Math.min(pts.length - 1, Math.round((e.clientX - r.left - pad) / ((w - 2 * pad) / Math.max(1, pts.length - 1))))); if (hay(i)) { dot.setAttribute('cx', X(i)); dot.setAttribute('cy', Y(pts[i].y)); } tip.hidden = false; tip.style.left = X(i) + 'px'; tip.innerHTML = `${esc(pts[i].x)} · <span class="m">${hay(i) ? esc(fmt(pts[i].y)) : 'sin precio guardado'}</span>`; };
     svg.onpointermove = show; svg.onpointerdown = show; svg.onpointerleave = () => tip.hidden = true;
   };
   draw();
@@ -1069,7 +1069,7 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
       }
     };
     const del = $('#td', sh);
-    if (del) del.onclick = () => { C.deleteTx(S, t.id); closeSheet(); rerender(); toast('Movimiento eliminado', () => { C.restoreTx(S, t.id); rerender(); }); };
+    if (del) del.onclick = () => { const no = C.alBorrar(S, t.id); if (no.length) return $('#te', sh).textContent = no[0]; C.deleteTx(S, t.id); closeSheet(); rerender(); toast('Movimiento eliminado', () => { C.restoreTx(S, t.id); rerender(); }); };
   });
 }
 function suggestSub(from, to) {
@@ -1187,7 +1187,8 @@ function vInv() {
   <div class="lbl">Capital patrimonial</div><div class="big">${M(p.value)}</div>
   ${W3.panel()}
   <div class="btns" style="margin-top:14px"><button class="btn sec2" data-dx="simular">Simular una decisión</button></div>
-  ${p.histUnknown ? `<p class="note warn" style="margin-top:10px">Rendimiento histórico desconocido: falta el capital que aportaste a ${esc(S.accounts.filter(a => a.capUnknown && a.block === 'patrimonio').map(a => a.name).join(', ') || 'alguna cuenta')}${Object.values(C.holdings(S)).some(x => x.costPending && x.qty) ? ' o el costo de alguna posición' : ''}. Lo puedes agregar después en la cuenta o la posición.</p>` : ''}
+  ${C.huecos(S).length ? `<div class="sec" id="sinCuadrar"><h2>Operaciones que no cuadran</h2><p class="note warn">${p.sinCompra ? `Tu patrimonio incluye ${M(p.sinCompra)} de ventas sin su compra registrada. No se cuentan como ganancia. ` : ''}Puede faltar una compra o un depósito, tener otra fecha o estar repetida la venta. Ábrela y corrígela: la app no cambia nada sola.</p><div class="list">${C.huecos(S).map(x => S.tx.find(t => t.id === x.id)).filter((t, i, l) => t && l.indexOf(t) === i).map(txLine).join('')}</div></div>` : ''}
+  ${p.histUnknown && !p.sinCompra ? `<p class="note warn" style="margin-top:10px">Rendimiento histórico desconocido: falta el capital que aportaste a ${esc(S.accounts.filter(a => a.capUnknown && a.block === 'patrimonio').map(a => a.name).join(', ') || 'alguna cuenta')}${Object.values(C.holdings(S)).some(x => x.costPending && x.qty) ? ' o el costo de alguna posición' : ''}. Lo puedes agregar después en la cuenta o la posición.</p>` : ''}
   <details class="more"><summary>Cómo se compone</summary>
     <div class="kv"><span>Saldo al empezar a usar la app</span>${M(bd.start)}</div>
     <div class="kv"><span>· Capital aportado conocido</span>${M(bd.capKnown)}</div>
@@ -1332,7 +1333,7 @@ function posInitSheet(t) {
       if (isNew) C.addTx(S, x); else C.updateTx(S, t.id, x);
       closeSheet(); rerender(); toast(isNew ? 'Posición agregada' : 'Posición actualizada');
     };
-    const d = $('#idel', sh); if (d) d.onclick = () => { C.deleteTx(S, t.id); closeSheet(); rerender(); toast('Posición eliminada', () => { C.restoreTx(S, t.id); rerender(); }); };
+    const d = $('#idel', sh); if (d) d.onclick = () => { const no = C.alBorrar(S, t.id); if (no.length) return $('#ie', sh).textContent = no[0]; C.deleteTx(S, t.id); closeSheet(); rerender(); toast('Posición eliminada', () => { C.restoreTx(S, t.id); rerender(); }); };
   });
 }
 function posSheet(key) {
@@ -1450,7 +1451,7 @@ function usdSheet(t, preset = null) {
       else { C.updateTx(S, t.id, x); closeSheet(); rerender(); toast('Cambios guardados'); }
     };
     const del = $('#ud', sh);
-    if (del) del.onclick = () => { C.deleteTx(S, t.id); closeSheet(); rerender(); toast('Operación eliminada', () => { C.restoreTx(S, t.id); rerender(); }); };
+    if (del) del.onclick = () => { const no = C.alBorrar(S, t.id); if (no.length) return $('#ue', sh).textContent = no[0]; C.deleteTx(S, t.id); closeSheet(); rerender(); toast('Operación eliminada', () => { C.restoreTx(S, t.id); rerender(); }); };
   });
 }
 

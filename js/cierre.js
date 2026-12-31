@@ -47,7 +47,9 @@ export function puente(s, f, hasta) {
   }
   // Lo que hoy dice la app que había ese día, contra lo que decía entonces: es lo que registraste o corregiste después
   const antes = foto(s, f.date), titulos = sum([...new Set([...Object.keys(antes.pos), ...Object.keys(f.pos || {})])], k => { const a = antes.pos[k], b = f.pos?.[k], d = r2((a?.q || 0) - (b?.q || 0)); if (Math.abs(d) < 1e-6) return 0; const p = a?.q ? a.v / a.q : b?.q ? b.v / b.q : 0; return d * p; }), corregido = r2(antes.caja - f.caja + titulos);
-  const inversion = r2(ya.inv - f.inv - puesto - enUsd - alta - titulos), claves = [...new Set([...Object.keys(ya.pos), ...Object.keys(f.pos || {})])];
+  // Lo que entró por una venta sin compra registrada no es ganancia de precio
+  const sueltas = sum(C.huecos(s, hasta).filter(x => x.tipo === 'titulos' && x.date > f.date && mias.has(x.acc)), x => (x.cur === 'USD' ? x.amt * (ya.usd || 0) : x.amt)); o.ajustes = r2(o.ajustes + sueltas);
+  const inversion = r2(ya.inv - f.inv - puesto - enUsd - alta - titulos - sueltas), claves = [...new Set([...Object.keys(ya.pos), ...Object.keys(f.pos || {})])];
   // Con dólares tuyos, core ya separa los dos efectos. Lo que compraste en pesos y cotiza en dólares (us) se separa con el precio y el dólar de las dos fotos, solo si no cambiaron los títulos
   const fxDe = k => { const a = ya.pos[k], b = f.pos?.[k]; if (a?.us || b?.us) return a && b && a.q === b.q && b.p > 0 && f.usd > 0 && ya.usd > 0 ? r2(b.q * b.p * (ya.usd - f.usd)) : a?.q || b?.q ? null : 0; if (a && a.fx == null || b && b.fx == null || b && !a && b.fx) return null; return (a?.fx || 0) - (b?.fx || 0); };
   const efectos = claves.map(fxDe), dolar = efectos.some(x => x == null) ? null : sum(efectos), sinPrecio = Object.entries(ya.pos).filter(([k, p]) => p.q > 0 && k.split('@')[0] !== C.CASH_USD && (p.p == null || f.pos?.[k] && p.d === f.pos[k].d)).map(([k]) => k.split('@')[0]);

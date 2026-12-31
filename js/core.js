@@ -172,7 +172,7 @@ function posiciones(s, upTo) {
     .sort((a, b) => a.date.localeCompare(b.date) || (a.kind === 'posicion' ? -1 : 0) - (b.kind === 'posicion' ? -1 : 0) || a.ts - b.ts);
   // Una fila por inversión Y casa de bolsa. La primera conserva la clave de siempre (VOO); las demás llevan su cuenta (VOO@cuenta)
   const rowAt = {}, id = (k, acc) => k + '|' + acc;
-  const get = (k, acc) => rowAt[id(k, acc)] ||= h[h[k] ? k + '@' + acc : k] = { key: h[k] ? k + '@' + acc : k, ticker: k, acc, qty: 0, cost: 0, realized: 0, dividends: 0, fees: 0, buys: 0, sells: 0, history: [], sold: [],
+  const get = (k, acc) => rowAt[id(k, acc)] ||= h[h[k] ? k + '@' + acc : k] = { key: h[k] ? k + '@' + acc : k, ticker: k, acc, qty: 0, cost: 0, realized: 0, dividends: 0, fees: 0, buys: 0, sells: 0, history: [], sold: [], huecos: [], debe: 0,
     usd: { any: false, cost: 0, costKnown: true, base: 0, baseMxn: 0, baseKnown: true, realized: 0, realizedKnown: true, dividends: 0, fees: 0, rsAsset: 0, rsFx: 0, rsKnown: true } };
   // Quita la fracción f de una posición en USD y devuelve su costo y su base
   const take = (p, f) => {
@@ -208,24 +208,38 @@ function posiciones(s, upTo) {
     const cash = p.ticker === CASH_USD; let x = want - p.qty; if (cash) x = Math.min(x, -(lack[id(p.ticker, p.acc)] || 0)); if (!(x > 1e-6)) return;
     for (const o of Object.values(h)) {
       if (x <= 1e-9) break; if (o === p || o.ticker !== p.ticker || !(o.qty > 0)) continue;
-      const q = Math.min(o.qty, x), f = q / o.qty, a = o.usd, b = p.usd, mv = (from, to, k, r) => { const v = r(from[k] * f); from[k] = r(from[k] - v); to[k] = r(to[k] + v); };
+      const q = Math.min(o.qty, x), f = q / o.qty, a = o.usd, b = p.usd, paga = cash && p.debe > 0 ? Math.min(p.debe, q) / q : 0, mv = (from, to, k, r) => { const v = r(from[k] * f); from[k] = r(from[k] - v); to[k] = r(to[k] + v * (1 - paga)); }; p.debe = r6(p.debe - paga * q);
       mv(o, p, 'cost', r2); mv(a, b, 'cost', r6); mv(a, b, 'base', r6); mv(a, b, 'baseMxn', r2);
       b.any ||= a.any; b.costKnown &&= a.costKnown; b.baseKnown &&= a.baseKnown; if (o.costPending) p.costPending = true;
       o.qty = +(o.qty - q).toFixed(8); p.qty = +(p.qty + q).toFixed(8); x -= q; if (cash) lack[id(p.ticker, p.acc)] += q;
     }
   };
   const cashOf = acc => { const c = get(CASH_USD, acc); c.usd.any = true; return c; };
-  const spend = (acc, usd) => { const c = cashOf(acc); bring(c, usd); const part = take(c, c.qty > 0 ? usd / c.qty : 1); c.qty = r6(c.qty - usd); return { c, part }; };
-  for (const t of txs) {
+  // Dólares que salen sin que hubiera suficientes a esa fecha: no se sabe cuántos pesos costaron. Nunca se toman como gratis
+  const spend = (t, usd) => {
+    const c = cashOf(t.acc); bring(c, usd); const falta = r6(usd - Math.max(0, c.qty)), part = take(c, c.qty > 0 ? usd / c.qty : 1); c.qty = r6(c.qty - usd);
+    if (falta > .005) { part.mxn = part.baseMxn = null; c.debe = r6(c.debe + falta); c.huecos.push({ tipo: 'usd', id: t.id, date: t.date, acc: t.acc, kind: t.kind, ticker: t.ticker || CASH_USD, falta, tenia: r6(usd - falta) }); }
+    return { c, part };
+  };
+  // Dólares que entran. Los que tapan un faltante anterior ya se gastaron: sus pesos no son costo de los que quedan
+  const entra = (c, usd, mxn) => { const paga = Math.min(c.debe, usd), f = usd > 0 ? 1 - paga / usd : 1; c.debe = r6(c.debe - paga); add(c, r6(usd * f), true, mxn == null ? (f > 0 ? null : 0) : r2(mxn * f), r6(usd * f), mxn == null ? (f > 0 ? null : 0) : r2(mxn * f)); c.qty = r6(c.qty + usd); };
+  // Títulos vendidos que no estaban registrados: esa parte no tiene costo conocido y no se cuenta como ganancia
+  const vende = (p, t, q, net) => { const falta = +(t.qty - q).toFixed(8); if (!(falta > 1e-6)) return net; const suyo = net * q / t.qty; p.realizedPending = true; p.usd.rsKnown = false; p.huecos.push({ tipo: 'titulos', id: t.id, date: t.date, acc: t.acc, kind: t.kind, ticker: p.ticker, falta, tenia: q, cur: t.cur === 'USD' ? 'USD' : 'MXN', amt: r2(net - suyo), fx: t.fx > 0 ? t.fx : null }); return suyo; };
+  // La app no guarda la hora. Si en un mismo día algo sale antes de que entre, se toma el orden en que sí alcanza
+  const tengo = k => Object.values(h).reduce((x, p) => x + (p.ticker === k ? p.qty : 0), 0);
+  const corto = t => { if (t.kind === 'venta' && tengo(t.ticker) < t.qty - 1e-6) return true; const d = usdDelta(t); return !!d && d.usd < 0 && (rowAt[id(CASH_USD, d.acc)]?.qty || 0) + Math.max(0, Math.min(-(lack[id(CASH_USD, d.acc)] || 0), tengo(CASH_USD))) < -d.usd - .005; };
+  const dias = new Map(); for (const t of txs) dias.has(t.date) ? dias.get(t.date).push(t) : dias.set(t.date, [t]);
+  const enOrden = function* () { for (const l of dias.values()) while (l.length) { const i = l.length > 1 ? l.findIndex(t => !corto(t)) : 0; yield l.splice(Math.max(0, i), 1)[0]; } };
+  for (const t of enOrden()) {
     const fx = t.fx > 0 ? t.fx : null;
     if (t.kind === 'cambio' || t.kind === 'transfer') {
       // Pesos ↔ dólares: el tipo de cambio efectivo es pesos / dólares, una sola conversión
       const inUsd = t.kind === 'cambio' ? t.dir === 'mxn2usd' : t.usdAt === 'to';
       const acc = t.kind === 'cambio' ? t.acc : inUsd ? t.to : t.acc;
       const c = cashOf(acc); c.history.push(t);
-      if (inUsd) { add(c, t.usd, true, t.amt, t.usd, t.amt); c.qty = r6(c.qty + t.usd); }
+      if (inUsd) entra(c, t.usd, t.amt);
       else {
-        const { part } = spend(acc, t.usd);
+        const { part } = spend(t, t.usd);
         if (part.mxn != null) { c.realized = r2(c.realized + t.amt - part.mxn); c.sold.push({ id: t.id, date: t.date, res: r2(t.amt - part.mxn) }); } else c.realizedPending = true;
         realizeSince(c, t.amt, part, t.amt / t.usd);
       }
@@ -239,32 +253,32 @@ function posiciones(s, upTo) {
       const u = p.usd; u.any = true;
       const fee = t.feeUSD || 0;
       if (t.kind === 'posicion') {
-        p.qty = r6(p.qty + t.qty);
+        if (k === CASH_USD) p.debe = r6(p.debe - Math.min(p.debe, t.qty)); p.qty = r6(p.qty + t.qty);
         add(p, t.costUSD > 0 ? t.costUSD : 0, t.costUSD > 0, t.cost > 0 ? t.cost : null, t.valIniUSD || 0, t.valIni > 0 ? t.valIni : null);
       } else if (t.kind === 'compra') {
         // Se paga con el efectivo en USD de la cuenta: el costo incluye la comisión; no es gasto personal
         const tot = r6(t.usd + fee);
-        const { part } = spend(t.acc, tot);
+        const { part } = spend(t, tot);
         p.qty = r6(p.qty + t.qty);
         add(p, tot, true, part.mxn, tot, part.baseMxn);
         u.fees = r2(u.fees + fee); p.buys++;
       } else if (t.kind === 'venta') {
         // Solo la diferencia contra el costo promedio es ganancia; el resto es recuperación de capital
-        const q = Math.min(t.qty, p.qty), f = p.qty > 0 ? q / p.qty : 0, net = r6(t.usd - fee);
+        const q = Math.min(t.qty, p.qty), f = p.qty > 0 ? q / p.qty : 0, total = r6(t.usd - fee), net = vende(p, t, q, total);
         const part = take(p, f);
         p.qty = r6(p.qty - q); if (p.qty <= 1e-8) p.qty = 0;
         if (part.costKnown) u.realized = r2(u.realized + net - part.usd); else u.realizedKnown = false;
         if (fx && part.mxn != null) { p.realized = r2(p.realized + net * fx - part.mxn); p.sold.push({ id: t.id, date: t.date, res: r2(net * fx - part.mxn) }); } else p.realizedPending = true;
         realizeSince(p, fx ? net * fx : null, part, fx);
-        const c = cashOf(t.acc); add(c, net, true, fx ? r2(net * fx) : null, net, fx ? r2(net * fx) : null); c.qty = r6(c.qty + net);
+        entra(cashOf(t.acc), total, fx ? r2(total * fx) : null);
         u.fees = r2(u.fees + fee); p.sells++;
       } else if (t.kind === 'dividendo') {
         // Dividendo neto de retención: entra al efectivo en USD
         const net = r6(t.usd - fee);
         u.dividends = r2(u.dividends + net); if (fx) p.dividends = r2(p.dividends + net * fx);
-        const c = cashOf(t.acc); add(c, net, true, fx ? r2(net * fx) : null, net, fx ? r2(net * fx) : null); c.qty = r6(c.qty + net);
+        entra(cashOf(t.acc), net, fx ? r2(net * fx) : null);
       } else if (t.kind === 'comision') {
-        const { c, part } = spend(t.acc, t.usd);
+        const { c, part } = spend(t, t.usd);
         c.usd.fees = r2(c.usd.fees + t.usd);
         realizeSince(c, 0, part, fx);
       }
@@ -281,10 +295,10 @@ function posiciones(s, upTo) {
     } else if (t.kind === 'venta') {
       const avg = p.qty > 0 ? p.cost / p.qty : 0;
       const q = Math.min(t.qty, p.qty);
-      const basis = r2(avg * q);
-      p.realized = r2(p.realized + (t.amt - (t.fee || 0)) - basis);
+      const basis = r2(avg * q), net = vende(p, t, q, t.amt - (t.fee || 0));
+      p.realized = r2(p.realized + net - basis);
       if (p.costPending) p.realizedPending = true; // costo original desconocido: el resultado solo es desde que la registraste
-      p.sold.push({ id: t.id, date: t.date, res: r2(t.amt - (t.fee || 0) - basis) });
+      p.sold.push({ id: t.id, date: t.date, res: r2(net - basis) });
       p.cost = r2(p.cost - basis); p.qty = +(p.qty - q).toFixed(8); p.fees = r2(p.fees + (t.fee || 0)); p.sells++;
       if (p.qty <= 1e-8) { p.qty = 0; p.cost = 0; }
     } else {
@@ -292,6 +306,7 @@ function posiciones(s, upTo) {
     }
   }
   for (const p of Object.values(h)) {
+    if (!p.huecos.length) delete p.huecos; delete p.debe; // solo se ven cuando algo no cuadra
     const isCash = p.ticker === CASH_USD && p.usd.any;
     p.avg = p.qty > 0 ? p.cost / p.qty : 0; // MXN por título
     const pr = isCash ? { price: 1, cur: 'USD', date: s.fx.USD?.date || null } : s.prices[p.ticker];
@@ -331,6 +346,11 @@ export function heldAll(h, tk) {
   const add = f => l.reduce((x, p) => x + f(p), 0), pend = l.some(p => p.costPending), value = l.some(p => p.value == null) ? null : r2(add(p => p.value)), cost = r2(add(p => p.cost)), qty = r6(add(p => p.qty));
   return { ...l[0], qty, cost, value, costPending: pend, avg: cost / qty, unrealized: value == null || pend ? null : r2(value - cost), usd: { ...l[0].usd, any: l.some(p => p.usd.any) }, rows: l };
 }
+// Salidas que no cuadran a su fecha: ventas de títulos que no estaban registrados y operaciones con dólares que todavía no entraban.
+// Pasa si se borra o se cambia una compra ya vendida, o si dos dispositivos registran la misma venta. Solo se avisa: nada se corrige solo
+export const huecos = (s, upTo = null) => Object.values(holdings(s, upTo)).flatMap(p => p.huecos || []).sort((a, b) => a.date.localeCompare(b.date));
+// Lo que entró por títulos sin compra registrada, en pesos: no se sabe si es ganancia, capital o una venta repetida
+const sinCompra = (s, l) => r2(l.filter(x => x.tipo === 'titulos' && blockOf(s, x.acc) === 'patrimonio').reduce((t, x) => t + (x.cur === 'USD' ? x.amt * (x.fx || s.fx.USD?.rate || 0) : x.amt), 0));
 // Efectivo en dólares de una cuenta
 export const usdCash = (s, accId) => heldAt(holdings(s), CASH_USD, accId)?.qty || 0;
 
@@ -404,16 +424,16 @@ export function patrimony(s, asOf = todayStr()) {
   const netContrib = r2(f.original + f.aportaciones + f.ingresosDirectos - f.retirosCap);
   const value = tot.patrimonio;
   // Rendimiento acumulado (incluye lo ya retirado como rendimiento y lo gastado directo)
-  const returns = r2(value - netContrib + f.retirosRend + f.gastosPagados);
+  const h = holdings(s, asOf), ajeno = sinCompra(s, Object.values(h).flatMap(p => p.huecos || [])); // no se cuenta como ganancia
+  const returns = r2(value - netContrib + f.retirosRend + f.gastosPagados - ajeno);
   // Lo que se puede retirar sin bajar de las aportaciones netas
-  const withdrawable = Math.max(0, r2(value - netContrib));
-  const h = holdings(s, asOf);
+  const withdrawable = Math.max(0, r2(value - netContrib - ajeno));
   let unreal = 0, realized = 0;
   for (const p of Object.values(h)) { if (blockOf(s, p.acc) === 'patrimonio') { unreal += p.unrealized || 0; realized += p.realized; } }
   // Si no se sabe el capital original de alguna cuenta o el costo de alguna posición, el rendimiento
   // solo es confiable desde que usas la app: el histórico es desconocido
-  const histUnknown = s.accounts.some(a => a.block === 'patrimonio' && a.capUnknown && !a.archived) || Object.values(h).some(p => p.costPending && p.qty > 0 && blockOf(s, p.acc) === 'patrimonio');
-  return { value, netContrib, returns, withdrawable, flows: f, unrealized: r2(unreal), realized: r2(realized), estimated: tot.estimated, histUnknown };
+  const histUnknown = s.accounts.some(a => a.block === 'patrimonio' && a.capUnknown && !a.archived) || Object.values(h).some(p => p.huecos?.some(x => x.tipo === 'titulos') && blockOf(s, p.acc) === 'patrimonio') || Object.values(h).some(p => p.costPending && p.qty > 0 && blockOf(s, p.acc) === 'patrimonio');
+  return { value, netContrib, returns, withdrawable, flows: f, unrealized: r2(unreal), realized: r2(realized), estimated: tot.estimated, histUnknown, ...(ajeno ? { sinCompra: ajeno } : {}) };
 }
 
 // ---------- Recurrentes ----------
@@ -814,6 +834,20 @@ export function monthProjection(s, date = todayStr()) {
 }
 
 // ---------- Historial de patrimonio (fin de cada mes) ----------
+// La app guarda un solo precio por inversión, el más reciente. De antes solo hay evidencia en los cierres semanales, que anotan los precios de ese día.
+// Un fin de mes usa el último precio anotado ese mes (de 31 días o menos). Si no lo hay, el valor no se sabe: no se rellena con el precio de hoy
+const VIEJO = 31;
+export function patrimonyAt(s, d) {
+  const p = patrimony(s, d); if (d >= todayStr()) return { value: p.value, contrib: p.netContrib, sinPrecio: [] };
+  const sirve = x => !!x && x <= d && diffDays(x, d) <= VIEJO, fotos = Object.entries(s.wealth?.cfg || {}).filter(([k, x]) => k.startsWith('cierre:') && x?.v?.pos && x.v.date <= d && x.v.date >= monthStart(monthOf(d))).map(([, x]) => x.v).sort((a, b) => b.date.localeCompare(a.date));
+  const unidad = q => {
+    const l = []; for (const f of fotos) { const x = Object.entries(f.pos).find(([k, x]) => k.split('@')[0] === q.ticker && x.q > 0 && x.p > 0 && sirve(x.d))?.[1]; if (x && (x.fx === 0 && !x.us || f.usd > 0)) { l.push({ d: x.d, v: x.v / x.q }); break; } }
+    const fx = q.cur === 'MXN' ? 1 : sirve(s.fx[q.cur]?.date) ? s.fx[q.cur].rate : null; if (q.price > 0 && fx && sirve(q.priceDate)) l.push({ d: q.priceDate, v: q.price * fx });
+    return l.sort((a, b) => b.d.localeCompare(a.d))[0]?.v ?? null;
+  };
+  let value = p.value; const sinPrecio = new Set(); for (const q of Object.values(holdings(s, d))) { if (Math.abs(q.qty) < 1e-8 || blockOf(s, q.acc) !== 'patrimonio') continue; const u = unidad(q); if (u == null) sinPrecio.add(q.ticker); else value = r2(value - (q.value ?? q.cost) + r2(q.qty * u)); }
+  return { value: sinPrecio.size ? null : value, contrib: p.netContrib, sinPrecio: [...sinPrecio] };
+}
 export function patrimonySeries(s, months = 12, date = todayStr()) {
   const out = [];
   let ym = monthOf(date);
@@ -822,8 +856,7 @@ export function patrimonySeries(s, months = 12, date = todayStr()) {
   for (let i = 0; i < months; i++) { list.unshift(ym); if (ym <= first) break; ym = prevMonth(ym); }
   for (const m of list) {
     const d = m === monthOf(date) ? date : monthEnd(m);
-    const p = patrimony(s, d);
-    out.push({ ym: m, value: p.value, contrib: p.netContrib });
+    out.push({ ym: m, ...patrimonyAt(s, d) });
   }
   return out;
 }
@@ -898,7 +931,21 @@ function validateUsd(s, t) {
 }
 // Una posición se lleva en una sola moneda: mezclarlas falsearía su costo promedio
 const heldIn = (s, t, usd) => liveTx(s).some(x => x.id !== t.id && x.ticker === t.ticker && ['compra', 'posicion'].includes(x.kind) && (x.cur === 'USD') === usd);
-export function validateTx(s, t) {
+// Lo que un cambio dejaría sin cuadrar y hoy sí cuadra. Lo que ya estaba mal no impide registrar ni corregir otra cosa
+const DE_INVERSION = t => !!t && (['compra', 'venta', 'posicion', 'dividendo'].includes(t.kind) || touchesUsd(t));
+function nuevosHuecos(s, tx, propio) {
+  const antes = new Map(huecos(s).map(x => [x.tipo + x.id, x.falta])), dia = d => d.split('-').reverse().join('/'), usd = n => 'US$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return huecos({ ...s, tx }).filter(x => x.falta > (antes.get(x.tipo + x.id) || 0) + (x.tipo === 'usd' ? .005 : 1e-6)).map(x => {
+    const op = { compra: 'compra', venta: 'venta', comision: 'comisión', cambio: 'conversión', transfer: 'transferencia' }[x.kind], de = x.ticker === CASH_USD ? 'en dólares' : 'de ' + x.ticker;
+    if (x.tipo === 'titulos') return x.id === propio ? `El ${dia(x.date)} solo tenías ${x.tenia} títulos de ${x.ticker}. Revisa la fecha o registra antes la compra.` : `La venta de ${x.ticker} del ${dia(x.date)} se quedaría sin la compra de ${x.falta} títulos y su ganancia sería falsa. Corrige o borra primero esa venta.`;
+    return x.id === propio ? `El ${dia(x.date)} solo tenías ${usd(x.tenia)} en efectivo en dólares. Revisa la fecha o registra antes el depósito.` : `La ${op} ${de} del ${dia(x.date)} se quedaría sin ${usd(x.falta)} para pagarse. Corrígela o bórrala primero.`;
+  });
+}
+const cuadra = (s, t) => { const ya = t.id && s.tx.find(x => x.id === t.id); if (!DE_INVERSION(t) && !DE_INVERSION(ya)) return []; const y = { ts: now(), ...(ya || {}), ...t, id: t.id || '(nuevo)' }; delete y.del; return nuevosHuecos(s, ya ? s.tx.map(x => (x === ya ? y : x)) : [...s.tx, y], y.id); };
+// Por qué no conviene borrar un movimiento. Vacío: se puede
+export const alBorrar = (s, id) => (DE_INVERSION(s.tx.find(x => x.id === id)) ? nuevosHuecos(s, s.tx.filter(x => x.id !== id), id) : []);
+export function validateTx(s, t) { const e = valida(s, t); return e.length ? e : cuadra(s, t); }
+function valida(s, t) {
   if (isUsdOp(t)) {
     const e = validateUsd(s, t);
     if (['compra', 'venta'].includes(t.kind) && t.ticker && heldIn(s, t, false)) e.push(`${t.ticker} está registrada en pesos: usa "Registrar compra o venta".`);
@@ -1063,7 +1110,7 @@ export function patrimonyBreakdown(s, asOf = todayStr()) {
   }
   const newNet = r2(f.aportaciones + f.ingresosDirectos - f.retirosCap);
   // Lo generado desde que usas la app, incluido lo que ya retiraste o gastaste
-  const generated = r2(p.value - start - newNet + f.retirosRend + f.gastosPagados);
+  const generated = r2(p.value - start - newNet + f.retirosRend + f.gastosPagados - (p.sinCompra || 0));
   let fxEff = 0, assetEff = 0, mxnPos = 0, splitUnknown = false;
   for (const x of Object.values(h)) {
     if (!pat(accById(s, x.acc))) continue;

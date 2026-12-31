@@ -20,5 +20,17 @@ Avisos al abrir, posponer, resumen mensual y calendario. Los avisos con la app c
 - Con un dispositivo atrasado ya no se sube sin fin.
 - Los formatos comprimidos se leen, pero están apagados. Ver `almacenamiento-activar.md`.
 
+## Inversiones: datos que no cuadran
+Tres fallas que también están en la 2.4. Pruebas en `tests/inversiones-25.test.mjs` y `tests/inversiones-25-navegador.mjs`.
+- **Ventas sin su compra.** Los títulos vendidos que no estaban registrados a esa fecha ya no cuentan como ganancia. El dinero sigue en tu saldo, pero no aparece como disponible para disfrutar hasta aclararlo. Cubre compras borradas, movidas o reducidas y la misma venta registrada en dos dispositivos.
+- **Dólares que salen antes de entrar.** El costo en pesos de esa compra queda como desconocido, no en cero, y el depósito posterior no deja un costo suelto en el efectivo.
+- **Prevención.** Al guardar, mover o borrar se revisa cada fecha. Si algo posterior se quedaría sin respaldo, se explica cuál y no se guarda. Lo que ya estaba mal no impide corregir lo demás.
+- **Registros anteriores.** Se señalan en Inversiones y en los datos por revisar. La app no los cambia sola.
+
+## Historial de patrimonio
+La app guarda un solo precio por inversión, el más reciente. De antes solo hay los precios que anota cada cierre semanal. Un fin de mes usa el último precio anotado ese mes, de 31 días o menos; si falta, el mes queda vacío y se dice qué precio falta. "Este mes" tampoco calcula el cambio de valor sin el precio del cierre anterior.
+
+**Para la siguiente versión:** guardar un precio de fin de mes por inversión, con fecha y origen, más el tipo de cambio. Requiere decidir cuántos meses conservar, cómo unirlos entre dispositivos y si se permite escribir precios antiguos a mano. No se reconstruye el pasado con precios supuestos.
+
 ## Pendiente
 Probar en Safari y en un iPhone.
