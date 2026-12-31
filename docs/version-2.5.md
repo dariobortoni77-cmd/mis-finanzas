@@ -22,7 +22,8 @@ Avisos al abrir, posponer, resumen mensual y calendario. Los avisos con la app c
 
 ## Inversiones: datos que no cuadran
 Tres fallas que también están en la 2.4. Pruebas en `tests/inversiones-25.test.mjs` y `tests/inversiones-25-navegador.mjs`.
-- **Ventas sin su compra.** Los títulos vendidos que no estaban registrados a esa fecha ya no cuentan como ganancia. El dinero sigue en tu saldo, pero no aparece como disponible para disfrutar hasta aclararlo. Cubre compras borradas, movidas o reducidas y la misma venta registrada en dos dispositivos.
+- **Ventas sin su compra.** Los títulos vendidos que no estaban registrados a esa fecha ya no cuentan como ganancia. El dinero sigue en tu saldo, pero no aparece como disponible para disfrutar hasta aclararlo. Cubre compras borradas, movidas o reducidas y la misma venta registrada en dos dispositivos, también con la inversión en dos casas de bolsa.
+- **Otra casa o venta idéntica.** Si una venta toma títulos de otra casa, o es igual a otra del mismo día, los saldos no cambian pero la ganancia espera. Si son dos ventas de verdad, se confirma con un toque. No se detecta una venta repetida con distinta fecha, monto o cantidad.
 - **Dólares que salen antes de entrar.** El costo en pesos de esa compra queda como desconocido, no en cero, y el depósito posterior no deja un costo suelto en el efectivo.
 - **Prevención.** Al guardar, mover o borrar se revisa cada fecha. Si algo posterior se quedaría sin respaldo, se explica cuál y no se guarda. Lo que ya estaba mal no impide corregir lo demás.
 - **Registros anteriores.** Se señalan en Inversiones y en los datos por revisar. La app no los cambia sola.

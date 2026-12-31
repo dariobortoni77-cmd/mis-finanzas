@@ -102,7 +102,7 @@ t('dos casas: dólares y títulos en su cuenta', () => {
 });
 t('registros viejos: vender o gastar dólares desde la otra casa conserva el total', () => {
   const s = base(); s.prices.VOO = { price: 1000, cur: 'MXN', date: '2026-02-01' }; C.addTx(s, { kind: 'compra', ticker: 'VOO', qty: 5, amt: 5000, acc: 'b1', date: '2026-02-01' }); C.addTx(s, { kind: 'venta', ticker: 'VOO', qty: 2, amt: 2400, acc: 'b2', date: '2026-02-02' });
-  assert.equal(C.holdings(s).VOO.qty, 3); assert.equal(C.holdings(s).VOO.cost, 3000); assert.equal(Object.values(C.holdings(s)).reduce((a, p) => a + p.realized, 0), 400);
+  assert.equal(C.holdings(s).VOO.qty, 3); assert.equal(C.holdings(s).VOO.cost, 3000); assert.equal(Object.values(C.holdings(s)).reduce((a, p) => a + p.realized, 0), 0); assert.equal(C.huecos(s)[0].mxn, 400); // desde la 2.5 esa ganancia espera a que corrijas la cuenta
   usd(s, 'b1', 100); usd(s, 'b2', 50); C.addTx(s, { kind: 'compra', cur: 'USD', ticker: 'QQQ', qty: 1, usd: 120, acc: 'b1', date: '2026-02-03' }); assert.deepEqual([C.usdCash(s, 'b1'), C.usdCash(s, 'b2')], [0, 30]); assert.equal(C.holdings(s).QQQ.cost, 2160);
   const z = base(); C.addTx(z, { kind: 'comision', cur: 'USD', usd: 10, acc: 'b1', date: '2026-01-15' }); usd(z, 'b2', 50, '2026-01-10'); usd(z, 'b1', 100); assert.deepEqual([C.usdCash(z, 'b1'), C.usdCash(z, 'b2')], [90, 50]); // solo fechas en desorden
 });

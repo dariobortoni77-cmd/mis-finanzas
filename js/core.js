@@ -205,19 +205,21 @@ function posiciones(s, upTo) {
     const d = usdDelta(t); if (d) plus(CASH_USD, d.acc, d.usd);
   }
   const bring = (p, want) => {
-    const cash = p.ticker === CASH_USD; let x = want - p.qty; if (cash) x = Math.min(x, -(lack[id(p.ticker, p.acc)] || 0)); if (!(x > 1e-6)) return;
+    const cash = p.ticker === CASH_USD; let x = want - p.qty; if (cash) x = Math.min(x, -(lack[id(p.ticker, p.acc)] || 0)); if (!(x > 1e-6)) return null;
+    const tr = { q: 0, mxn: 0, usd: 0 }; // lo que se tomó y lo que había costado
     for (const o of Object.values(h)) {
       if (x <= 1e-9) break; if (o === p || o.ticker !== p.ticker || !(o.qty > 0)) continue;
       const q = Math.min(o.qty, x), f = q / o.qty, a = o.usd, b = p.usd, paga = cash && p.debe > 0 ? Math.min(p.debe, q) / q : 0, mv = (from, to, k, r) => { const v = r(from[k] * f); from[k] = r(from[k] - v); to[k] = r(to[k] + v * (1 - paga)); }; p.debe = r6(p.debe - paga * q);
-      mv(o, p, 'cost', r2); mv(a, b, 'cost', r6); mv(a, b, 'base', r6); mv(a, b, 'baseMxn', r2);
+      tr.q = r6(tr.q + q); tr.mxn += o.cost * f; tr.usd += a.cost * f; mv(o, p, 'cost', r2); mv(a, b, 'cost', r6); mv(a, b, 'base', r6); mv(a, b, 'baseMxn', r2);
       b.any ||= a.any; b.costKnown &&= a.costKnown; b.baseKnown &&= a.baseKnown; if (o.costPending) p.costPending = true;
       o.qty = +(o.qty - q).toFixed(8); p.qty = +(p.qty + q).toFixed(8); x -= q; if (cash) lack[id(p.ticker, p.acc)] += q;
     }
+    return tr.q > (cash ? .005 : 1e-6) ? tr : null;
   };
   const cashOf = acc => { const c = get(CASH_USD, acc); c.usd.any = true; return c; };
   // Dólares que salen sin que hubiera suficientes a esa fecha: no se sabe cuántos pesos costaron. Nunca se toman como gratis
   const spend = (t, usd) => {
-    const c = cashOf(t.acc); bring(c, usd); const falta = r6(usd - Math.max(0, c.qty)), part = take(c, c.qty > 0 ? usd / c.qty : 1); c.qty = r6(c.qty - usd);
+    const c = cashOf(t.acc), tr = bring(c, usd); if (tr) c.huecos.push({ tipo: 'usdCasa', id: t.id, date: t.date, acc: t.acc, kind: t.kind, ticker: t.ticker || CASH_USD, falta: tr.q, tenia: r6(c.qty - tr.q) }); const falta = r6(usd - Math.max(0, c.qty)), part = take(c, c.qty > 0 ? usd / c.qty : 1); c.qty = r6(c.qty - usd);
     if (falta > .005) { part.mxn = part.baseMxn = null; c.debe = r6(c.debe + falta); c.huecos.push({ tipo: 'usd', id: t.id, date: t.date, acc: t.acc, kind: t.kind, ticker: t.ticker || CASH_USD, falta, tenia: r6(usd - falta) }); }
     return { c, part };
   };
@@ -225,9 +227,15 @@ function posiciones(s, upTo) {
   const entra = (c, usd, mxn) => { const paga = Math.min(c.debe, usd), f = usd > 0 ? 1 - paga / usd : 1; c.debe = r6(c.debe - paga); add(c, r6(usd * f), true, mxn == null ? (f > 0 ? null : 0) : r2(mxn * f), r6(usd * f), mxn == null ? (f > 0 ? null : 0) : r2(mxn * f)); c.qty = r6(c.qty + usd); };
   // Títulos vendidos que no estaban registrados: esa parte no tiene costo conocido y no se cuenta como ganancia
   const vende = (p, t, q, net) => { const falta = +(t.qty - q).toFixed(8); if (!(falta > 1e-6)) return net; const suyo = net * q / t.qty; p.realizedPending = true; p.usd.rsKnown = false; p.huecos.push({ tipo: 'titulos', id: t.id, date: t.date, acc: t.acc, kind: t.kind, ticker: p.ticker, falta, tenia: q, cur: t.cur === 'USD' ? 'USD' : 'MXN', amt: r2(net - suyo), fx: t.fx > 0 ? t.fx : null }); return suyo; };
+  // Títulos que salieron de otra casa, o una venta idéntica a otra: el total cuadra, pero la ganancia no está demostrada. Se aparta; una pérdida sí se cuenta
+  const vistas = new Set(), exceso = (rep, tr, q, net, costo, suyo) => (rep ? Math.max(0, net - costo) : tr && q > 0 ? Math.max(0, net * tr.q / q - suyo) : 0);
+  const repetida = t => { const k = [t.date, t.ticker, t.acc, t.qty, t.cur === 'USD' ? 'u' + t.usd : t.amt].join('|'), ya = vistas.has(k); vistas.add(k); return ya && !t.otra; };
+  const duda = (p, t, q, tr, rep, mxn) => {
+    if (!tr && !rep) return; p.realizedPending = true; p.usd.rsKnown = false; const x = { id: t.id, date: t.date, acc: t.acc, kind: t.kind, ticker: p.ticker };
+    if (tr) p.huecos.push({ ...x, tipo: 'casa', falta: tr.q, tenia: r6(q - tr.q), mxn: rep ? 0 : r2(mxn) }); if (rep) p.huecos.push({ ...x, tipo: 'repetida', falta: 0, tenia: q, mxn: r2(mxn) });
+  };
   // La app no guarda la hora. Si en un mismo día algo sale antes de que entre, se toma el orden en que sí alcanza
-  const tengo = k => Object.values(h).reduce((x, p) => x + (p.ticker === k ? p.qty : 0), 0);
-  const corto = t => { if (t.kind === 'venta' && tengo(t.ticker) < t.qty - 1e-6) return true; const d = usdDelta(t); return !!d && d.usd < 0 && (rowAt[id(CASH_USD, d.acc)]?.qty || 0) + Math.max(0, Math.min(-(lack[id(CASH_USD, d.acc)] || 0), tengo(CASH_USD))) < -d.usd - .005; };
+  const tengo = (k, acc) => rowAt[id(k, acc)]?.qty || 0, corto = t => { if (t.kind === 'venta' && tengo(t.ticker, t.acc) < t.qty - 1e-6) return true; const d = usdDelta(t); return !!d && d.usd < 0 && tengo(CASH_USD, d.acc) < -d.usd - .005; };
   const dias = new Map(); for (const t of txs) dias.has(t.date) ? dias.get(t.date).push(t) : dias.set(t.date, [t]);
   const enOrden = function* () { for (const l of dias.values()) while (l.length) { const i = l.length > 1 ? l.findIndex(t => !corto(t)) : 0; yield l.splice(Math.max(0, i), 1)[0]; } };
   for (const t of enOrden()) {
@@ -248,7 +256,7 @@ function posiciones(s, upTo) {
     const k = t.ticker || CASH_USD;
     // Un dividendo cobrado en otra cuenta es de la inversión que lo pagó
     const p = (t.kind === 'dividendo' && !rowAt[id(k, t.acc)] && Object.values(h).find(x => x.ticker === k)) || get(k, t.acc);
-    p.history.push(t); if (t.kind === 'venta') bring(p, t.qty);
+    p.history.push(t); const vende1 = t.kind === 'venta', tr = vende1 ? bring(p, t.qty) : null, rep = vende1 && repetida(t);
     if (t.cur === 'USD') {
       const u = p.usd; u.any = true;
       const fee = t.feeUSD || 0;
@@ -267,8 +275,9 @@ function posiciones(s, upTo) {
         const q = Math.min(t.qty, p.qty), f = p.qty > 0 ? q / p.qty : 0, total = r6(t.usd - fee), net = vende(p, t, q, total);
         const part = take(p, f);
         p.qty = r6(p.qty - q); if (p.qty <= 1e-8) p.qty = 0;
-        if (part.costKnown) u.realized = r2(u.realized + net - part.usd); else u.realizedKnown = false;
-        if (fx && part.mxn != null) { p.realized = r2(p.realized + net * fx - part.mxn); p.sold.push({ id: t.id, date: t.date, res: r2(net * fx - part.mxn) }); } else p.realizedPending = true;
+        if (part.costKnown) u.realized = r2(u.realized + net - part.usd - exceso(rep, tr, q, net, part.usd, tr?.usd)); else u.realizedKnown = false;
+        const cam = fx || s.fx.USD?.rate || 0, aparte = exceso(rep && q > 0, tr, q, net * cam, part.mxn ?? part.usd * cam, part.mxn != null ? tr?.mxn : (tr?.usd || 0) * cam); duda(p, t, q, tr, rep && q > 0, aparte);
+        if (fx && part.mxn != null) { const res = r2(net * fx - part.mxn - aparte); p.realized = r2(p.realized + res); p.sold.push({ id: t.id, date: t.date, res }); } else p.realizedPending = true;
         realizeSince(p, fx ? net * fx : null, part, fx);
         entra(cashOf(t.acc), total, fx ? r2(total * fx) : null);
         u.fees = r2(u.fees + fee); p.sells++;
@@ -295,10 +304,10 @@ function posiciones(s, upTo) {
     } else if (t.kind === 'venta') {
       const avg = p.qty > 0 ? p.cost / p.qty : 0;
       const q = Math.min(t.qty, p.qty);
-      const basis = r2(avg * q), net = vende(p, t, q, t.amt - (t.fee || 0));
-      p.realized = r2(p.realized + net - basis);
+      const basis = r2(avg * q), net = vende(p, t, q, t.amt - (t.fee || 0)), aparte = r2(exceso(rep && q > 0, tr, q, net, basis, tr?.mxn));
+      duda(p, t, q, tr, rep && q > 0, aparte); p.realized = r2(p.realized + net - basis - aparte);
       if (p.costPending) p.realizedPending = true; // costo original desconocido: el resultado solo es desde que la registraste
-      p.sold.push({ id: t.id, date: t.date, res: r2(net - basis) });
+      p.sold.push({ id: t.id, date: t.date, res: r2(net - basis - aparte) });
       p.cost = r2(p.cost - basis); p.qty = +(p.qty - q).toFixed(8); p.fees = r2(p.fees + (t.fee || 0)); p.sells++;
       if (p.qty <= 1e-8) { p.qty = 0; p.cost = 0; }
     } else {
@@ -347,10 +356,13 @@ export function heldAll(h, tk) {
   return { ...l[0], qty, cost, value, costPending: pend, avg: cost / qty, unrealized: value == null || pend ? null : r2(value - cost), usd: { ...l[0].usd, any: l.some(p => p.usd.any) }, rows: l };
 }
 // Salidas que no cuadran a su fecha: ventas de títulos que no estaban registrados y operaciones con dólares que todavía no entraban.
+// También títulos o dólares que se tomaron de otra casa de bolsa y ventas idénticas (t.otra: ya dijiste que son dos).
 // Pasa si se borra o se cambia una compra ya vendida, o si dos dispositivos registran la misma venta. Solo se avisa: nada se corrige solo
 export const huecos = (s, upTo = null) => Object.values(holdings(s, upTo)).flatMap(p => p.huecos || []).sort((a, b) => a.date.localeCompare(b.date));
-// Lo que entró por títulos sin compra registrada, en pesos: no se sabe si es ganancia, capital o una venta repetida
-const sinCompra = (s, l) => r2(l.filter(x => x.tipo === 'titulos' && blockOf(s, x.acc) === 'patrimonio').reduce((t, x) => t + (x.cur === 'USD' ? x.amt * (x.fx || s.fx.USD?.rate || 0) : x.amt), 0));
+export const deTitulos = x => !x.tipo.startsWith('usd');
+// Lo que no se puede demostrar que sea ganancia, en pesos: puede ser capital, una venta repetida o de otra casa
+export const porAclarar = (s, x, cam = x.fx || s.fx.USD?.rate || 0) => (!deTitulos(x) ? 0 : x.mxn != null ? x.mxn : x.cur === 'USD' ? x.amt * cam : x.amt);
+const sinCompra = (s, l) => r2(l.filter(x => blockOf(s, x.acc) === 'patrimonio').reduce((t, x) => t + porAclarar(s, x), 0));
 // Efectivo en dólares de una cuenta
 export const usdCash = (s, accId) => heldAt(holdings(s), CASH_USD, accId)?.qty || 0;
 
@@ -432,7 +444,7 @@ export function patrimony(s, asOf = todayStr()) {
   for (const p of Object.values(h)) { if (blockOf(s, p.acc) === 'patrimonio') { unreal += p.unrealized || 0; realized += p.realized; } }
   // Si no se sabe el capital original de alguna cuenta o el costo de alguna posición, el rendimiento
   // solo es confiable desde que usas la app: el histórico es desconocido
-  const histUnknown = s.accounts.some(a => a.block === 'patrimonio' && a.capUnknown && !a.archived) || Object.values(h).some(p => p.huecos?.some(x => x.tipo === 'titulos') && blockOf(s, p.acc) === 'patrimonio') || Object.values(h).some(p => p.costPending && p.qty > 0 && blockOf(s, p.acc) === 'patrimonio');
+  const histUnknown = s.accounts.some(a => a.block === 'patrimonio' && a.capUnknown && !a.archived) || Object.values(h).some(p => p.huecos?.some(deTitulos) && blockOf(s, p.acc) === 'patrimonio') || Object.values(h).some(p => p.costPending && p.qty > 0 && blockOf(s, p.acc) === 'patrimonio');
   return { value, netContrib, returns, withdrawable, flows: f, unrealized: r2(unreal), realized: r2(realized), estimated: tot.estimated, histUnknown, ...(ajeno ? { sinCompra: ajeno } : {}) };
 }
 
@@ -914,11 +926,11 @@ function validateUsd(s, t) {
   const usdAcc = t.kind === 'transfer' ? (t.usdAt === 'to' ? t.to : t.acc) : t.acc;
   if (accById(s, usdAcc)?.type !== 'inversion') e.push('Elige la cuenta de casa de bolsa.');
   const cash = heldAt(h, CASH_USD, usdAcc)?.qty || 0;
-  const need = n => { if (n > cash + 1e-6) e.push(`Solo tienes ${money(cash)} en efectivo en dólares. Registra primero el depósito o la conversión.`); };
+  const need = n => { if (n > cash + 1e-6 && !noPide(s, t)) e.push(`Solo tienes ${money(cash)} en efectivo en dólares. Registra primero el depósito o la conversión.`); };
   if (!(t.usd > 0)) e.push('Escribe el monto en dólares.');
   if (t.feeUSD < 0) e.push('La comisión no puede ser negativa.');
   if (t.kind === 'compra') { if (!t.ticker || !(t.qty > 0)) e.push('Indica el ticker y cuántos títulos.'); else need(t.usd + (t.feeUSD || 0)); }
-  if (t.kind === 'venta') { if (!t.ticker || !(t.qty > 0)) e.push('Indica el ticker y cuántos títulos.'); else e.push(...tooMany(h, t)); if ((t.feeUSD || 0) > t.usd) e.push('La comisión es mayor que la venta.'); }
+  if (t.kind === 'venta') { if (!t.ticker || !(t.qty > 0)) e.push('Indica el ticker y cuántos títulos.'); else if (!noPide(s, t)) e.push(...tooMany(h, t)); if ((t.feeUSD || 0) > t.usd) e.push('La comisión es mayor que la venta.'); }
   if (t.kind === 'dividendo' && (t.feeUSD || 0) >= t.usd) e.push('La retención no puede ser mayor que el dividendo.');
   if (t.kind === 'comision') need(t.usd);
   if (t.kind === 'cambio' || t.kind === 'transfer') {
@@ -934,13 +946,16 @@ const heldIn = (s, t, usd) => liveTx(s).some(x => x.id !== t.id && x.ticker === 
 // Lo que un cambio dejaría sin cuadrar y hoy sí cuadra. Lo que ya estaba mal no impide registrar ni corregir otra cosa
 const DE_INVERSION = t => !!t && (['compra', 'venta', 'posicion', 'dividendo'].includes(t.kind) || touchesUsd(t));
 function nuevosHuecos(s, tx, propio) {
-  const antes = new Map(huecos(s).map(x => [x.tipo + x.id, x.falta])), dia = d => d.split('-').reverse().join('/'), usd = n => 'US$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return huecos({ ...s, tx }).filter(x => x.falta > (antes.get(x.tipo + x.id) || 0) + (x.tipo === 'usd' ? .005 : 1e-6)).map(x => {
-    const op = { compra: 'compra', venta: 'venta', comision: 'comisión', cambio: 'conversión', transfer: 'transferencia' }[x.kind], de = x.ticker === CASH_USD ? 'en dólares' : 'de ' + x.ticker;
-    if (x.tipo === 'titulos') return x.id === propio ? `El ${dia(x.date)} solo tenías ${x.tenia} títulos de ${x.ticker}. Revisa la fecha o registra antes la compra.` : `La venta de ${x.ticker} del ${dia(x.date)} se quedaría sin la compra de ${x.falta} títulos y su ganancia sería falsa. Corrige o borra primero esa venta.`;
-    return x.id === propio ? `El ${dia(x.date)} solo tenías ${usd(x.tenia)} en efectivo en dólares. Revisa la fecha o registra antes el depósito.` : `La ${op} ${de} del ${dia(x.date)} se quedaría sin ${usd(x.falta)} para pagarse. Corrígela o bórrala primero.`;
+  const dia = d => d.split('-').reverse().join('/'), usd = n => 'US$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const junta = q => { const m = new Map(); for (const x of huecos(q)) { const k = deTitulos(x) + x.id, y = m.get(k); m.set(k, y ? { ...y, falta: r6(y.falta + x.falta), tenia: Math.min(y.tenia, x.tenia), casa: true } : { ...x, casa: x.tipo.toLowerCase().endsWith('casa') }); } return m; }, antes = junta(s);
+  return [...junta({ ...s, tx })].filter(([k, x]) => x.falta > (antes.get(k)?.falta || 0) + (deTitulos(x) ? 1e-6 : .005)).map(([, x]) => {
+    const op = { compra: 'compra', venta: 'venta', comision: 'comisión', cambio: 'conversión', transfer: 'transferencia' }[x.kind], de = x.ticker === CASH_USD ? 'en dólares' : 'de ' + x.ticker, ahi = x.casa ? ' en esa casa de bolsa' : '';
+    if (deTitulos(x)) return x.id === propio ? `El ${dia(x.date)} solo tenías ${x.tenia} títulos de ${x.ticker}${ahi}. Revisa la fecha o registra antes la compra.` : `La venta de ${x.ticker} del ${dia(x.date)} se quedaría sin la compra de ${x.falta} títulos${ahi} y su ganancia sería falsa. Corrige o borra primero esa venta.`;
+    return x.id === propio ? `El ${dia(x.date)} solo tenías ${usd(x.tenia)} en efectivo en dólares${ahi}. Revisa la fecha o registra antes el depósito.` : `La ${op} ${de} del ${dia(x.date)} se quedaría sin ${usd(x.falta)}${ahi} para pagarse. Corrígela o bórrala primero.`;
   });
 }
+// Corregir algo que ya no cuadraba, sin sacar más que antes, siempre se puede
+const noPide = (s, t) => { const y = t.id && s.tx.find(x => x.id === t.id && !x.del); return !!y && y.kind === t.kind && y.acc === t.acc && y.ticker === t.ticker && (t.kind === 'venta' ? t.qty <= y.qty : (t.usd || 0) + (t.feeUSD || 0) <= (y.usd || 0) + (y.feeUSD || 0)); };
 const cuadra = (s, t) => { const ya = t.id && s.tx.find(x => x.id === t.id); if (!DE_INVERSION(t) && !DE_INVERSION(ya)) return []; const y = { ts: now(), ...(ya || {}), ...t, id: t.id || '(nuevo)' }; delete y.del; return nuevosHuecos(s, ya ? s.tx.map(x => (x === ya ? y : x)) : [...s.tx, y], y.id); };
 // Por qué no conviene borrar un movimiento. Vacío: se puede
 export const alBorrar = (s, id) => (DE_INVERSION(s.tx.find(x => x.id === id)) ? nuevosHuecos(s, s.tx.filter(x => x.id !== id), id) : []);
@@ -968,7 +983,7 @@ function valida(s, t) {
   if (!accById(s, t.acc)) e.push('Elige una cuenta.');
   if (t.kind === 'transfer') { if (!accById(s, t.to)) e.push('Elige la cuenta destino.'); if (t.to === t.acc) e.push('Origen y destino son la misma cuenta.'); }
   if ((t.kind === 'compra' || t.kind === 'venta') && (!t.ticker || !(t.qty > 0))) e.push('Indica el ticker y cuántos títulos.');
-  if (t.kind === 'venta') e.push(...tooMany(holdings(t.id ? { ...s, tx: s.tx.filter(x => x.id !== t.id) } : s), t));
+  if (t.kind === 'venta' && !noPide(s, t)) e.push(...tooMany(holdings(t.id ? { ...s, tx: s.tx.filter(x => x.id !== t.id) } : s), t));
   if ((t.kind === 'gasto' || t.kind === 'reembolso' || t.kind === 'ingreso') && !t.cat) e.push('Elige una categoría.');
   if (t.msi != null && t.msi !== 0) {
     if (t.kind !== 'gasto' || accById(s, t.acc)?.type !== 'credito') e.push('Los meses sin intereses solo aplican a compras con tarjeta de crédito.');
