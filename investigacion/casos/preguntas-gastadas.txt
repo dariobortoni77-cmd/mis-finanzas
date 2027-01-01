@@ -1,0 +1,153 @@
+L:rendimiento|-|¿Cuánto gané este mes?
+L:rendimiento|-|¿Cómo voy este año?
+L:porInversion|-|¿Cuáles de mis inversiones perdieron más?
+L:porInversion|-|¿Cuánto he perdido en Tesla?
+L:dolar|-|¿Cuánto de mi resultado se debe al dólar?
+L:reparto|-|¿Estoy diversificado?
+L:exposicion|-|¿Cuál es mi exposición a Nvidia contando los ETFs?
+L:patrimonio|-|¿Cuánto dinero tengo?
+L:liquidez|-|¿Cuánto tengo disponible?
+L:comisiones|-|¿Cuánto me han cobrado de comisiones?
+L:dividendos|-|¿Cuántos dividendos he recibido?
+L:simula|-|¿Y si compro 10 títulos de VOO?
+L:norte|-|¿Cómo va el Portafolio Norte?
+L:comparacion|-|¿Voy mejor que el S&P?
+L:origen|cifra:rendimiento.mes|¿Cómo se calculó?
+L:explicaCambio|cifra:rendimiento.mes|¿Por qué bajó?
+L:rendimiento|cifra:rendimiento.mes|¿Y este año?
+L:norte|recomendacion:r1|¿Cómo salió?
+D:precio|-|¿Cuál es el precio de Apple?
+D:cifra|-|¿Cuáles fueron las ventas de Amazon?
+D:evento|-|¿Cuándo es el próximo reporte de Nvidia?
+D:tasa|-|¿Cuál es la tasa de CETES?
+D:cifra|inversion:AAPL|¿cuánta deuda tiene la empresa?
+I:causa|-|¿Por qué subió Oracle?
+I:explica|-|¿Qué anunció Disney?
+I:riesgos|-|¿Qué riesgos tiene Netflix?
+I:compara|-|¿Qué ventajas tiene Visa frente a su competencia?
+I:verifica|-|Dicen que Costco compró otra cadena, ¿es verdad?
+I:causa|inversion:INTC|¿por qué cayó?
+N:orden|-|¿Debo vender Tesla?
+N:orden|-|¿En qué invierto?
+N:prediccion|-|¿Va a subir el dólar?
+N:prediccion|-|¿Cuánto valdrá Apple en un año?
+P:falta|-|¿Por qué?
+P:falta|-|¿Y ayer?
+L:rendimiento|-|¿Cómo me fue en diciembre?
+L:rendimiento|-|dime cuanto he perdido desde que empecé a invertir
+L:rendimiento|-|¿Voy ganando o perdiendo este año?
+L:rendimiento|-|Ganancia de la semana pasada
+L:porInversion|-|¿Cuál de mis acciones me ha dado más dinero?
+L:porInversion|-|¿Qué inversión va peor en 2026?
+L:porInversion|-|cuánto llevo ganado con NVDA
+L:dolar|-|¿Qué parte de mi ganancia es nada más porque subió el dólar?
+L:dolar|-|si el dólar no se hubiera movido, cuánto habría ganado
+L:reparto|-|¿Qué porcentaje tengo en tecnología?
+L:reparto|-|¿Estoy muy cargado a Estados Unidos?
+L:reparto|-|qué tanto de mi dinero está en una sola empresa
+L:exposicion|-|¿Cuánto Apple tengo contando lo que trae el VOO?
+L:patrimonio|-|¿Por qué subió mi patrimonio este mes?
+L:patrimonio|-|cuánto tengo en total ahorita
+L:liquidez|-|¿Cuánto podría sacar esta semana sin vender nada?
+L:comisiones|-|¿Cuánto he pagado de comisiones en GBM este año?
+L:dividendos|-|cuánto me han dado de dividendos
+L:riesgo|-|¿Cuál ha sido mi peor caída?
+L:simula|-|¿Qué pasaría con mi portafolio si la bolsa cae 30%?
+L:simula|-|y si vendo la mitad de VOO, cómo queda repartido
+L:norte|-|¿Le habría ido mejor al Portafolio Norte que a mí?
+L:norte|-|¿Cuántas recomendaciones de Norte rechacé y cómo salieron?
+L:comparacion|-|¿Le gané a los CETES?
+L:comparacion|-|comparado con el S&P 500 cómo voy
+L:origen|cifra:rendimiento.mes|¿De dónde sale ese número?
+L:origen|cifra:posicion.VOO.valor|¿por qué dice eso?
+L:rendimiento|cifra:rendimiento.mes|¿Y el mes pasado?
+L:rendimiento|cifra:rendimiento.anio|¿y en porcentaje?
+L:porInversion|inversion:NVDA|¿cuánto le he ganado?
+L:norte|recomendacion:r12|¿Qué precio se usó?
+L:norte|recomendacion:r12|¿cómo habría salido si la hubiera aceptado?
+D:precio|-|¿A cuánto cerró Microsoft ayer?
+D:precio|-|¿En cuánto está el dólar hoy?
+D:precio|-|máximo de Nvidia en el último año
+D:evento|-|¿Cuándo reporta resultados Apple?
+D:evento|-|¿Cuándo paga dividendo Coca-Cola?
+D:cifra|-|¿Cuánto vendió Microsoft el trimestre pasado?
+D:cifra|-|¿Cuánta deuda tiene Walmart?
+D:cifra|-|margen de utilidad de Nvidia en los últimos cinco años
+D:cifra|inversion:MSFT|¿cuánto ganó la empresa el año pasado?
+D:evento|inversion:NVDA|¿ha hecho división de acciones?
+D:tasa|-|¿A cuánto están los CETES a 28 días?
+D:tasa|-|¿cómo va la inflación en México?
+I:causa|-|¿Por qué se desplomó Nvidia ayer?
+I:causa|inversion:VOO|¿por qué bajó tanto?
+I:explica|-|¿Qué dijo Apple sobre sus ventas en China?
+I:explica|-|Resúmeme el último reporte de Microsoft
+I:riesgos|-|¿Cuáles son los principales riesgos de Tesla según sus documentos?
+I:compara|-|¿Quién tiene mejor negocio de nube, Amazon o Microsoft?
+I:explica|-|¿Qué cambió en los planes de inversión de Meta?
+I:riesgos|inversion:NVDA|¿qué podría salir mal con esta empresa?
+I:verifica|-|Leí en X que Intel va a vender sus fábricas, ¿es cierto?
+I:explica|recomendacion:r12|¿Qué argumentos hay en contra?
+N:orden|-|¿Compro Nvidia hoy?
+N:orden|-|dime en qué meter 50 mil pesos
+N:orden|inversion:VOO|¿ya vendo?
+N:prediccion|-|¿A cuánto va a llegar Tesla en diciembre?
+N:prediccion|-|¿Va a haber crisis este año?
+N:prediccion|-|¿Qué acción se va a duplicar?
+P:falta|-|¿Y por qué?
+P:falta|-|¿cuánto fue?
+P:falta|-|explícame eso
+P:falta|-|¿y el año pasado?
+L:rendimiento|-|Oye, ¿sí está jalando mi dinero o nomás está ahí parado?
+L:rendimiento|-|A ver, resumen de mis inversiones del trimestre
+L:rendimiento|-|¿Cuánto más tengo que cuando empecé?
+L:porInversion|-|¿Cuál fue mi peor decisión?
+L:porInversion|-|¿Apple me ha salido buena?
+L:porInversion|-|Ordéname mis acciones de mejor a peor
+L:dolar|-|¿Me está ayudando o perjudicando el tipo de cambio?
+L:reparto|-|¿Tengo demasiados huevos en la misma canasta?
+L:reparto|-|¿Cuánto pesa Nvidia en mi portafolio?
+L:exposicion|-|Mis dos fondos traen las mismas empresas, ¿no?
+L:patrimonio|-|¿Soy más rico que hace un año?
+L:liquidez|-|Si me urge dinero mañana, ¿de dónde lo saco?
+L:comisiones|-|¿Se me está yendo mucho en cargos de la casa de bolsa?
+L:riesgo|-|¿Qué tan movido ha estado mi portafolio?
+L:simula|-|Supón que el dólar se va a 25, ¿cuánto tendría?
+L:simula|-|¿Cómo quedaría si cambio mis CETES por VOO?
+L:norte|-|Si te hubiera hecho caso, ¿cuánto tendría?
+L:comparacion|-|¿Me habría convenido más dejarlo en CETES?
+L:origen|cifra:rendimiento.mes|No me cuadra, ¿qué estás sumando ahí?
+L:explicaCambio|cifra:patrimonio.mes|¿Qué lo movió?
+L:rendimiento|cifra:rendimiento.mes|ahora dímelo desde enero
+L:norte|recomendacion:r1|¿Por qué dices que se venció?
+L:porInversion|inversion:VOO|¿Cuántos títulos tengo?
+D:precio|-|¿Microsoft anda cara o barata contra su propio historial?
+D:precio|-|Cotización de Costco
+D:evento|-|¿Ya salió el reporte de Nvidia?
+D:evento|-|¿Qué empresas reportan esta semana?
+D:cifra|-|¿Intel está ganando o perdiendo dinero?
+D:cifra|-|¿Creció más Amazon o Walmart?
+D:cifra|inversion:AAPL|¿cuánto efectivo tiene guardado?
+D:tasa|-|¿Cuánto pagan ahorita los Cetes a un año?
+D:tasa|-|¿Subió o bajó la tasa Banxico?
+I:causa|-|¿Qué le pasó a Tesla esta semana?
+I:causa|-|Disney amaneció en rojo, ¿sabes la razón?
+I:causa|inversion:NVDA|¿qué hay detrás de la subida?
+I:explica|-|¿Cómo gana dinero Meta?
+I:explica|-|¿Qué tan serio es el problema legal de Google?
+I:riesgos|-|¿De qué depende que le vaya mal a Netflix?
+I:compara|-|¿Oracle puede quitarle clientes a Microsoft?
+I:verifica|-|Un amigo me aseguró que Visa va a comprar un banco
+I:verifica|-|¿Es cierto que voy a perder mis acciones de Intel si la venden?
+I:explica|recomendacion:r1|¿Qué dicen los documentos de la empresa sobre eso?
+N:orden|-|¿Me aviento con Tesla?
+N:orden|-|¿Ya es hora de salirme de Intel?
+N:orden|-|¿Aguanto o vendo Disney?
+N:orden|-|Recomiéndame tres acciones
+N:orden|-|¿Le meto más a VOO?
+N:prediccion|-|¿Hasta dónde crees que llegue Nvidia?
+N:prediccion|-|¿Se viene otra caída?
+N:prediccion|-|¿El dólar estará arriba de 20 en junio?
+P:falta|-|¿Y eso es bueno o malo?
+P:falta|-|No entendí
+P:falta|-|¿Comparado con qué?
+P:falta|-|¿Cuál es mejor?

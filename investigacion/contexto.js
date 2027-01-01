@@ -1,0 +1,14 @@
+// El contexto de una pregunta vive en el aparato. Lo que podría salir hacia una IA se arma desde cero con una lista cerrada: nunca se recorta tu estado ni se copia tu pregunta.
+const TEMAS = new Set(['causa', 'explica', 'riesgos', 'compara', 'verifica']), TK = /^[A-Z][A-Z0-9.-]{0,11}$/, DOC = /^[a-z]{2,12}:[A-Z0-9][A-Za-z0-9._-]{1,60}$/, DIA = /^\d{4}-\d\d-\d\d$/;
+// Lo último que tocaste o preguntaste. Se borra al cerrar o bloquear la app; no se guarda ni se sincroniza
+export function hilo({ max = 6 } = {}) { let l = []; return { toca(ref) { l = [...l.filter(x => x.id !== ref.id), ref].slice(-max); return ref; }, actual: () => l.at(-1) || null, lista: () => [...l], borra() { l = []; } }; }
+// Una pregunta de seguimiento cambia solo lo que dice: «¿y el mes pasado?» conserva la cifra y cambia el periodo
+export function sigue(ref, c) { if (!ref) return null; const p = c.periodo, x = { ...ref }; if (p && ref.que === 'cifra') { const [base, , ...r] = ref.id.split('.'); x.id = [base, typeof p === 'object' ? p.mes : p, ...r].join('.'); } if (c.empresas?.length === 1 && ref.que === 'inversion') x.id = c.empresas[0]; return x; }
+// El paquete. catalogo: empresas públicas que Norte sigue para cualquiera, no «las tuyas». docs: claves de documentos públicos ya descargados
+// Devuelve también qué NO lleva, para mostrarlo antes de enviar. Nada se envía sin que la persona lo toque
+export function paquete({ tema, empresas = [], docs = [], hasta }, { catalogo }) {
+  const errs = []; if (!TEMAS.has(tema)) errs.push('tema'); if (!empresas.length || empresas.length > 2 || empresas.some(e => !TK.test(e) || !catalogo.has(e))) errs.push('empresa'); if (!docs.length || docs.length > 12 || docs.some(d => !DOC.test(d))) errs.push('documentos'); if (!DIA.test(hasta || '')) errs.push('fecha'); if (errs.length) return { ok: false, errs };
+  return { ok: true, envia: { v: 1, tema, empresas: [...empresas].sort(), docs: [...new Set(docs)].sort(), hasta }, noLleva: ['tu pregunta con tus palabras', 'si tienes esta inversión', 'cantidades, saldos o cuentas', 'tu tesis', 'tus decisiones'], revela: 'El proveedor sabría que alguien preguntó por ' + empresas.join(' y ') + '.' };
+}
+// Segunda defensa, independiente de la primera: revisa los bytes antes de salir. permitido: las claves y valores exactos del paquete
+export function aduana(texto, privados = []) { let x; try { x = JSON.parse(texto); } catch { return { ok: false, por: 'formato' }; } const k = Object.keys(x).sort().join(); if (k !== 'docs,empresas,hasta,tema,v') return { ok: false, por: 'campos' }; if (texto.length > 2000) return { ok: false, por: 'largo' }; const l = texto.toLowerCase(); const p = privados.find(s => String(s).length >= 3 && l.includes(String(s).toLowerCase())); return p == null ? { ok: true } : { ok: false, por: 'privado' }; }

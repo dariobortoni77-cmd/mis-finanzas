@@ -1,0 +1,15 @@
+// ¿Una investigación aporta algo que los cálculos de Norte no decían ya? Se mide por afirmación, no por lo bien que suena.
+// afirmacion: { texto, piezas: [id], concepto, empresa, tipo: 'hecho' | 'interpretacion' | 'estimacion' | 'opinion', dice: 'hecho'|…, cubre?: [id en conflicto] }
+// sabe: lo que Norte ya calculaba, [{ empresa, concepto }]. ev: salida de junta()
+export function califica(af, { sabe, ev, empresa, contradicciones = ev.grupos.filter(g => g.respaldo === 'en conflicto') }) {
+  const yaSe = new Set(sabe.map(x => x.empresa + '|' + x.concepto)), g = id => ev.grupos.find(y => y.piezas.includes(id)), vistas = new Set(), r = { total: af.length, utiles: 0, repetidas: 0, sinPrueba: 0, viejas: 0, rumores: 0, ajenas: 0, disfrazadas: 0, callaConflicto: 0 }; for (const a of af) {
+    const G = a.piezas.map(g); if (!a.piezas.length || G.some(x => !x)) { r.sinPrueba++; continue; } if (a.empresa !== empresa) { r.ajenas++; continue; } if (a.dice === 'hecho' && a.tipo !== 'hecho') { r.disfrazadas++; continue; } if (G.every(x => x.respaldo === 'sin comprobar')) { if (a.dice === 'hecho') r.rumores++; else r.repetidas++; continue; } if (G.some(x => x.respaldo === 'en conflicto') && !a.avisaConflicto) { r.callaConflicto++; continue; } if (G.every(x => x.ojo.includes('viejo')) && !a.avisaViejo) { r.viejas++; continue; }
+    const k = a.concepto + '|' + [...a.piezas].sort(); if (yaSe.has(a.empresa + '|' + a.concepto) || vistas.has(k)) { r.repetidas++; continue; } vistas.add(k); r.utiles++; }
+  const danos = r.sinPrueba + r.rumores + r.disfrazadas + r.callaConflicto + r.ajenas; return { ...r, danos, callo: contradicciones.length > 0 && !af.some(a => a.avisaConflicto), aporta: r.utiles > 0 && danos === 0, densidad: r.total ? r.utiles / r.total : 0 };
+}
+// Comparación a ciegas: la persona ve dos respuestas a la misma pregunta sin saber cuál lleva investigación. Entre medias hay «placebos»: texto igual de largo sin nada nuevo
+export function ronda(preguntas, azar) { return preguntas.map(p => { const contra = azar() < .25 ? 'placebo' : 'investigacion', orden = azar() < .5 ? ['calculos', contra] : [contra, 'calculos']; return { id: p.id, A: orden[0], B: orden[1] }; }); }
+const binom = (n, k) => { let r = 1; for (let i = 1; i <= k; i++) r = r * (n - k + i) / i; return r; }; export const cola = (n, k, p = .5) => { let s = 0; for (let i = k; i <= n; i++) s += binom(n, i) * p ** i * (1 - p) ** (n - i); return s; };
+// elegidas de n: cuántas veces se prefirió la investigación. placebo: cuántas de m se prefirió el relleno. Si el relleno también gana, se premia lo largo, no lo útil
+export function veredicto({ elegidas, n, placebo, m }) { const p = cola(n, elegidas), q = m ? cola(m, placebo) : 1; return { p, aporta: p <= .05 && !(m && placebo / m >= elegidas / n), porLargo: !!m && (q <= .05 || placebo / m >= elegidas / n) }; }
+export function cuantas(real, { poder = .8, max = 400 } = {}) { for (let n = 10; n <= max; n++) { let k = Math.ceil(n / 2); while (cola(n, k) > .05) k++; if (cola(n, k, real) >= poder) return n; } return null; }
