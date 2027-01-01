@@ -142,22 +142,34 @@ export function periodo(s, { desde = null, hasta = todayStr(), cuentas = deInver
 
 // ---------- Porcentajes ----------
 // Simple (Dietz): resultado entre el capital que en promedio estuvo trabajando. Sirve con pocos precios; es una aproximación
+// Lo que entra un día trabaja desde ese día; lo que sale, hasta ese día. Así un aporte grande no reparte su ganancia entre el dinero que había antes
 const inicioDe = r => r.desde || (r.movs[0]?.d ?? r.hasta);
-export function capitalMedio(r) { if (r.antes == null) return null; const a = inicioDe(r), n = diffDays(a, r.hasta); return r.antes + sum(r.movs, m => m.v * (n > 0 ? Math.min(1, diffDays(m.d, r.hasta) / n) : 1)); }
+export function capitalMedio(r) { if (r.antes == null) return null; const a = inicioDe(r), n = diffDays(a, r.hasta); return r.antes + sum(r.movs, m => m.v * (n > 0 ? Math.min(1, (diffDays(m.d, r.hasta) + (m.v > 0 ? 1 : 0)) / n) : 1)); }
 export const simple = r => { const k = capitalMedio(r); return r.resultado == null || !(k > .005) ? null : r.resultado / k; };
+// Cuánto creció el dinero entre base y v, si el día d entró o salió neto. Con dinero nuevo se parte en dos: lo que ya había, hasta el momento del aporte
+// (al precio en que se compró ese día o al cierre), y todo junto desde ahí. Un retiro cuenta al cierre. null: no se puede medir
+export function tramo(s, { base, d, v, neto, cuentas, h, tol }) {
+  if (!(neto > 0)) return base > .005 ? { k: (v - neto) / base, mismoDia: false } : Math.abs(v - neto) <= .01 ? { k: 1, vacio: true } : null;
+  let previo = base > .005 ? antesDe(s, d, { cuentas, h, tol }) : 0; if (base > .005 && !(previo > 0)) previo = base; const pos = v / (previo + neto); return { k: (base > .005 ? previo / base : 1) * pos, mismoDia: Math.abs(pos - 1) > 1e-6 };
+}
+function antesDe(s, d, { cuentas, h, tol }) {
+  const en = new Set(cuentas), ayer = addDays(d, -1), b = C.balances(s, ayer), marca = new Map(); let v = sum(cuentas, id => b[id]);
+  for (const t of C.liveTx(s).filter(t => t.date === d && t.kind === 'compra' && t.qty > 0).sort((a, b) => a.ts - b.ts)) if (!marca.has(t.ticker)) { const f = t.cur === 'USD' ? t.fx || P.dolar(h, d, tol)?.p : 1; if (f) marca.set(t.ticker, (t.cur === 'USD' ? t.usd : t.amt) / t.qty * f); }
+  for (const p of Object.values(C.holdings(s, ayer))) { if (!en.has(p.acc) || Math.abs(p.qty) < 1e-8) continue; const m = marca.get(p.ticker) ?? unidad(s, h, p.ticker, d, tol)?.m; if (m == null) return null; v += p.qty * m; } return v;
+}
 // Ponderado por tiempo: cómo le fue a la inversión, sin que importe cuándo metiste dinero. Necesita el valor en cada fecha con aportes o retiros
 export function porTiempo(s, r, { h = P.historial(s), tol = r.tol } = {}) {
   if (!r.ok) return { pct: null, por: 'Faltan precios al principio o al final.', faltan: r.faltan }; const por = new Map(); for (const m of r.movs) por.set(m.d, (por.get(m.d) || 0) + m.v);
-  const fechas = [...por.keys()].filter(d => d < r.hasta).sort(), tramos = [], faltan = []; let base = r.antes, d0 = r.desde, edad = 0, k = 1;
-  const pasa = (d, v, f) => { if (base > .005) { const x = (v - f) / base; k *= x; tramos.push({ desde: d0, hasta: d, pct: x - 1 }); } else if (Math.abs(v - f) > .01 && tramos.length) k = NaN; base = v; d0 = d; };
+  const fechas = [...por.keys()].filter(d => d < r.hasta).sort(), tramos = [], faltan = []; let base = r.antes, d0 = r.desde, edad = 0, k = 1, junto = false;
+  const pasa = (d, v, f) => { const x = tramo(s, { base, d, v, neto: f, cuentas: r.cuentas, h, tol }); if (x && !x.vacio) { k *= x.k; junto ||= x.mismoDia; tramos.push({ desde: base > .005 ? d0 : d, hasta: d, pct: x.k - 1 }); } else if (!x && tramos.length) k = NaN; base = v; d0 = d; };
   for (const d of fechas) { const x = valor(s, d, { cuentas: r.cuentas, h, tol }); if (x.v == null) { faltan.push(...x.faltan); continue; } edad = Math.max(edad, x.edad); if (!faltan.length) pasa(d, x.v, por.get(d)); }
   if (faltan.length) return { pct: null, por: 'Falta el precio de algunos días en que entró o salió dinero.', faltan }; pasa(r.hasta, r.despues, por.get(r.hasta) || 0);
   if (!tramos.length || !Number.isFinite(k) || k < 0) return { pct: null, por: 'No hubo dinero invertido durante todo el periodo.', faltan: [] };
-  const dias = diffDays(tramos[0].desde, r.hasta); return { pct: k - 1, anual: dias >= 365 ? k ** (365 / dias) - 1 : null, dias, tramos, exacto: edad === 0, edad, firme: r.firme };
+  const dias = diffDays(tramos[0].desde, r.hasta); if (dias < 1) return { pct: null, por: 'Hace falta al menos un día.', faltan: [] }; return { pct: k - 1, anual: dias >= 365 ? k ** (365 / dias) - 1 : null, dias, tramos, exacto: edad === 0 && !junto, mismoDia: junto, edad, firme: r.firme };
 }
 // Ponderado por dinero (TIR): cómo te fue a ti, contando cuándo metiste y sacaste. Solo se anualiza con un año o más
 export function porDinero(r) {
-  if (!r.ok) return { pct: null, por: 'Faltan precios al principio o al final.' }; const a = inicioDe(r), fl = new Map(); const pon = (d, v) => fl.set(d, (fl.get(d) || 0) + v); pon(a, -r.antes); for (const m of r.movs) pon(m.d, -m.v); pon(r.hasta, r.despues);
+  if (!r.ok) return { pct: null, por: 'Faltan precios al principio o al final.' }; const a = inicioDe(r), fl = new Map(); const pon = (d, v) => fl.set(d, (fl.get(d) || 0) + v); pon(a, -r.antes); for (const m of r.movs) pon(m.v > 0 && m.d > a ? addDays(m.d, -1) : m.d, -m.v); pon(r.hasta, r.despues);
   const l = [...fl].filter(x => Math.abs(x[1]) > .005).sort((x, y) => (x[0] < y[0] ? -1 : 1)), dias = l.length ? diffDays(l[0][0], r.hasta) : 0; if (dias < 1) return { pct: null, por: 'Hace falta al menos un día.' };
   const t = tir(l); if (t == null) return { pct: null, por: 'Con estos movimientos no hay una sola tasa que los explique.' }; return { pct: (1 + t) ** (dias / 365) - 1, anual: dias >= 365 ? t : null, dias, firme: r.firme };
 }
@@ -188,8 +200,9 @@ export function apreciacion(h, tk, desde, hasta, tol = 7) {
   const propia = b.p / a.p - 1; if (a.c === 'MXN') return { ok: true, moneda: 'MXN', propia, dolar: null, pesos: propia, desde: a.d, hasta: b.d }; const f = P.dolar(h, desde, tol), g = P.dolar(h, hasta, tol), dolar = f && g && f.d !== g.d ? g.p / f.p - 1 : null;
   return { ok: true, moneda: 'USD', propia, dolar, pesos: dolar == null ? null : (1 + propia) * (1 + dolar) - 1, desde: a.d, hasta: b.d };
 }
-// Impuestos estimados, siempre aparte de los registrados. Sin tu tasa no hay estimación
-export const impuestosEstimados = (r, { ganancia = null, dividendos = null } = {}) => ({ estimado: true, ventas: ganancia == null || r.realizadaIncompleta ? null : r2(Math.max(0, r.realizada) * ganancia / 100), dividendos: dividendos == null ? null : r2(Math.max(0, r.dividendos * dividendos / 100 - r.retenciones)), registrados: r2(r.impuestos + r.retenciones), falta: [ganancia == null && 'tasa por ganancia', dividendos == null && 'tasa por dividendos', r.realizadaIncompleta && 'costo de lo vendido'].filter(Boolean) });
+// Impuestos estimados, siempre aparte de los registrados. Sin tu tasa, o con una imposible, no hay estimación
+const tasa = x => (typeof x === 'number' && x >= 0 && x <= 100 ? x : null);
+export const impuestosEstimados = (r, { ganancia: g0 = null, dividendos: d0 = null } = {}, ganancia = tasa(g0), dividendos = tasa(d0)) => ({ estimado: true, ventas: ganancia == null || r.realizadaIncompleta ? null : r2(Math.max(0, r.realizada) * ganancia / 100), dividendos: dividendos == null ? null : r2(Math.max(0, r.dividendos * dividendos / 100 - r.retenciones)), registrados: r2(r.impuestos + r.retenciones), falta: [ganancia == null && 'tasa por ganancia', dividendos == null && 'tasa por dividendos', r.realizadaIncompleta && 'costo de lo vendido'].filter(Boolean) });
 // Todo tu patrimonio: crecimiento, dinero que entró o salió e inversiones, por separado
 export function patrimonial(s, o = {}) {
   const r = periodo(s, { ...o, cuentas: deTodo(s) }), inv = r.ok ? r2(r.precio + r.dolar + r.sinSeparar) : null;

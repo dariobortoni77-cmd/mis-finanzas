@@ -80,18 +80,22 @@ export function serie(s, { desde = null, hasta = todayStr(), cuentas = M.deInver
   const r = M.periodo(s, { desde, hasta, cuentas, h, tol }), tks = new Set(C.liveTx(s).filter(t => t.ticker && cuentas.includes(t.acc)).map(t => t.ticker)), ini = desde || r.movs[0]?.d, out = []; if (!ini) return { puntos: [], exacto: true, saltados: 0 };
   const dias = [...new Set([...[...tks].flatMap(t => (h.precios[t] || []).map(x => x.d)), ...h.dolar.map(x => x.d), ini])].filter(d => d >= ini && d <= hasta).sort(); let i = 1, v0 = null, d0 = null, exacto = true, saltados = 0;
   for (const d of dias) { const x = M.valor(s, d, { cuentas, h, tol }); if (x.v == null) { saltados++; continue; }
-    if (v0 != null) { const f = r.movs.filter(m => m.d > d0 && m.d <= d), n = diffDays(d0, d), base = v0 + sum(f, m => m.v * diffDays(m.d, d) / n); if (f.some(m => m.d < d)) exacto = false; if (base > .005) i *= 1 + (x.v - v0 - sum(f, m => m.v)) / base; else if (v0 <= .005 && !out.some(p => p.v > .005)) out.length = 0; }
+    if (v0 != null) { const f = r.movs.filter(m => m.d > d0 && m.d <= d), n = diffDays(d0, d), otro = f.some(m => m.d < d), neto = sum(f, m => m.v), base = v0 + sum(f, m => m.v * Math.min(1, (diffDays(m.d, d) + (m.v > 0 ? 1 : 0)) / n)); if (otro) exacto = false; const y = v0 > .005 && !otro ? M.tramo(s, { base: v0, d, v: x.v, neto, cuentas, h, tol }) : null; if (y?.mismoDia) exacto = false; if (y) i *= y.k; else if (base > .005) i *= 1 + (x.v - v0 - neto) / base; else if (v0 <= .005 && !out.some(p => p.v > .005)) out.length = 0; }
     out.push({ d, i, v: x.v }); v0 = x.v; d0 = d; }
   return { puntos: out.filter((p, k) => p.v > .005 || k > 0), exacto, saltados };
 }
+// Tiempo entre dos días, en años. Con precios de lunes a viernes cuentan los días hábiles (252 al año): el fin de semana no mueve el precio. Si también los hay en fin de semana, 365
+const esFinde = d => [0, 6].includes(C.parseD(d).getDay());
+function reloj(puntos) { if (puntos.filter(p => esFinde(p.d)).length * 10 >= puntos.length) return (a, b) => diffDays(a, b) / 365; return (a, b) => { const n = diffDays(a, b), s = Math.floor(n / 7); let k = s * 5; for (let d = C.addDays(a, s * 7); d < b;) { d = C.addDays(d, 1); if (!esFinde(d)) k++; } return Math.max(k, 1) / 252; }; }
 // Sirve para cualquier serie [{ d, i }]: una cartera, una inversión o una estrategia simulada
 export function riesgo(puntos) {
-  const l = puntos.filter(p => p.i > 0), dias = l.length ? diffDays(l[0].d, l.at(-1).d) : 0, x = l.slice(1).map((p, k) => ({ r: Math.log(p.i / l[k].i), t: diffDays(l[k].d, p.d) / 365 })).filter(q => q.t > 0), notas = [], o = { cambios: x.length, dias, volatilidad: null, caida: null, notas };
+  const t = reloj(puntos), l = puntos.filter(p => p.i > 0), dias = l.length ? diffDays(l[0].d, l.at(-1).d) : 0, x = l.slice(1).map((p, k) => ({ r: Math.log(p.i / l[k].i), t: t(l[k].d, p.d), n: diffDays(l[k].d, p.d) })).filter(q => q.t > 0), notas = [], o = { cambios: x.length, dias, volatilidad: null, caida: null, notas };
   if (puntos.length && l.length < puntos.length) notas.push('Hubo un momento en que perdió todo su valor.');
   if (x.length >= MINIMO.cambios && dias >= MINIMO.dias) { const mu = sum(x, q => q.r) / sum(x, q => q.t); o.volatilidad = Math.sqrt(sum(x, q => (q.r - mu * q.t) ** 2 / q.t) / (x.length - 1)); } else notas.push(`Para medir cuánto sube y baja hacen falta ${MINIMO.cambios} cambios de precio en ${MINIMO.dias} días o más; hay ${x.length} en ${dias}.`);
-  if (l.length > 1) { let pico = l[0], peor = { pct: 0, pico: null, valle: null }; for (const p of l) { if (p.i >= pico.i) pico = p; else if (p.i / pico.i - 1 < peor.pct - 1e-12) peor = { pct: p.i / pico.i - 1, pico, valle: p }; }
-    const max = l.reduce((a, p) => (p.i > a.i ? p : a)), rec = peor.valle && l.find(p => p.d > peor.valle.d && p.i >= peor.pico.i); o.caida = peor.valle ? { pct: peor.pct, pico: peor.pico.d, valle: peor.valle.d, recuperada: rec?.d || null, diasBajando: diffDays(peor.pico.d, peor.valle.d), diasRecuperando: rec ? diffDays(peor.valle.d, rec.d) : null } : { pct: 0, pico: null, valle: null, recuperada: null, diasBajando: 0, diasRecuperando: null }; o.desdeMaximo = l.at(-1).i / max.i - 1; }
-  const hueco = Math.max(0, ...x.map(q => Math.round(q.t * 365))); o.hueco = hueco; if (hueco > 10) notas.push(`Hay hasta ${hueco} días seguidos sin precios: la caída real pudo ser mayor.`); return o;
+  const w = puntos.slice(puntos.findIndex(p => p.i > 0)).filter(p => p.i >= 0); // aquí sí cuenta haber llegado a cero
+  if (l.length && w.length > 1) { let pico = w[0], peor = { pct: 0, pico: null, valle: null }; for (const p of w) { if (p.i >= pico.i) pico = p; else if (p.i / pico.i - 1 < peor.pct - 1e-12) peor = { pct: p.i / pico.i - 1, pico, valle: p }; }
+    const max = l.reduce((a, p) => (p.i > a.i ? p : a)), rec = peor.valle && w.find(p => p.d > peor.valle.d && p.i >= peor.pico.i); o.caida = peor.valle ? { pct: peor.pct, pico: peor.pico.d, valle: peor.valle.d, recuperada: rec?.d || null, diasBajando: diffDays(peor.pico.d, peor.valle.d), diasRecuperando: rec ? diffDays(peor.valle.d, rec.d) : null } : { pct: 0, pico: null, valle: null, recuperada: null, diasBajando: 0, diasRecuperando: null }; o.desdeMaximo = w.at(-1).i / max.i - 1; }
+  const hueco = Math.max(0, ...x.map(q => q.n)); o.hueco = hueco; if (hueco > 10) notas.push(`Hay hasta ${hueco} días seguidos sin precios: la caída real pudo ser mayor.`); return o;
 }
 
 // ---------- Liquidez ----------
@@ -108,6 +112,8 @@ export function liquidez(s, { asOf = todayStr(), cuentas = M.deTodo(s) } = {}) {
 export const resumen = s => { const pos = posiciones(s); return { pos, total: pos.total, patrimonio: pos.patrimonio, diversificacion: diversificacion(s, pos), exposicion: exposicion(s, pos), liquidez: liquidez(s) }; };
 export function simula(s0, d) {
   const antes = resumen(s0), fin = (s, x = {}) => ({ errs: [], notas: [], comision: 0, impuesto: 0, ganancia: null, ...x, antes, despues: resumen(s), copia: s }), mal = (...errs) => ({ errs, antes });
+  // Una comisión negativa o una tasa imposible regalaría dinero en la simulación
+  const malos = [['comisionPct', x => x >= 0 && x < 100, 'La comisión debe estar entre 0 y 100%.'], ['tasa', x => x >= 0 && x <= 100, 'El impuesto debe estar entre 0 y 100%.'], ['monto', x => x > 0 && Number.isFinite(x), 'Escribe un monto mayor a cero.'], ['qty', x => x > 0 && Number.isFinite(x), 'Escribe una cantidad mayor a cero.']].filter(([k, ok]) => d[k] != null && !(typeof d[k] === 'number' && ok(d[k]))).map(q => q[2]); if (malos.length) return mal(...malos);
   if (d.tipo === 'mantener') return fin(D.clone(s0)); const tk = (d.ticker || '').trim().toUpperCase();
   if (d.tipo === 'compra') { const ya = C.heldAll(C.holdings(s0), tk), u = ya ? ya.value / ya.qty : null, x = D.apply(s0, { type: ya ? 'incrementar' : 'comprar', ticker: tk, amt: d.monto ?? (u ? d.qty * u * (1 + (d.comisionPct || 0) / 100) : 0), from: d.cuenta, feePct: d.comisionPct || 0, kind: d.clase, usd: d.usd, name: d.nombre, top: d.top }); return x.errs.length ? mal(...x.errs) : fin(x.s, { comision: x.fee, notas: x.notes }); }
   if (!['venta', 'ventaTotal'].includes(d.tipo)) return mal('Elige qué quieres simular.');
@@ -124,6 +130,7 @@ export function simula(s0, d) {
 // Tus supuestos, no un pronóstico. x: { mercado: -20, dolar: -10, porTicker: { AAA: -40 }, porTipo: { cripto: -60 }, porEmpresa: { AAA: -30 } } en por ciento
 // Gana lo más específico: ticker, tipo, mercado. porEmpresa también baja los ETFs que la tengan, según su peso. Para el escenario severo de la app: riesgo.js (stress)
 export function sacude(s, x, pos = posiciones(s)) {
+  const nums = [x.mercado, x.dolar, ...['porTicker', 'porTipo', 'porEmpresa'].flatMap(k => Object.values(x[k] || {}))].filter(n => n != null); if (nums.some(n => typeof n !== 'number' || !Number.isFinite(n))) return { supuesto: true, errs: ['Escribe porcentajes válidos.'], despues: null, cambio: null, filas: [], notas: [] };
   const c = n => Math.max(-1, (n || 0) / 100), fx = c(x.dolar), filas = [], notas = []; let despues = pos.efectivoMxn, peor = pos.efectivoMxn;
   for (const p of pos.agregadas) { if (p.valor == null) continue; const q = metaOf(s, p.ticker), en = p.moneda === 'USD' || q.usd === true, duda = !en && !p.efectivo && q.usd == null && fx !== 0;
     let k = p.efectivo ? 0 : x.porTicker?.[p.ticker] != null ? c(x.porTicker[p.ticker]) : q.kind && x.porTipo?.[q.kind] != null ? c(x.porTipo[q.kind]) : c(x.mercado); if (!p.efectivo && x.porEmpresa && x.porTicker?.[p.ticker] == null) { if (!esFondo(s, p.ticker)) k = x.porEmpresa[p.ticker] != null ? c(x.porEmpresa[p.ticker]) : k; else { const a = abre(s, p.ticker); for (const [t, n] of Object.entries(x.porEmpresa)) k += (a.lista.get(t) || 0) * (c(n) - k); } }

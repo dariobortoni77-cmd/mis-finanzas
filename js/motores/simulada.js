@@ -11,7 +11,7 @@ export const COSTOS = { comisionPct: 0, cambioPct: 0, enteros: false };
 
 export function nueva({ fecha, efectivo = 0, efectivoUsd = 0, fx = null, posiciones = [], costos = {} }) {
   const s = C.emptyState(); s.setupDone = true; s.created = fecha; s.accounts.push({ id: FUERA, name: 'Fuera', type: 'debito', block: 'cotidiano' }, { id: CUENTA, name: 'Cartera', type: 'inversion', block: 'patrimonio' });
-  const v = { s, seq: 0, fecha, costos: { ...COSTOS, ...costos }, avisos: [], noCubierto: 0 }; if (efectivo) pon(v, { kind: 'transfer', sub: 'inversion', acc: FUERA, to: CUENTA, amt: efectivo, date: fecha });
+  const v = { s, seq: 0, fecha, costos: { ...COSTOS, ...costos }, avisos: [], noCubierto: 0, espera: [] }; if (efectivo) pon(v, { kind: 'transfer', sub: 'inversion', acc: FUERA, to: CUENTA, amt: efectivo, date: fecha });
   for (const p of posiciones) alta(v, p); if (efectivoUsd > 0) alta(v, { ticker: CASH_USD, qty: efectivoUsd, precio: 1, cur: 'USD', fx }); return v;
 }
 function alta(v, { ticker, qty, precio, cur = 'MXN', fx }) { if (!(qty > 0) || !(precio > 0) || (cur === 'USD' && !(fx > 0))) throw new Error(`Faltan datos para empezar con ${ticker}.`); const usd = qty * precio, m = r2(usd * (cur === 'USD' ? fx : 1)); pon(v, { kind: 'posicion', acc: CUENTA, ticker, qty, cost: m, valIni: m, date: v.fecha, ...(cur === 'USD' ? { cur, costUSD: usd, valIniUSD: usd, fx } : {}) }); }
@@ -41,10 +41,18 @@ export function vende(v, o) {
 }
 // Dinero que entra de fuera. politica: 'efectivo' (se queda ahí) o 'proporcional' (se reparte entre lo que ya hay)
 export function aporta(v, { fecha, monto, politica = 'efectivo', h = null }) {
-  pon(v, { kind: 'transfer', sub: 'inversion', acc: FUERA, to: CUENTA, amt: monto, date: fecha }); if (politica !== 'proporcional') return { ok: true }; const l = conPrecio(v, h, fecha); if (!l?.length) { if (l === null) v.avisos.push({ tipo: 'sinPrecio', fecha, texto: 'Un aporte se quedó en efectivo: faltaba un precio ese día.' }); return { ok: true }; }
-  const t = sum(l, x => x.v); for (const x of l) compra(v, { fecha, ticker: x.ticker, precio: x.precio, cur: x.cur, fx: x.fx, monto: Math.min(monto * x.v / t, caja(v).mxn) }); return { ok: true };
+  pon(v, { kind: 'transfer', sub: 'inversion', acc: FUERA, to: CUENTA, amt: monto, date: fecha }); if (politica === 'proporcional') { v.espera.push({ fecha, monto }); alDia(v, h, fecha); } return { ok: true };
 }
-function conPrecio(v, h, d, tol = 7) { const f = P.dolar(h, d, tol)?.p, out = []; for (const p of titulos(v)) { const x = P.precio(h, p.ticker, d, tol); if (!x || (x.c === 'USD' && !f) || x.c !== p.cur) return null; out.push({ ticker: p.ticker, qty: p.qty, precio: x.p, cur: x.c, fx: f, v: p.qty * x.p * (x.c === 'USD' ? f : 1) }); } return out; }
+// Reparte los aportes que esperan, con precios del día del aporte o del primero que llegue después. Comprar con uno anterior sería usar un precio que ya no existía
+export const ESPERA = 10;
+export function alDia(v, h, hasta) {
+  for (const p of [...v.espera]) {
+    const quita = () => { v.espera = v.espera.filter(x => x !== p); }, ts = titulos(v); if (!ts.length) { quita(); continue; } const dias = ts.map(x => h.precios[x.ticker]?.find(r => r.d >= p.fecha)?.d); let d = dias.every(Boolean) ? dias.sort().at(-1) : null; if (d && d < v.fecha) d = v.fecha; const tope = C.addDays(p.fecha, ESPERA);
+    if (!d || d > hasta || d > tope) { if ((d && d > tope) || hasta > tope) { quita(); v.avisos.push({ tipo: 'sinPrecio', fecha: p.fecha, texto: 'Un aporte se quedó en efectivo: faltaba un precio de esos días.' }); } continue; }
+    quita(); const l = conPrecio(v, h, d); if (!l?.length) { v.avisos.push({ tipo: 'sinPrecio', fecha: p.fecha, texto: 'Un aporte se quedó en efectivo: faltaba un precio de esos días.' }); continue; } const t = sum(l, x => x.v); for (const x of l) compra(v, { fecha: d, ticker: x.ticker, precio: x.precio, cur: x.cur, fx: x.fx, monto: Math.min(p.monto * x.v / t, caja(v).mxn) });
+  }
+}
+function conPrecio(v, h, d, tol = 7) { const f = P.dolar(h, d, tol)?.p, out = []; for (const p of titulos(v)) { const x = P.precio(h, p.ticker, d, tol, p.cur); if (!x || (x.c === 'USD' && !f)) return null; out.push({ ticker: p.ticker, qty: p.qty, precio: x.p, cur: x.c, fx: f, v: p.qty * x.p * (x.c === 'USD' ? f : 1) }); } return out; }
 // Dinero que sale: primero pesos, luego dólares y, si no alcanza, vende de todo en la misma proporción. Lo que no se pueda cubrir queda dicho
 export function retira(v, { fecha, monto, h }) {
   const e = v.costos.cambioPct / 100, k = v.costos.comisionPct / 100, falta = () => monto - caja(v).mxn, f = P.dolar(h, fecha, 7)?.p;
