@@ -145,10 +145,19 @@ const cierraCfg = (k, o) => {
   return l.length ? l.map(([, v]) => v).sort((a, b) => String(a.date || a.at || '').localeCompare(String(b.date || b.at || '')) || (canon(a) < canon(b) ? -1 : 1)) : null;
 };
 // Ruido: fotos, borradores y registros internos. Se unen igual que siempre, sin anotar choques
-const CALLA = /^(choque:|campos$|cierre:|fijo:|riskDraft$|simRate$|refsBefore$|wiped$|moneySeen$|hallazgos$|revisionLuego$|pasoLuego$|ajustesVistos$|saldos:|estado:|meta:|aviso:|calendario$)/;
-export const CON_HORA = k => !/^(choque:|campos$|cierre:|refsBefore$|wiped$)/.test(k);
+const CALLA = /^(choque:|px:|pxr:|campos$|cierre:|fijo:|riskDraft$|simRate$|refsBefore$|wiped$|moneySeen$|hallazgos$|revisionLuego$|pasoLuego$|ajustesVistos$|saldos:|estado:|meta:|aviso:|calendario$)/;
+export const CON_HORA = k => !/^(choque:|px:|pxr:|campos$|cierre:|refsBefore$|wiped$)/.test(k);
+// Precios guardados (motores/precios.js). No gana lo último que se escribió, sino el cierre más cercano a fin de mes; los recientes se juntan por día.
+// Si queda un valor distinto al del más nuevo, sube la hora: así una versión anterior lo acepta y no se lo regresan sin fin
+export const RECIENTES = 12;
+function unePrecio(k, x, y) {
+  const mayor = (a, b) => (canon(a) > canon(b) ? a : b), a = x.v, b = y.v, nuevo = (x.upd || 0) === (y.upd || 0) ? mayor(x, y) : (x.upd || 0) > (y.upd || 0) ? x : y; if (!a || !b) return a ? x : b ? y : nuevo; let v;
+  if (k.startsWith('pxr:')) { const m = new Map(); for (const [o, l] of [[x, a.l], [y, b.l]]) for (const r of l || []) { const q = m.get(r[0]); m.set(r[0], !q ? { o, r } : canon(q.r) === canon(r) ? q : (q.o.upd || 0) === (o.upd || 0) ? { o, r: mayor(q.r, r) } : (q.o.upd || 0) > (o.upd || 0) ? q : { o, r }); } v = { l: [...m.values()].map(q => q.r).sort((p, q) => (p[0] < q[0] ? -1 : 1)).slice(-RECIENTES) }; }
+  else { const ma = a.m || 0, mb = b.m || 0, g = ma !== mb ? (ma > mb ? a : b) : a.d !== b.d ? (a.d > b.d ? a : b) : nuevo.v, w = [...new Map([...(a.was || []), ...(b.was || [])].map(r => [canon(r), r])).values()].sort((p, q) => (canon(p) < canon(q) ? -1 : 1)); v = { ...g, ...(w.length ? { was: w } : {}) }; }
+  const upd = Math.max(x.upd || 0, y.upd || 0), igual = canon(v) === canon(nuevo.v); return { ...nuevo, v, upd: igual ? upd : upd + 1 };
+}
 export function uneCfg(k, x, y, { antes, piso = 0, fin = piso + 5000, anota = null }) {
-  if (canon(x) === canon(y)) return x; if (!CON_HORA(k) || (!x.fu && !y.fu) || (piso && !y.fu)) return antes(x, y);
+  if (canon(x) === canon(y)) return x; if (/^pxr?:/.test(k) && !piso) return unePrecio(k, x, y); if (!CON_HORA(k) || (!x.fu && !y.fu) || (piso && !y.fu)) return antes(x, y);
   const a = abreCfg(k, x), b = abreCfg(k, y); if (('=' in a) !== ('=' in b)) return antes(x, y);
   const u = une('cfg', a, b, { antes: (p, q) => (antes(x, y) === x ? p : q), piso, fin, anota: !anota || CALLA.test(k) || (k === 'infl' && x.v?.pct === y.v?.pct) ? null : (g, gana, pierde, at, clave) => anota(g, gana, pierde, at, clave, { fecha: g === '=' ? (canon(pierde ?? null) === canon(x.v ?? null) ? x : y).date || null : null }) }), m = antes(x, y);
   const date = [x, y].filter(z => (z.date || '') > '').map(z => z.date).sort(), igual = canon(x.v ?? null) === canon(y.v ?? null);

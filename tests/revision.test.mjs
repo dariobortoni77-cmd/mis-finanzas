@@ -9,6 +9,7 @@ import * as P from '../js/reparto.js';
 import * as I from '../js/insights.js';
 import * as O from '../js/optimizador.js';
 import { merge, keepHistory } from '../js/sync.js';
+import { reloj } from './apoyo/anio.mjs'; reloj('2026-12-29'); // fecha fija: el día 1 la renta del mes anterior aparece vencida
 
 let ok = 0, bad = 0;
 const test = (n, f) => { try { f(); ok++; } catch (e) { bad++; console.log('✗', n, '\n  ', e.message.split('\n').slice(0, 12).join('\n   ')); } };

@@ -402,11 +402,13 @@ export function distributable(s, asOf = todayStr(), as = null) {
   }
   const m = cands.reduce((a, b) => (b.margin < a.margin ? b : a));
   const taxSet = cfg(s, 'taxReserve') != null, tax = cfg(s, 'taxReserve') || 0;
-  const margin = r2(m.margin - tax - planned);              // rendimiento realizado por encima de lo protegido
+  // Un interés o dividendo que quizá se anotó dos veces no se ofrece para gastar: si era uno solo, ese dinero no existe
+  const dobles = C.repetidos(s, asOf).filter(x => isPat(accById(s, x.acc))), doble = sum(dobles, x => x.dudoso || 0);
+  const margin = r2(m.margin - tax - planned - doble);              // rendimiento realizado por encima de lo protegido
   const free = r2(margin - res.left);
   // Emergencia, compromisos y oportunidades ya tienen destino: no se ofrecen otra vez para disfrutar
   const aside = C.setAside(s, asOf), busy = aside.patTotal, firm = r2(aside.pat.emergencia + aside.pat.compromiso);
-  const cash = r2(liquid - planned - res.left - busy);
+  const cash = r2(liquid - planned - res.left - busy - sum(dobles, x => (x.cur === 'MXN' ? x.dudoso : 0)));
   Object.assign(out, {
     basis: m.basis, protected: m.protected, base: m.base, index: m.index, surplus: m.surplus, unrealized: m.unreal, unclassified: m.adj, tax, margin, aside: busy, asideBy: aside, usedRef: m.ref || null,
     available: pos(Math.min(free, cash)), cappedByCash: free > 0 && cash < free,
@@ -422,10 +424,12 @@ export function distributable(s, asOf = todayStr(), as = null) {
     ...(m.old ? [['Ventas con ganancia anterior desconocida', -m.old]] : []),
     ...(m.adj ? [['Ajustes sin clasificar', -m.adj]] : []),
     ...(tax ? [['Impuestos que quieres apartar', -tax]] : []),
+    ...(doble ? [['Cobros idénticos por aclarar', -doble]] : []),
     ...(planned ? [['Retiros registrados con fecha futura', -planned]] : []),
     ...(res.left ? [['Ya reservado para disfrutar', -res.left]] : [])
   ];
   if (busy > 0) limits.push(`$${busy.toLocaleString('es-MX')} de tu efectivo ya están apartados para emergencias, compromisos u oportunidades: no se cuentan aquí.`);
+  if (dobles.length) limits.push(`Hay ${dobles.length === 1 ? 'un interés, dividendo o retiro idéntico a otro' : `${dobles.length} intereses, dividendos o retiros idénticos a otros`} del mismo día. Hasta saber si son distintos, su ganancia no se cuenta aquí.`);
   if (m.ref) limits.push('Cambiaste tu capital de referencia hace menos de 7 días: mientras tanto cuenta también la anterior.');
   if (!as && mode !== protectChoice(s)) limits.push('Elegiste proteger solo los pesos: aplica 7 días después de elegirlo.');
   if (!histKnown) limits.push(`Tu capital histórico es desconocido: el cálculo se mide contra ${ref ? 'la referencia que elegiste' : 'lo que sí se conoce'} y no demuestra cuánto has ganado en total.`);

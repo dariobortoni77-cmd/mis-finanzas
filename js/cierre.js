@@ -17,13 +17,13 @@ import { paso } from './paso.js';
 const { r2, todayStr, addDays, diffDays } = C, pos = n => Math.max(0, n), sum = (l, f = x => x) => r2(l.reduce((t, x) => t + (f(x) || 0), 0));
 const YMD = /^\d{4}-\d\d-\d\d$/, MIO = ['cotidiano', 'ahorro', 'patrimonio'], pesos = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('es-MX', { maximumFractionDigits: 0 });
 // Las mismas cuentas que forman tu patrimonio neto: también una tarjeta tuya que usas para el negocio
-const esMia = a => MIO.includes(a.block) || a.type === 'credito' && !C.delNegocio(a);
+export const esMia = a => MIO.includes(a.block) || a.type === 'credito' && !C.delNegocio(a);
 export const MAXIMO = 31; // días: una foto más vieja ya no describe "la semana"
 
 // ---------- Foto ----------
 export function foto(s, asOf = todayStr()) {
   const mias = new Set(s.accounts.filter(esMia).map(a => a.id)), bal = C.balances(s, asOf), h = Object.values(C.holdings(s, asOf)).filter(p => mias.has(p.acc)), pat = new Set(s.accounts.filter(a => a.block === 'patrimonio').map(a => a.id));
-  return { date: asOf, neto: C.blockTotals(s, asOf).neto, caja: r2(sum([...mias], id => bal[id])), inv: sum(h.filter(p => p.qty), p => p.value ?? p.cost), capital: C.patrimony(s, asOf).value, pos: Object.fromEntries(h.filter(p => p.qty || p.usd.any).map(p => [p.key, { q: p.qty, v: r2(p.value ?? p.cost), p: p.price, d: p.priceDate, ...(p.usd.any ? { fx: p.usd.sinceFx ?? null } : p.cur === 'USD' && p.ticker !== C.CASH_USD ? { us: 1 } : { fx: 0 }), a: pat.has(p.acc) ? 1 : 0 }])), usd: s.fx.USD?.rate ?? null };
+  return { date: asOf, neto: C.blockTotals(s, asOf).neto, caja: r2(sum([...mias], id => bal[id])), inv: sum(h.filter(p => p.qty), p => p.value ?? p.cost), capital: C.patrimony(s, asOf).value, pos: Object.fromEntries(h.filter(p => p.qty || p.usd.any).map(p => [p.key, { q: p.qty, v: r2(p.value ?? p.cost), p: p.price, d: p.priceDate, ...(p.usd.any ? { fx: p.usd.sinceFx ?? null } : p.cur === 'USD' && p.ticker !== C.CASH_USD ? { us: 1 } : { fx: 0 }), a: pat.has(p.acc) ? 1 : 0 }])), usd: s.fx.USD?.rate ?? null, ...(s.fx.USD?.date ? { ud: s.fx.USD.date } : {}) };
 }
 export const fotos = s => Object.entries(s.wealth?.cfg || {}).filter(([k, x]) => k.startsWith('cierre:') && x?.v?.date && YMD.test(x.v.date)).map(([, x]) => x.v).sort((a, b) => a.date.localeCompare(b.date));
 export const guarda = (s, asOf = todayStr()) => { const k = 'cierre:' + asOf, was = R.cfg(s, k); R.setCfg(s, k, foto(s, asOf), asOf); return () => R.setCfg(s, k, was, asOf); };
