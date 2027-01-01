@@ -26,13 +26,16 @@ Hay **una sola salida** hacia cualquier proveedor, sea del puerto que sea, inclu
 La tarifa la declara quien leyó las condiciones del proveedor. El código no puede comprobar que sea cierta: el tope real también debe fijarse en la cuenta del proveedor.
 
 ## Privacidad (`privacidad.js`)
-- Las peticiones se arman con listas cerradas: tipo de dato, identificador de mercado, fecha y tarea. No viaja texto libre.
+- **Cada solicitud se construye campo por campo en `solicitud()`**, con la lista cerrada `CAMPOS`: `datos` lleva `que, id, dia, desde`; `noticias`, `id, desde`; `ia`, `tarea` y `documentos` con `id` y `texto`. Un campo de más detiene todo antes de llamar. Saldos, movimientos, notas, cantidades y motivos no tienen dónde viajar: la comparación con lo tuyo se hace en el aparato.
+- Un documento viaja numerado (`d1`, `d2`); su nombre en el aparato no sale.
+- Un identificador se acepta si tiene forma de clave de mercado, es un ISIN con verificador correcto o una serie del banco central. No sale si contiene una cifra tuya ni si falta en `catalogo()`, cuando se da esa lista.
 - Un documento solo llega a una IA si está marcado como público, si su proveedor tiene el permiso `enviarIA` y si no contiene correos, teléfonos, cuentas, tarjetas, RFC o CURP, frases como "mi saldo", ni lo que entregue `privado()`. **Sin `privado()` no se envía nada.** `deEstado(s)` saca de la app los nombres, las notas, las razones del diario y las cifras.
-- Las cifras se reconocen con o sin centavos, redondeadas al peso, con los dígitos separados o con caracteres invisibles. De una nota larga bastan cinco palabras seguidas.
+- Las cifras se reconocen exactas, redondeadas o recortadas: `48,213.6`, `48.2 mil`, `48.2k`, `48 mil 213`, `1.25 millones`, "cuarenta y ocho mil doscientos trece", "forty-eight thousand", dictadas dígito por dígito, con los dígitos separados o con caracteres invisibles (`cantidades.js`, español e inglés). Bastan cuatro cifras significativas; con tres, solo si es dinero, está abreviada o en letras, y es de mil o más. De una nota larga bastan cinco palabras seguidas.
+- ISIN y LEI (con verificador correcto), CIK y folios de la SEC no se toman por cuenta ni teléfono. Un número suelto de diez dígitos sí. Si uno público coincide con un dato tuyo, se detiene igual.
 - Lo bloqueado solo pasa con una autorización para **ese contenido exacto, ese proveedor y hasta una fecha**: `autorizaciones: [{ proveedor, huella, hasta }]`. `ia.revisaEnvio` da la huella y el motivo, sin repetir el dato.
 - Lo que calcula Norte no se guarda en un almacén externo.
 
-La revisión de texto es una segunda barrera y no reconoce todo: un nombre de una sola palabra, una cifra con menos de cuatro dígitos significativos, una paráfrasis o un número escrito con letras pasan. Al revés, un número público de diez dígitos se toma por teléfono y se bloquea. Preguntar por una clave de mercado revela que te interesa.
+La revisión de texto es una segunda barrera y no reconoce todo: un nombre de una sola palabra, una paráfrasis, una cifra con una o dos cifras claras ("casi 50 mil"), otro idioma o una cuenta que hay que sumar pasan. Al revés, una cifra pública que coincida con una tuya redondeada se bloquea, y un número público de diez dígitos se toma por teléfono y se bloquea. Preguntar por una clave de mercado revela que te interesa. Pedir solo lo que tienes ya dice qué tienes, y un `desde` igual a tu fecha de compra también: conviene pedir una lista amplia con fechas parejas.
 
 ## Fuentes y contradicciones
 - `fuente.clase`: `oficial`, `secundaria` o `no_verificada`, que es lo que vale si no se dice nada. Oficial exige autoridad y una lista de qué: un banco central lo es de su tipo de cambio, no del precio de una acción.
@@ -47,6 +50,8 @@ Original → dato → cálculo → estimación. Se pasa a `monta` con `traza` y 
 
 - Un dato se **compara con su original** al registrarlo: cifra, unidad, fecha, entidad y periodo, todos del mismo renglón. Si contradice, no entra. Lo que no se pudo comparar queda en `sin` y se hereda.
 - **No se le cree al adaptador.** Entrega `{ filas, crudo }` y `ubica(crudo)` busca por su cuenta el renglón con esa fecha y un campo que se llame como un precio. Si dice otra cifra, moneda o inversión, se rechaza todo. Si no se encuentra, o no hay `crudo`, queda sin confirmar. Si la fuente usa otro nombre, se declara en `simbolos`.
+- **Precios contradictorios.** Si el original da dos cifras para la misma entidad, día, moneda y clase, no se escoge: la fila no se entrega, queda en `ambiguas` con todos los valores, entra a la traza como discrepancia y el resto de esa serie queda `incompleto`, sin confirmar. Si no queda nada, el estado es `en_conflicto`. Registrar a mano un dato de un original así tampoco lo confirma.
+- **Clases de precio.** `claseDeCampo` separa cierre, ajustado, último, genérico y otros (apertura, máximo, mínimo, promedio, cierre anterior), por el nombre del campo, de lo que lo contiene, de un renglón que dice qué es o de la marca `adjusted`. El adaptador declara `precio: 'cierre'` o `'ajustado'`. Si entrega otra clase se rechaza; si no la declara o el original no la dice, queda con reserva. Dos clases no se comparan entre sí ni se mezclan en un cálculo.
 - Un dato viejo, incompleto, provisional o que solo dice una fuente lleva esa reserva en la traza. Una fuente oficial se basta sola, pero solo en lo suyo.
 - Una cifra leída de un texto nunca queda confirmada sola, aunque la cita exista.
 - No se acepta nada publicado ni recibido después del corte, ni recibido antes de publicarse.
@@ -79,22 +84,22 @@ Medición con las alteraciones de cada frase:
 La rechazada es "We expect capital expenditures to increase": la acción no está seguida en la cita. Estas cifras no miden frases nuevas; eso lo hace la auditoría con un conjunto que no se ha visto.
 
 ## Uniones (`puente.js`)
-- `aHistorial`: respuestas del puerto → historial para `js/motores/`. Cada precio lleva su origen, el día en que se supo, su estado, su clase y su evidencia. No escribe en la app.
-- Una serie descargada hoy **se supo hoy**, así que no sirve para simular el pasado. `historico: true` lo permite con un aviso, porque podría traer correcciones posteriores.
+- `aHistorial`: respuestas del puerto → historial para `js/motores/`. Cada precio lleva su día (`d`), publicación (`pub`), disponibilidad (`disp`), el día en que de verdad llegó (`k`), su origen, estado, clase de fuente y evidencia. Las cuatro fechas deben ir en orden o la respuesta se rechaza. Solo entran cierres declarados como tales; lo demás queda en `fuera` con su motivo. `eventos` pasa lo que confirmaste sobre saltos de precio. No escribe en la app.
+- Una serie descargada hoy **se supo hoy**: Norte no puede ejecutar hacia atrás con ella. `historico: true` la marca como `simulacion`, solo para el laboratorio; todas las funciones del Portafolio Norte la rechazan.
 - `deProveedor`: envuelve un proveedor con el contrato de `js/mercado/proveedores.js`. Entrega la respuesta original para que el puerto busque ahí cada dato.
 
 ## Pruebas
 ```bash
-node --test tests/base.test.mjs tests/base-auditoria.test.mjs tests/ficha.test.mjs
+node --test tests/base.test.mjs tests/base-limites.test.mjs tests/base-auditoria.test.mjs tests/ficha.test.mjs
 ```
 
-`tests/base-auditoria.test.mjs` tiene una prueba por hallazgo (X1–X3, Y1–Y8, Z1–Z5 y, de la segunda verificación, P1–P5). `tests/datos/fichas-auditoria.txt` conserva los 60 casos de la auditoría.
+`tests/base-auditoria.test.mjs` tiene una prueba por hallazgo (X1–X3, Y1–Y8, Z1–Z5 y, de la segunda verificación, P1–P5). `tests/datos/fichas-auditoria.txt` conserva los 60 casos de la auditoría. `tests/base-limites.test.mjs` cubre cantidades, identificadores públicos, solicitudes, precios contradictorios, clases de precio y fechas.
 
 ## Límites conocidos
 - Confirmada quiere decir que la cita lo dice, no que sea verdad. Una ironía, o un párrafo anterior que cambie el sentido, no se detecta.
 - La ficha cubre español e inglés y prefiere dudar: cerca de 2 de cada 3 correctas de la auditoría quedan sin confirmar.
 - Las noticias sueltas no se registran en la traza; los documentos que lee la IA sí, si traen fecha y cuándo se recibieron.
-- `ubica` entiende renglones con fecha y precio. Una respuesta por columnas (`{ t: [], c: [] }`), fechas mes/día/año o una hora que cae en días distintos según la zona quedan sin confirmar. Si hay cierre y cierre ajustado, acepta cualquiera de los dos.
+- `ubica` entiende renglones con fecha y precio. Una respuesta por columnas (`{ t: [], c: [] }`), fechas mes/día/año o una hora que cae en días distintos según la zona quedan sin confirmar. Un nombre de campo que no conoce no se usa. La clase de precio la declara quien leyó las condiciones: si el original solo dice `c` y en realidad está ajustado, no se nota.
 - Las pausas y detenciones viven en memoria. Los cupos y el gasto dependen del libro.
 - Ningún proveedor, modelo ni almacén real se ha probado.
 - Ninguna pantalla ni recomendación llama todavía a `sustenta`. Al conectar la base, toda recomendación debe pasar por ahí.
