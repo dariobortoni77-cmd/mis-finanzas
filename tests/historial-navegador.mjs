@@ -1,10 +1,10 @@
-// En Chromium: la app publicada, con el registro de precios enganchado SOLO en esta prueba, escribe, se cierra sin internet, pasa por la versión sin enganche y vuelve. Y el archivo del recolector, cifrado en el aparato. Datos inventados.
-// Uso: node tests/historial-navegador.mjs. No prueba Safari ni iOS. app.js no se modifica: el enganche se pone al servirlo.
+// En Chromium: la app escribe precios, se cierra sin internet, pasa por una versión sin registro y vuelve. Y el archivo del recolector, cifrado en el aparato. Datos inventados.
+// Uso: node tests/historial-navegador.mjs. No prueba Safari ni iOS.
 import assert from 'node:assert/strict'; import { createRequire } from 'node:module'; import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import * as C from '../js/core.js';
 const { chromium } = createRequire(import.meta.url)('playwright'), raiz = new URL('..', import.meta.url).pathname, TIPO = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json' }; let puesto = true;
-// Las dos líneas de docs/historial-precios.md
-const engancha = t => { const a = "import * as C from './core.js';", b = 'if (!fromSync) { try { C.stampChanges('; assert.ok(t.includes(a) && t.split(b).length === 2, 'app.js cambió: revisa el enganche'); return t.replace(a, a + "\nimport { alGuardar } from './motores/precios.js';").replace(b, "if (!fromSync) { alGuardar(S, localStorage.getItem('mf-dev-v1')); try { C.stampChanges("); };
-const srv = http.createServer((q, r) => { const f = path.join(raiz, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': TIPO[path.extname(f)] || 'application/octet-stream' }); r.end(puesto && q.url.split('?')[0] === '/js/app.js' ? engancha(fs.readFileSync(f, 'utf8')) : fs.readFileSync(f)); });
+// La app ya registra lo que escribes. La versión anterior se imita quitando esa llamada al servirla
+const sinRegistro = t => { const a = 'anotaEscritos(prevJSON, S, miDispositivo());'; assert.equal(t.split(a).length, 2, 'app.js cambió: revisa la llamada'); return t.replace(a, ''); };
+const srv = http.createServer((q, r) => { const f = path.join(raiz, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': TIPO[path.extname(f)] || 'application/octet-stream' }); r.end(!puesto && q.url.split('?')[0] === '/js/app.js' ? sinRegistro(fs.readFileSync(f, 'utf8')) : fs.readFileSync(f)); });
 await new Promise(k => srv.listen(0, k)); const O = 'http://localhost:' + srv.address().port, w = ms => new Promise(r => setTimeout(r, ms)), pw = 'clave de prueba 1', errs = [];
 const s = C.emptyState(); s.setupDone = true; s.created = '2026-07-01'; s.settings.defaultAcc = 'd'; s.accounts = [{ id: 'd', name: 'Débito', type: 'debito', block: 'cotidiano' }, { id: 'b', name: 'Bolsa inventada', type: 'inversion', block: 'patrimonio' }]; C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'd', amt: 300000, date: '2026-07-01' }); C.addTx(s, { kind: 'transfer', sub: 'inversion', acc: 'd', to: 'b', amt: 100000, date: '2026-07-02' }); C.addTx(s, { kind: 'compra', acc: 'b', ticker: 'AAA', qty: 80, amt: 80000, date: '2026-07-10' }); s.assets.AAA = { ticker: 'AAA', name: 'Fondo inventado', cls: 'etf', cur: 'MXN' }; s.savedAt = 1;
 const b = await chromium.launch(), x = await b.newContext({ serviceWorkers: 'block', timezoneId: 'America/Mexico_City' }), p = await x.newPage(); p.setDefaultTimeout(8000); p.on('pageerror', e => errs.push(e.message));
@@ -15,7 +15,7 @@ await reloj('2026-12-28T18:00:00Z'); await p.goto(O); await p.evaluate(z => loca
 // Sin internet y a las 18:30: el día es el de México
 await reloj('2026-12-29T00:30:00Z'); await ir('inversiones'); await x.setOffline(true); await escribe(1100); await x.setOffline(false); let r = await lee(); assert.deepEqual(r.reg.map(q => [q.d, q.p, new Date(q.r).toISOString(), q.k ?? null]), [['2026-12-28', 1100, '2026-12-29T00:30:00.000Z', null]]);
 await reloj('2026-12-31T18:00:00Z'); await entra(); r = await lee(); assert.equal(r.reg.length, 1, 'abrir la app no registra nada nuevo');
-// La versión sin enganche (la publicada) escribe otro precio y conserva el registro tal cual
+// La versión sin registro escribe otro precio y conserva el registro tal cual
 puesto = false; await entra(); const antes = JSON.stringify((await lee()).reg); await escribe(1200); r = await lee(); assert.equal(r.precio, 1200); assert.equal(JSON.stringify(r.reg), antes);
 // De vuelta, tres días después: el 1200 consta desde que esta versión lo vio, no desde su fecha
 puesto = true; await reloj('2027-01-03T18:00:00Z'); await entra(); await escribe(1300); r = await lee(); assert.deepEqual(r.reg.map(q => q.p), [1100, 1300]); assert.equal(r.reg[1].d, '2027-01-03'); console.log('bien: precios escritos a mano');

@@ -76,6 +76,8 @@ Cada paso es una rama corta, con sus pruebas, y se puede detener sin dejar nada 
 7. **Pantallas.** Cuando termine el rediseño.
 8. **Proveedores reales.** Con autorización aparte, condiciones leídas y costo comprobado.
 
+Estado en la rama `mercado-norte`: 1 hecho en la candidata 2.6; 2 hecho; 4 hecho como cálculo de los motores, sin tocar `core.js` ni las pantallas (ver `mercado-norte.md`). Lo demás no ha empezado aquí.
+
 Los pasos 2 y 4 no dependen entre sí. El 5 necesita el 2. El 6 necesita el 3.
 
 ## Riesgos

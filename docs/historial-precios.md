@@ -1,12 +1,12 @@
 # Historial permanente de precios
 
-Rama `historial-precios`, sin publicar. Solo datos ficticios. La app publicada no carga nada de esto.
+Sin publicar. Solo datos ficticios. La candidata 2.6 usa únicamente el registro de lo que escribes; lo demás está en la rama `mercado-norte` y ninguna pantalla lo carga. Divisiones, dividendos y permisos: `mercado-norte.md`.
 
 ## Qué funciona y qué solo está preparado
 
 | Pieza | Estado |
 |---|---|
-| Registro permanente de los precios escritos a mano (`js/motores/registro.js`) | Funciona y se prueba. Falta engancharlo en `app.js` |
+| Registro permanente de los precios escritos a mano (`js/motores/registro.js`) | Funciona. La app lo usa desde la candidata 2.6 |
 | Unión entre dispositivos y restauración (`js/campos.js`, `js/sync.js`) | Funciona |
 | Contrato de los lotes del recolector (`js/base/lote.js`) | Funciona. Lo usan las dos partes |
 | Archivo del recolector en el aparato (`js/base/archivo.js`, `js/precios-local.js`) | Funciona con lotes inventados. Nadie los descarga todavía |
@@ -66,6 +66,8 @@ const { h, conflictos } = await oficial(a, { claves, fuentes }); // historiales.
 N.actualiza(s, dev, { h: P.une(P.historial(s), h) });
 ```
 
+Para no abrir todo el archivo: `oficial(a, { ids, desde })` lee solo esas inversiones y desde ese día, con el mismo resultado. `paraNorte(s, a, { claves })` (`js/base/lectura.js`) decide cuáles y desde cuándo. El índice se rehace solo si falta o se daña. Los proveedores que solo permiten guardar por un plazo no llevan índice y se leen completos.
+
 `exporta`, `restaura` y `borra(proveedor)` completan el archivo. Cada inversión usa un solo proveedor; los demás contrastan, y si difieren más de 1 % ese día no se usa. Formato del lote: comentario de `js/base/lote.js` y ejemplos en `tests/apoyo/lotes-v1.json`.
 
 ## Portafolio Norte conserva todas las recomendaciones
@@ -85,7 +87,7 @@ Falta decidir, cuando haya estrategias: guardar también qué estrategia y qué 
 - Las huellas detectan daños y cambios a mano. **No son una firma**: quien tenga tus datos abiertos y este código puede recalcularlas.
 - Un aparato que lee una cadena por primera vez no tiene con qué compararla. Acepta lo que sea coherente.
 - Si el reloj de un aparato se adelantó por error, los precios que escribas después quedan dudosos hasta que la hora real lo alcance, y Norte no ejecuta con ellos.
-- En el archivo del recolector, ese mismo error deja lo nuevo como tardío y Norte espera. Se aclara solo cuando, en dos días distintos, se leen lotes recién cerrados; entonces recupera sus fechas. Si la app se abre muy poco y la hora real alcanza antes a la adelantada, esos lotes quedan tardíos.
+- En el archivo del recolector, ese mismo error deja lo nuevo como tardío y Norte espera. Se aclara solo cuando, en dos días distintos, se leen lotes recién cerrados; entonces recuperan sus fechas los de todos los días que duró el error. Si el adelanto fue corto (unos dos días) puede no aclararse: esos precios cuentan, como mucho, desde la hora falsa. Nunca antes de la real. Un recolector que mienta y, a la vez, un reloj atrasado varios días podrían colar una fecha falsa.
 - Mientras el reloj está adelantado, una orden sin recolector que la cubra puede quedar vencida.
 - Si un proveedor corrige un precio y por eso contradice a otro, un aparato que abra después no ejecuta ese día y uno que abrió antes sí. Al sincronizar queda una sola ejecución: la primera guardada.
 - Si un recolector deja de funcionar, las órdenes de sus inversiones esperan hasta que vuelva o se borre ese proveedor.
@@ -98,6 +100,18 @@ Falta decidir, cuando haya estrategias: guardar también qué estrategia y qué 
 
 - Diez inversiones escritas cada semana: 59 KB al año sin cifrar, además de los resúmenes que ya usaban los motores.
 - Recolector, 200 inversiones durante un año: 7.2 MB; importar 2.1 s y leer 2.1 s en Chromium, medido antes de quitar una comprobación repetida. En un teléfono será más lento: antes de conectarlo a una pantalla conviene leer solo lo nuevo y guardar el resultado.
+
+Lectura por inversión (Node, dos años, 522 lotes; `tests/medidas/historial.mjs`):
+
+| | Antes | Después |
+|---|---|---|
+| Una inversión y el dólar, toda su historia, entre 50 | 273 ms, 3.87 MB | 10 ms, 0.11 MB |
+| La misma, entre 200 | 1,051 ms, 14.74 MB | 11 ms, 0.15 MB |
+| Último año | igual que todo | 4 a 5 ms |
+| Diez inversiones, último año | igual que todo | 21 a 24 ms |
+| Primera importación, 50 / 200 inversiones | 311 / 1,107 ms | 651 / 2,334 ms |
+
+La primera importación tarda el doble porque arma el índice. En Chromium, 200 inversiones durante un año: importar 4.7 s, una sola vez. No se midió en un iPhone.
 
 ## Pruebas
 
