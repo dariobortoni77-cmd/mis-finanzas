@@ -4,7 +4,7 @@
 // fuente: { prepara(fecha) → { crudo, hora? } } una consulta por día para todo el mercado. El adaptador del puerto lee de ahí.
 // almacen: { lee(ruta), rutas(cadena), agrega(ruta, renglon, huella), recorta(ruta, renglones) }
 import * as D from './calendario.js';
-export const ATRAS = 30, REVISA = 14, REINTENTA = 7, DESFASE = 10 * 6e4;
+export const ATRAS = 30, REVISA = 14, REINTENTA = 7, DESFASE = 10 * 6e4, RAZONES = [5 / 4, 4 / 3, 3 / 2, 5 / 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50, 100], division = (a, b) => { const r = Math.max(a / b, b / a); return RAZONES.some(q => Math.abs(r / q - 1) < .004 + .01 / Math.min(a, b)); };
 // Lo que puede decir la puerta cuando sí preguntó. Cualquier otra cosa (tarifa sin revisar, cupo, apagado) significa que no preguntó
 const DATO = new Set(['vacio', 'formato', 'ambiguo', 'incompleto', 'viejo', 'provisional']), HOY = Number.MAX_SAFE_INTEGER;
 export const ruta = (lote, x) => `precios/${lote.cadena(x)}/${x.cerrado.slice(0, 7)}.jsonl`;
@@ -30,6 +30,8 @@ export function recolector({ lote, nombre = 'rc1', prov, mercado = 'EU', instrum
       const llegan = [], s = []; for (const i of instrumentos) { const r = await puerto.trae({ que: i.que, id: i.id, desde: d, dia: d }), no = r.estado === 'apagado' ? 'apagado' : r.intentos.find(z => z.por && !DATO.has(z.por))?.por; if (no) { para = no; break; } const f = r.filas.find(f => f.fecha === d && !f.reservas.some(z => z.startsWith('No se encontró'))); if (f) llegan.push(f); else s.push({ id: i.id, d, por: r.filas.length || r.estado === 'en_conflicto' || r.intentos.some(z => z.por === 'formato') ? 'dudoso' : 'hueco' }); }
       if (para) { avisos.push(`La puerta de datos no dejó preguntar: ${para}.`); dias.push({ d, por: para }); break; }
       const q = lote.deFilas(llegan, { ultima: (id, dia) => ya.get(k(id, dia)) }), falta = [...s, ...q.sin].filter(x => { const tengo = ya.has(k(x.id, x.d)); if (tengo && x.por === 'dudoso') avisos.push(`${x.id} ${x.d}: la revisión trajo algo que no se entiende. Se conserva lo anterior.`); return !tengo; });
+      // Tras una división, hay proveedores que reescriben todo lo anterior ya dividido. Guardarlo como corrección solo en los días que se revisan partiría la serie. Si lo guardado sigue al día previo y lo nuevo no, no es una corrección
+      const reescrito = f => { const u = ya.get(k(f.id, f.d)); if (!u || u.c !== f.c || !division(f.p, u.p)) return false; for (let i = 1; i <= 10; i++) { const p = ya.get(k(f.id, D.suma(f.d, -i))); if (p && p.c === f.c) return Math.abs(Math.log(u.p / p.p)) < Math.abs(Math.log(f.p / p.p)); } return true; }; const raros = q.filas.filter(reescrito); if (raros.length) { q.filas = q.filas.filter(f => !raros.includes(f)); for (const f of raros) avisos.push(`${f.id} ${f.d}: el proveedor cambió ${ya.get(k(f.id, f.d)).p} por ${f.p}. Parece una división aplicada hacia atrás: se conserva lo que se recibió ese día.`); }
       // Nadie trajo nada: o falló el proveedor o el mercado no abrió. Solo se da por cerrado cuando un día posterior sí llegó
       const nada = !q.filas.length && !alguno(d) && falta.every(x => x.por === 'hueco'), v = nuevo(!nada ? falta : D.abre(mercado, d) ? [{ id: '*', d, por: [...ya.values()].some(f => f.d > d) ? 'cerrado' : 'sin_respuesta' }] : []);
       dias.push({ d, filas: q.filas.length, sin: falta.length }); if ((q.filas.length || v.length) && !(await escribe(sha(typeof o.crudo === 'string' ? o.crudo : JSON.stringify(o.crudo)), q.filas, v))) return { ok: false, por: 'otro', avisos, dias };
