@@ -37,11 +37,15 @@ export function claseDeCampo(k) {
 const ES = { fecha: /^(d|t|date|day|time|timestamp|datetime|fecha|dia|period_end)$/i, entidad: /^(id|t|s|symbol|ticker|code|key|clave|serie|series|idserie|series_id|emisora)$/i, unidad: /^(cur|currency|currency_name|moneda|unidad|unit)$/i, que: /^(field|campo|metric|measure|concept|concepto|type|tipo|price_type|name|nombre)$/i };
 // ---------- ¿Está ajustado? ----------
 // Una respuesta puede decirlo en cualquier parte: { adjusted: 1, rows }, { meta: { adjusted: true }, rows }, { adjustment: 'splits' }, { adjustments: { splits: true } } o en una nota. → true ajustado · false sin ajustar · 'duda' habla de ajustes y no se entiende · null no dice nada
-const SOBRE = /(^|_)(un)?(adj|adjust\w*|ajust\w*)(_|$)/, SINAJ = /(^|_)(un(adj|adjust\w*)|raw|sin_ajust\w*|no_ajust\w*|not_adjust\w*)(_|$)/, CRUDO = /(^|_)(unadjusted|unadj|raw)(_|$)/;
+const SOBRE = /(^|_)(un|retro|back)?(adj|adjust\w*|ajust\w*)(_|$)/, HECHO = /(^|_)(splits?|dividends?|corporate_actions?|divisiones|dividendos)_(applied|included|aplicad[oa]s|incluid[oa]s)(_|$)/, SINAJ = /(^|_)(un(adj|adjust\w*)|raw|sin_ajust\w*|no_ajust\w*|not_adjust\w*)(_|$)/, CRUDO = /(^|_)(unadjusted|unadj|raw)(_|$)/;
 const siNo = v => (v === true || v === 1 || (typeof v === 'string' && /^\s*(true|yes|y|si|sí|1)\s*$/i.test(v)) ? true : v === false || v === 0 || (typeof v === 'string' && /^\s*(false|no|n|0|none|null|raw|unadjusted|ninguno|sin ajustar)?\s*$/i.test(v)) ? false : null);
 const TEXTO = /adjust|ajust/i, NIEGA = /unadjust|(not|non|no|sin|without|never)[\s_-]+(been\s+|split[\s_-]+|están?\s+)?(adjust|ajust)|(adjust|ajust)\w*["']?\s*[=:]\s*["']?(false|0|no|none)\b/i;
 function aviso(k, v) {
   const n = NOMBRE(k); if (v == null || /factor|ratio|coef|razon/.test(n)) return null;
+  // "splits_applied: true" dice que está ajustado. "included" puede querer decir que la lista viene aparte: no se adivina
+  if (HECHO.test(n) && siNo(v) !== null) return siNo(v) ? (/applied|aplicad/.test(n) ? true : 'duda') : null;
+  // Notas dentro de una lista: cada una cuenta; si no dicen lo mismo, no se entiende
+  if (Array.isArray(v) && !SOBRE.test(n) && !SINAJ.test(n)) { const q = [...new Set(v.filter(x => typeof x === 'string').map(x => aviso(k, x)).filter(x => x !== null))]; return q.length > 1 ? 'duda' : q[0] ?? null; }
   if (SOBRE.test(n) || SINAJ.test(n)) {
     const al = x => (x === null || x === 'duda' ? x : SINAJ.test(n) ? !x : x); if (claseDeCampo(k) && Number.isFinite(aNumero(v)) && !(/^(adj|adjusted|split_adjusted|ajustado)$/.test(n) && siNo(v) !== null)) return null; // ese campo es un precio
     if (Array.isArray(v)) return v.length ? 'duda' : null; if (typeof v === 'object') { const q = Object.values(v).map(siNo); return q.includes(true) ? al(true) : q.length && q.every(x => x === false) ? al(false) : q.length && !claseDeCampo(k) ? 'duda' : null; }
