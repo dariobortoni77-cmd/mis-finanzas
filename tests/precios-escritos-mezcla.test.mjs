@@ -3,7 +3,7 @@
 // Comprueba: terminan iguales, nadie sube sin fin, ninguna fila se pierde ni se adelanta, el precio final es el mismo que sin registro y la versión anterior no anota choques por el registro
 import path from 'node:path'; import assert from 'node:assert/strict'; import { pathToFileURL } from 'node:url';
 const yo = new URL('..', import.meta.url).pathname, de = b => Promise.all(['core', 'sync'].map(f => import(pathToFileURL(path.join(b, `js/${f}.js`)).href))).then(([C, Y]) => ({ C, Y })), N = await de(yo), O = process.argv[2] ? await de(path.resolve(process.argv[2])) : N, E = await import('../js/precios-escritos.js'), G = await import('../js/motores/registro.js');
-const cp = x => JSON.parse(JSON.stringify(x)), DIA = 864e5, Real = Date; let h0 = 0; const T = { historias: 0, filas: 0, restauradas: 0, vueltas: 0, sinSincronizar: 0, choques: 0 };
+const cp = x => JSON.parse(JSON.stringify(x)), DIA = 864e5, Real = Date; let h0 = 0; const T = { historias: 0, filas: 0, restauradas: 0, vueltas: 0, sinSincronizar: 0, vigentes: 0, choques: 0 };
 const sin = s => { const x = cp(s); for (const k of Object.keys(x.wealth.cfg)) if (k.startsWith('reg:')) delete x.wealth.cfg[k]; return x; };
 for (const plan of ['nn', 'no', 'nno', 'noo', 'nv', 'nvR']) for (let sd = 0; sd < 60; sd++) {
   let n = sd * 7919 + 1, t = Real.UTC(2030 + h0++, 1, 1, 18); const az = m => (n = n * 48271 % 2147483647) % m; globalThis.Date = class extends Real { constructor(...a) { a.length ? super(...a) : super(t); } static now() { return t; } };
@@ -19,6 +19,7 @@ for (const plan of ['nn', 'no', 'nno', 'noo', 'nv', 'nvR']) for (let sd = 0; sd 
   for (const d of D) d.nueva ||= d.cambia; for (let v = 0; v < 4; v++) for (const d of D) { t += 1000; sy(d); } const antes = subidas; for (let v = 0; v < 2; v++) for (const d of D) { t += 1000; sy(d); } assert.equal(subidas, antes, 'sube sin parar');
   const w = D.find(d => d.nueva).S; for (const d of D) assert.ok(N.Y.same(sin(d.S), sin(w)), 'quedaron distintos'); const l = new Map(G.filas(w).map(r => [r.h, r])); assert.ok(G.revisa(w).ok);
   for (const [h, r] of puestas) { const x = l.get(h); if (!x && plan === 'nvR') { T.sinSincronizar++; continue; } assert.ok(x, `se perdió ${r.p} del ${r.d} (${plan} ${sd})`); assert.equal(x.r, r.r); } assert.ok(plan === 'nvR' ? l.size <= puestas.size : l.size === puestas.size, 'apareció una fila que nadie escribió'); for (const r of l.values()) assert.ok(r.k >= r.d);
+  if (!/[ov]/.test(plan) && sd % 4) { const u = [...l.values()].filter(r => r.clave === 'AAA').sort((a, b) => a.r - b.r).at(-1); if (u) { assert.equal(u.p, w.prices.AAA.price, 'el registro no termina en el precio vigente'); T.vigentes++; } }
   T.choques += Object.keys(w.wealth.cfg).filter(k => k.startsWith('choque:') && k.includes('reg:')).length; T.filas += l.size; T.historias++;
 }
 globalThis.Date = Real; assert.equal(T.choques, 0); assert.ok(T.filas > 2000 && T.restauradas > 20); console.log('ok', JSON.stringify(T), process.argv[2] || '(misma versión)');

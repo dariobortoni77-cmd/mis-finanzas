@@ -38,6 +38,11 @@ test('Restaurar un respaldo anterior conserva el registro y no fecha hoy los pre
 test('Un precio de hoy que llegó de un dispositivo con la 2.5 no se registra como escrito aquí', () => {
   const s = viejo(3009); reloj('3009-02-10'); pone(s, 'AAA', 140); s.fx.USD = { rate: 19, date: C.todayStr() }; assert.deepEqual(guarda(s, s => C.addTx(s, { kind: 'gasto', cat: 'Comida', acc: 'd', amt: 5, date: '3009-02-10' })), []); assert.deepEqual(regs(s), []);
 });
+test('Volver el mismo día a un precio que ya habías escrito también se registra', () => {
+  const s = viejo(3012); reloj('3012-02-10'); for (const p of [113, 114, 113, 114, 113]) guarda(s, s => pone(s, 'AAA', p)); assert.deepEqual(G.filas(s).map(r => [r.p, r.duda]), [[113, null], [114, null], [113, null], [114, null], [113, null]]); const a = cp(s); guarda(s); assert.deepEqual(s.wealth.cfg, a.wealth.cfg);
+  // También entre dos dispositivos: el otro escribió 120 y tú regresas a 113
+  const b = cp(s); reloj('3012-02-11'); guarda(s, s => pone(s, 'AAA', 113), 'A'); reloj('3012-02-11T18:10:00Z'); const u = Y.merge(cp(s), cp(b)); guarda(u, s => pone(s, 'AAA', 120), 'B'); reloj('3012-02-11T18:20:00Z'); const v = Y.merge(cp(s), cp(u)); guarda(v, s => pone(s, 'AAA', 113), 'A'); assert.deepEqual(G.filas(v).filter(r => r.d === '3012-02-11').map(r => [r.p, r.q]), [[113, 'A'], [120, 'B'], [113, 'A']]);
+});
 test('Una fila alterada se detecta', () => { const s = viejo(3010); reloj('3010-02-10'); guarda(s, s => pone(s, 'AAA', 120)); assert.ok(G.revisa(s).ok); for (const m of [r => { r.p = 99; }, r => { r.r -= 864e5; }, r => { r.d = '3010-02-09'; }]) { const x = cp(s); m(x.wealth.cfg[regs(x)[0]].v.l[0]); assert.ok(!G.revisa(x).ok); } });
 test('Dos copias del mismo dispositivo que se separaron juntan todas sus filas, en cualquier orden', () => {
   const s = viejo(3011); reloj('3011-02-10'); guarda(s, s => pone(s, 'AAA', 120)); const a = cp(s), b = cp(s); reloj('3011-02-11'); guarda(a, s => pone(s, 'AAA', 121)); reloj('3011-02-12'); guarda(b, s => pone(s, 'AAA', 122)); guarda(b, s => pone(s, 'AAA', 123));

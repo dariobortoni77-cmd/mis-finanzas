@@ -22,10 +22,10 @@ const todas = s => { const m = new Map(); for (const [i, x] of Object.entries(s.
 // La hora más reciente que consta en lo guardado. Un reloj sano nunca va antes que ella
 export function ultimaHora(s) { let m = Math.max(s.savedAt || 0, s.resetAt || 0); for (const e of s.wealth?.journal || []) m = Math.max(m, e.at || 0); for (const [, l] of todas(s)) for (const r of l) m = Math.max(m, r?.r || 0); return m; }
 export const relojAtrasado = s => Date.now() < ultimaHora(s) - MARGEN;
-// Agrega una fila. null: ya estaba. Con co es una corrección: se agrega si difiere de lo último que se dijo de ese día
+// Agrega una fila. null: es lo último que ya se había dicho de ese día. Volver a un precio anterior (113, 114, 113) sí es otra fila: si no, el registro terminaría diciendo 114. Con co es una corrección
 export function agrega(s, k, { d, p, c, pub, disp, cl, q, co, m, duda = null }) {
   const key = claveDe(k, d, q), l = (R.cfg(s, key)?.l || []), dia = (todas(s).find(([i]) => i === k)?.[1] || []).filter(r => sano(k, r) && r.d === d).sort(orden), x = relojAtrasado(s) ? 'reloj' : duda, igual = r => r.p === p && r.c === c && (!r.x || !!x), ult = dia.at(-1);
-  if (co ? ult && igual(ult) && !m : dia.some(igual)) return null; const t = Date.now(), hoy = C.todayStr(), r = { d, p, c, r: t };
+  if (ult && igual(ult) && !(co && m)) return null; const t = Date.now(), hoy = C.todayStr(), r = { d, p, c, r: t };
   for (const [i, v] of Object.entries({ k: hoy === diaMx(t) ? null : hoy, pub, disp, cl, q, co, m, x })) if (v != null) r[i] = v; r.h = firma(k, r); R.setCfg(s, key, { l: [...l, r].sort(orden) }, d); return r;
 }
 // Todas las filas: [{ clave, ...fila, k, duda }]. duda: por qué no consta cuándo llegó
