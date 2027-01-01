@@ -142,7 +142,8 @@ export function cobertura(s, asOf = todayStr(), h = historial(s), tol = 31) {
 //   mercado       confirmaste que fue un movimiento real: cuenta completo, gane o pierda. Con revisar: nadie lo confirmó, pero es lo más probable; cuenta y se señala
 //   division      confirmaste que fue una división. movimiento: lo que de verdad cambió, ya sin la división. Norte todavía no ajusta los títulos, así que ese tramo no se suma
 // Se trata igual una subida que una caída: dejar pendientes solo las caídas haría ver mejor a Norte.
-export const FUERTE = 1.4; // de 100 a 71, o al revés. De aquí en adelante cabe una división 3 a 2 o mayor junto con un movimiento propio, así que no se exige una forma exacta
+export const FUERTE = 1.35; // de 100 a 74, o al revés. De aquí en adelante cabe una división 3 a 2 o mayor con hasta 10 % de movimiento propio, así que no se exige una forma exacta
+export const VISIBLE = 1.2; // de 100 a 83, o de 100 a 120. Aquí cabe una 3 a 2, 4 a 3 o 5 a 4 con un movimiento propio mayor, pero casi siempre es el mercado: cuenta y se señala
 export const SEGUIDOS = 35; // hasta un cierre mensual y el siguiente. Con más días de por medio un cambio así es común: cuenta como movimiento y se señala
 // Las divisiones pequeñas (4 a 3, 5 a 4) se parecen a un movimiento normal: solo se preguntan si la forma es casi exacta (±2 %) y pasó en una semana. De 6 a 5 para abajo el precio no da ninguna pista: hace falta el aviso de la emisora
 const PEQUENAS = [[4 / 3, 4, 3], [1.25, 5, 4]], CORTO = 7, RAZONES = [...PEQUENAS, [1.5, 3, 2], [2.5, 5, 2], ...[2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50, 100].map(n => [n, n, 1])], lejos = (a, b) => Math.abs(Math.log(a / b));
@@ -156,13 +157,13 @@ export function casos(h, tk, { desde = null, hasta = '9999-12-31', cur = null, i
   const ev = h.eventos?.[tk] || [], out = []; for (const c of cur ? [cur] : ['MXN', 'USD']) {
     const l = (h.precios[tk] || []).flatMap(x => { const r = x.d <= hasta && (!desde || (inicio ? x.d > desde : x.d >= desde)) && (x.v || [x]).find(r => r.c === c && r.s !== 'operacion'); return r ? [r] : []; }); if (inicio && desde) l.unshift({ d: desde, p: inicio, c });
     for (let i = 1; i < l.length; i++) {
-      const a = l[i - 1], x = l[i], k = a.p / x.p, r = Math.max(k, 1 / k), n = diffDays(a.d, x.d), chica = PEQUENAS.some(q => Math.abs(r / q[0] - 1) < .02), en = ev.filter(e => e.d > a.d && e.d <= x.d), div = en.filter(e => e.tipo === 'division'), f = div.reduce((t, e) => t * factor(e.razon), 1), real = en.findLast(e => e.tipo === 'mercado'), o = { ticker: tk, desde: a.d, d: x.d, antes: a.p, despues: x.p, cur: c, cambio: x.p / a.p - 1, razon: r >= FUERTE || chica ? razonDe(k) : null };
+      const a = l[i - 1], x = l[i], k = a.p / x.p, r = Math.max(k, 1 / k), n = diffDays(a.d, x.d), fuerte = r >= FUERTE - 1e-9, chica = PEQUENAS.some(q => Math.abs(r / q[0] - 1) < .02), en = ev.filter(e => e.d > a.d && e.d <= x.d), div = en.filter(e => e.tipo === 'division'), f = div.reduce((t, e) => t * factor(e.razon), 1), real = en.findLast(e => e.tipo === 'mercado'), o = { ticker: tk, desde: a.d, d: x.d, antes: a.p, despues: x.p, cur: c, cambio: x.p / a.p - 1, razon: r >= VISIBLE - 1e-9 ? razonDe(k) : null };
       if (div.length && cuadra(k, f)) out.push({ ...o, estado: 'division', razon: div.map(e => e.razon).join(' y '), fuente: div.at(-1).fuente, movimiento: f * x.p / a.p - 1 });
       // Confirmaron una división que no cuadra con estos precios: no se usa a medias. Si el precio casi no cambió, la serie ya venía ajustada y se mide normal
       else if (div.length && Math.abs(Math.log(k)) > CABE) out.push({ ...o, estado: 'porConfirmar', razon: o.razon || div.at(-1).razon, noCuadra: div.map(e => e.razon).join(' y ') });
       else if (real) { if (o.razon) out.push({ ...o, estado: 'mercado', fuente: real.fuente }); }
-      else if (o.razon && n <= (r >= FUERTE ? dias : CORTO)) out.push({ ...o, estado: 'porConfirmar' });
-      else if (r >= FUERTE || (chica && n <= dias)) out.push({ ...o, estado: 'mercado', revisar: true });
+      else if (fuerte ? n <= dias : chica && n <= CORTO) out.push({ ...o, estado: 'porConfirmar' });
+      else if (fuerte || (o.razon && n <= dias)) out.push({ ...o, estado: 'mercado', revisar: true });
     }
   } return out.sort((a, b) => (a.d < b.d ? -1 : 1));
 }
