@@ -64,7 +64,7 @@ test('1500 historias al azar: siempre cuadra, por periodo, por cuenta, por inver
     let d = '2026-01-05'; const mas = (id, v) => { B.mx[id] = C.r2(B.mx[id] + v); }, tit = (id, tk, v) => { const z = id + tk; B.q[z] = +((B.q[z] || 0) + v).toFixed(6); }; let fuera = 0; // dinero externo que entra a b, c y a
     tx(s, { kind: 'ajuste', sub: 'inicial', acc: 'd', amt: 500000, date: d }); mas('d', 500000); const val = () => B.mx.b + B.mx.c + B.mx.a + (B.us.b + B.us.c) * dl.v + ['b', 'c'].reduce((t, id) => t + (B.q[id + 'AAA'] || 0) * px.AAA + (B.q[id + 'BBB'] || 0) * px.BBB + (B.q[id + 'UUU'] || 0) * px.UUU * dl.v, 0);
     for (let i = 0; i < 14; i++) {
-      d = C.addDays(d, 3 + ent(20)); for (const q in px) px[q] = +(px[q] * (.9 + az() * .22)).toFixed(4); dl.v = +(dl.v * (.97 + az() * .06)).toFixed(4); for (const q in px) T1[q].px[d] = px[q]; D1[d] = dl.v;
+      d = C.addDays(d, 3 + ent(20)); for (const q in px) px[q] = +(px[q] * (.9 + az() * .22)).toFixed(4); dl.v = +(dl.v * (.97 + az() * .06)).toFixed(4); for (const q in px) T1[q].px[d] = px[q]; D1[d] = dl.v; const abre = val(); // antes de operar, ya con los precios de ese día
       const id = az() < .6 ? 'b' : 'c';
       for (let j = 0; j < 1 + ent(3); j++) { const o = ent(11);
         if (o < 2) { const v = 100 * (1 + ent(300)); if (B.mx.d >= v) { tx(s, { kind: 'transfer', sub: 'inversion', acc: 'd', to: id, amt: v, date: d }); mas('d', -v); mas(id, v); fuera += v; } }
@@ -77,7 +77,7 @@ test('1500 historias al azar: siempre cuadra, por periodo, por cuenta, por inver
         else if (o === 9) { const v = 5 + ent(5000) / 100; tx(s, { kind: 'rendimiento', acc: id, amt: v, date: d, otra: true }); mas(id, C.r2(v)); if ((B.q[id + 'UUU'] || 0) > 0) { const u = 1 + ent(900) / 100; tx(s, { kind: 'dividendo', cur: 'USD', acc: id, ticker: 'UUU', usd: u, feeUSD: C.r2(u * .1), fx: dl.v, date: d, otra: true }); B.us[id] = +(B.us[id] + u - C.r2(u * .1)).toFixed(6); } }
         else { const v = 100 * (1 + ent(50)); if (B.mx[id] >= v) { tx(s, { kind: 'transfer', sub: az() < .5 ? 'general' : 'retiro_capital', acc: id, to: az() < .5 ? 'd' : 'a', amt: v, date: d }); const x = s.tx.at(-1); mas(id, -v); mas(x.to, v); if (x.to === 'd') fuera -= v; } tx(s, { kind: 'gasto', cat: 'Comida', acc: 'd', amt: 10, date: d }); mas('d', -10); }
       }
-      foto[d] = { v: val(), fuera, d: B.mx.d };
+      foto[d] = { a: abre, v: val(), fuera, d: B.mx.d };
     }
     const h = P.tabla(T1, D1), dias = Object.keys(foto), x = dias[ent(dias.length - 1)], y = dias.at(-1); assert.equal(C.huecos(s).length, 0);
     for (const [desde, hasta] of [[null, y], [x, y]]) {
@@ -86,7 +86,7 @@ test('1500 historias al azar: siempre cuadra, por periodo, por cuenta, por inver
       const pc = M.porCuenta(s, { desde, hasta, h, tol: 0 }); cerca(pc.reduce((t, g) => t + g.r.resultado, 0), r.resultado, m + ' por cuenta', .06); for (const g of pc) cerca(g.r.residuo, 0, m + g.clave, .05); cerca(M.porCuenta(s, { desde, hasta, h, tol: 0 }, 'inst').reduce((t, g) => t + g.r.resultado, 0), r.resultado, m + ' por institución', .06);
       const p = M.patrimonial(s, { desde, hasta, h, tol: 0 }); cerca(p.cambio, b.v + b.d - a.v - a.d, m + ' patrimonio', .1); cerca(Object.values(p.explica).reduce((t, v) => t + v, 0), p.cambio, m + ' explicación', .1); cerca(p.resultado, r.resultado, m);
       // Por tiempo: eslabones entre cada día con foto, calculados aparte
-      { let f = 1, q = desde ? a.v : 0, u = a.fuera; for (const z of dias.filter(z => (!desde || z > desde))) { if (q > 1) f *= (foto[z].v - (foto[z].fuera - u)) / q; q = foto[z].v; u = foto[z].fuera; } const t = M.porTiempo(s, r, { h, tol: 0 }); if (t.pct != null && !dias.some(z => foto[z].v < 300)) { cerca(t.pct, f - 1, m + ' por tiempo', 3e-4); medidos++; } const g = M.porDinero(r); if (g.pct != null) { const e = [[desde || r.movs[0].d, -a.v], ...r.movs.map(x => [x.d, -x.v]), [hasta, b.v]], n = g.dias; cerca(e.reduce((t, [d, v]) => t + v * (1 + g.pct) ** (C.diffDays(d, hasta) / n), 0), 0, m + ' TIR', Math.max(.5, b.v * 1e-5)); } }
+      { let f = 1, q = desde ? a.v : 0, u = a.fuera; for (const z of dias.filter(z => (!desde || z > desde))) { const n = foto[z].fuera - u; if (n > 0) f *= (q > 1 ? foto[z].a / q : 1) * foto[z].v / ((q > 1 ? foto[z].a : 0) + n); else if (q > 1) f *= (foto[z].v - n) / q; q = foto[z].v; u = foto[z].fuera; } const t = M.porTiempo(s, r, { h, tol: 0 }); if (t.pct != null && !dias.some(z => foto[z].v < 300)) { cerca(t.pct, f - 1, m + ' por tiempo', 3e-4); medidos++; } const g = M.porDinero(r); if (g.pct != null) { const e = [[desde || r.movs[0].d, -a.v], ...r.movs.map(x => [x.v > 0 && x.d > (desde || r.movs[0].d) ? C.addDays(x.d, -1) : x.d, -x.v]), [hasta, b.v]], n = g.dias; cerca(e.reduce((t, [d, v]) => t + v * (1 + g.pct) ** (C.diffDays(d, hasta) / n), 0), 0, m + ' TIR', Math.max(.5, b.v * 1e-5)); } }
       if (!desde) { cerca(r.resultado, conPrecios(s, px, dl.v, y, () => Q.yields(s, y).generated), m + ' contra el motor publicado', .2); cerca(r.filas.filter(f => f.ticker !== 'USD').reduce((t, f) => t + f.realizada + (f.noRealizada ?? 0), 0) + usdGan(s, dl.v, y) + r.intereses + r.dividendos - r.retenciones, r.resultado, m + ' realizada y no realizada', .6); }
     }
     if (c % 5 === 0) danada(s, h, y, c);

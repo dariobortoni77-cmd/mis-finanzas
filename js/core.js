@@ -864,13 +864,13 @@ export function monthProjection(s, date = todayStr()) {
 
 // ---------- Historial de patrimonio (fin de cada mes) ----------
 // La app guarda un solo precio por inversión, el más reciente. De antes solo hay evidencia en los cierres semanales, que anotan los precios de ese día.
-// y, desde motores/precios.js, un cierre por mes de cada inversión y del dólar (px:CLAVE:AAAA-MM).
+// y, desde motores/precios.js, un cierre por mes de cada inversión y del dólar (px:CLAVE:AAAA-MM) y las correcciones por día (pxc:CLAVE:AAAA-MM-DD).
 // Un fin de mes usa el último precio anotado ese mes (de 31 días o menos). Si no lo hay, el valor no se sabe: no se rellena con el precio de hoy
 const VIEJO = 31;
 export function patrimonyAt(s, d) {
   const p = patrimony(s, d); if (d >= todayStr()) return { value: p.value, contrib: p.netContrib, sinPrecio: [] };
   const sirve = x => !!x && x <= d && diffDays(x, d) <= VIEJO, fotos = Object.entries(s.wealth?.cfg || {}).filter(([k, x]) => k.startsWith('cierre:') && x?.v?.pos && x.v.date <= d && x.v.date >= monthStart(monthOf(d))).map(([, x]) => x.v).sort((a, b) => b.date.localeCompare(a.date));
-  const mes = monthOf(d), cerrado = k => { const v = s.wealth?.cfg?.[`px:${k}:${mes}`]?.v; return v?.p > 0 && sirve(v.d) ? v : null; };
+  const mes = monthOf(d), cerrado = k => { const v = s.wealth?.cfg?.[`px:${k}:${mes}`]?.v; const c = Object.entries(s.wealth?.cfg || {}).filter(([i, x]) => i.startsWith(`pxc:${k}:${mes}`) && x?.v?.p > 0 && sirve(x.v.d)).map(([, x]) => x.v).sort((a, b) => (a.d < b.d ? 1 : -1))[0]; return c && !(v?.p > 0 && sirve(v.d) && v.d > c.d) ? c : v?.p > 0 && sirve(v.d) ? v : null; };
   const unidad = q => {
     const l = [], m = cerrado(q.ticker), dl = m?.c === 'USD' ? cerrado('$') : null; if (q.ticker === CASH_USD && cerrado('$')) l.push({ d: cerrado('$').d, v: cerrado('$').p }); else if (m && (m.c === 'MXN' || dl)) l.push({ d: m.d, v: m.p * (dl?.p ?? 1) });
     for (const f of fotos) { const x = Object.entries(f.pos).find(([k, x]) => k.split('@')[0] === q.ticker && x.q > 0 && x.p > 0 && sirve(x.d))?.[1]; if (x && (x.fx === 0 && !x.us || f.usd > 0)) { l.push({ d: x.d, v: x.v / x.q }); break; } }
