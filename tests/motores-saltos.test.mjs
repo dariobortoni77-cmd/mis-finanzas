@@ -79,7 +79,8 @@ test('Una división con un movimiento propio el mismo día tampoco se adivina: 2
   }
 });
 test('Los movimientos normales cuentan sin preguntar, y una caída repartida no es un salto', () => {
-  for (const [y, p] of [[2535, 90], [2536, 84], [2537, 110], [2538, 118], [2539, 72.5]]) { const b = N.balance(historia(y, [p]).s); assert.deepEqual([b.todas.resultado, b.fuera.total, b.porRevisar.length], [C.r2((p - 100) * 10), 0, 0], String(p)); }
+  for (const [y, p] of [[2535, 90], [2536, 84], [2537, 110], [2538, 118]]) { const b = N.balance(historia(y, [p]).s); assert.deepEqual([b.todas.resultado, b.fuera.total, b.porRevisar.length], [C.r2((p - 100) * 10), 0, 0], String(p)); }
+  const d = N.balance(historia(2539, [72.5]).s); assert.deepEqual([d.fuera.total, d.fuera.siReales], [1, -275], 'cabe una 3 a 2 con 9 % de subida: pendiente, con su monto a la vista');
   const { s } = historia(2540, [90, 81, 73, 66, 59, 53, 50]); assert.equal(N.balance(s).todas.resultado, -500); assert.equal(N.balance(s).porRevisar.length, 0);
   // Una pequeña con semanas de por medio cuenta, pero se señala
   const t = historia(2541, []).s; px(t, 'AAA', 80, '2541-01-25'); const b = N.balance(t); assert.deepEqual([b.todas.resultado, b.fuera.total, b.porRevisar.length], [-200, 0, 1]);
@@ -99,4 +100,12 @@ test('Casos sueltos: razón que explica solo una parte, confirmación a la vista
   const de = (p, d, ev = []) => P.casos({ ...P.tabla({ X: { px: { '2026-01-01': 100, [d]: p } } }), eventos: { X: ev } }, 'X'), e = (tipo, razon = null) => ({ d: '2026-01-02', tipo, razon, fuente: 'f' });
   assert.deepEqual(de(25, '2026-01-02', [e('division', '2 a 1')]).map(x => [x.estado, x.movimiento]), [['division', -.5]]); assert.deepEqual(de(50, '2026-01-02', [e('mercado')]).map(x => [x.estado, x.fuente, x.revisar]), [['mercado', 'f', undefined]]); assert.deepEqual(de(98, '2026-01-02', [e('mercado')]), []);
   assert.deepEqual([de(80, '2026-01-08'), de(80, '2026-01-09'), de(80, '2026-02-05'), de(80, '2026-02-06')].map(l => l.map(x => x.estado + (x.revisar ? '?' : ''))), [['porConfirmar'], ['mercado?'], ['mercado?'], []]);
+});
+test('Una 3 a 2 con movimiento propio no pasa callada: hasta 10 % queda pendiente; con más, cuenta y se señala. Igual hacia arriba', () => {
+  const de = (p, d = '2026-01-02') => P.casos(P.tabla({ X: { px: { '2026-01-01': 100, [d]: p } } }), 'X').map(x => x.estado + (x.revisar ? '?' : ''));
+  for (const m of [-.2, -.1, -.05, 0, .05, .1]) { assert.deepEqual(de(100 / 1.5 * (1 + m)), ['porConfirmar'], `3 a 2, ${m}`); assert.deepEqual(de(150 * (1 - m)), ['porConfirmar'], `2 a 3, ${-m}`); }
+  for (const r of [2, 2.5, 3, 4, 5, 10, 20]) for (const m of [-.3, -.1, .1, .3]) { assert.deepEqual(de(100 / r * (1 + m)), ['porConfirmar'], `${r} ${m}`); assert.deepEqual(de(100 * r * (1 + m)), ['porConfirmar'], `inversa ${r} ${m}`); }
+  for (const p of [77.5, 78, 83, 120, 122, 130]) { assert.deepEqual(de(p), ['mercado?'], String(p)); assert.deepEqual(de(p, '2026-02-05'), ['mercado?']); assert.deepEqual(de(p, '2026-02-06'), []); }
+  for (const p of [85, 92, 108, 118]) assert.deepEqual(de(p), [], String(p));
+  const { s } = historia(2561, [78]); const b = N.balance(s); assert.deepEqual([b.todas.resultado, b.fuera.total, b.porRevisar.length], [-220, 0, 1], 'la pérdida cuenta y se ve');
 });
