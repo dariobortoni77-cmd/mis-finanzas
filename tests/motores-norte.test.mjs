@@ -3,7 +3,7 @@ import test from 'node:test'; import assert from 'node:assert/strict';
 import * as C from '../js/core.js'; import * as N from '../js/motores/norte.js'; import * as V from '../js/motores/simulada.js'; import * as P from '../js/motores/precios.js'; import * as DI from '../js/diario.js'; import { merge } from '../js/sync.js'; import { reloj } from './apoyo/anio.mjs';
 const cerca = (a, b, m = '', d = .02) => assert.ok(a != null && b != null && Math.abs(a - b) <= d, `${m} ${a} ≠ ${b}`), cp = x => JSON.parse(JSON.stringify(x));
 const mk = d => { reloj(d); const s = C.emptyState(); s.setupDone = true; s.created = d; s.savedAt = 1; s.accounts.push({ id: 'd', name: 'Diario', type: 'debito', block: 'cotidiano', upd: 1 }, { id: 'b', name: 'Bolsa', type: 'inversion', block: 'patrimonio', upd: 1 }); return s; };
-const px = (s, tk, p, date, cur = 'MXN') => { const k = 'pxr:' + tk, l = s.wealth.cfg[k]?.v.l || []; s.prices[tk] = { price: p, cur, date }; P.anota(s); s.wealth.cfg[k] = { v: { l: [...l.filter(x => x[0] !== date), [date, p, cur, 'cierre']] }, upd: 1 }; };
+const px = (s, tk, p, date, cur = 'MXN') => { const k = 'pxr:' + tk, l = s.wealth.cfg[k]?.v.l || []; s.prices[tk] = { price: p, cur, date }; P.anota(s); s.wealth.cfg[k] = { v: { l: [...l.filter(x => x[0] !== date), [date, p, cur, 'cierre', C.todayStr()]] }, upd: 1 }; };
 const tx = (s, x) => C.addTx(s, { amt: 0, ...x }), mas = C.addDays;
 
 test('Ejemplo: 100000 y un aporte de 5000. Norte gana 1000 al usuario y queda 500 debajo de mantener', () => {
@@ -53,7 +53,7 @@ let k = 4321; const az = () => (k = k * 48271 % 2147483647) / 2147483647, ent = 
 test('120 años al azar: cuadran contra otra cuenta; resolver día por día o todo al final da lo mismo', () => {
   for (let c = 0; c < 120; c++) {
     const y = 2040 + c, ini = `${y}-01-04`, s = mk(ini), precio = { AAA: 100, BBB: 40, UUU: 15 }, cu = { AAA: 'MXN', BBB: 'MXN', UUU: 'USD' }; let dl = 18 + ent(4), d = ini; const com = ent(2) * .5, q0 = 50 + ent(100); tx(s, { kind: 'ajuste', sub: 'inicial', acc: 'b', amt: 20000, date: ini }); tx(s, { kind: 'posicion', acc: 'b', ticker: 'AAA', qty: q0, cost: 1, valIni: q0 * 100, date: ini });
-    const marca = s => { const l = (s.wealth.cfg['pxr:$']?.v.l || []).filter(x => x[0] !== d); s.fx.USD = { rate: dl, date: d }; for (const t in precio) px(s, t, precio[t], d, cu[t]); s.wealth.cfg['pxr:$'] = { v: { l: [...l, [d, dl, 'MXN', 'cierre']] }, upd: 1 }; }; marca(s); assert.deepEqual(N.inicia(s, 'x', { costos: { comisionPct: com } }).errs, []);
+    const marca = s => { const l = (s.wealth.cfg['pxr:$']?.v.l || []).filter(x => x[0] !== d); s.fx.USD = { rate: dl, date: d }; for (const t in precio) px(s, t, precio[t], d, cu[t]); s.wealth.cfg['pxr:$'] = { v: { l: [...l, [d, dl, 'MXN', 'cierre', d]] }, upd: 1 }; }; marca(s); assert.deepEqual(N.inicia(s, 'x', { costos: { comisionPct: com } }).errs, []);
     const B = { mx: 20000, us: 0, q: { AAA: q0, BBB: 0, UUU: 0 } }, K = { mx: 20000, us: 0, q: { ...B.q } }, pend = []; let tarde = null;
     for (let i = 0; i < 14; i++) {
       d = mas(d, 2 + ent(6)); reloj(d); for (const t in precio) precio[t] = +(precio[t] * (.93 + az() * .15)).toFixed(3); dl = +(dl * (.98 + az() * .04)).toFixed(3); marca(s);

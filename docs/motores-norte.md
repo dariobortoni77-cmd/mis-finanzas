@@ -65,13 +65,40 @@ Las que escriben se llaman aparte y a propósito: `precios.anota`, `precios.obse
 
 ## Precios: cuándo fue y cuándo se supo
 
-Cada precio lleva su día (`d`) y el día en que se conoció (`k`).
+Cada precio lleva hasta cuatro fechas, y ninguna se deduce de otra:
+
+| Campo | Qué es |
+|---|---|
+| `d` | el día al que corresponde el precio |
+| `pub` | el día en que la fuente lo publicó, si lo dice |
+| `disp` | el día en que se pudo obtener, si se sabe |
+| `k` | el día en que Norte lo conoció. `observa` no lo recibe: siempre es hoy |
+
+Siempre `d ≤ pub ≤ disp ≤ k`. Si no consta cuándo se conoció, queda marcado `dudoso`.
+
+**Oficial y simulado van aparte.** Norte solo ejecuta con precios cuyo conocimiento consta, ya conocidos ese día y con sus fechas en orden (`P.oficial`). Un historial con `simulacion: true` supone que cada precio se supo a tiempo: es el de `tabla` y el de las series descargadas después. Todas las funciones de Norte lo rechazan y no escriben nada. Para eso está el laboratorio, con registro propio; su corrida dice `conocimiento: 'supuesto'`. La ejecución congela `fecha`, `publicado`, `disponible`, `conocido` y `fxConocido`, e `integridad` denuncia si alguno no cuadra.
 
 - `corrige` cambia un solo día y guarda aparte lo que decía antes. No toca el cierre del mes ni los demás días, ni impide que entren cierres posteriores.
 - `historial(s, { conocido })` devuelve lo que se sabía en una fecha. `v` trae todas las versiones de un día.
 - Un precio escrito antes de su propia fecha no es evidencia.
 - Lo que Norte recomendó conserva **todos sus días**, lo tengas o no, hasta 380 días después de que venza la recomendación. Lo que vendiste sigue guardando sus cierres de mes.
 - `norte.precisa(s)` dice de qué falta un precio reciente, aunque nunca lo hayas comprado. `observa` guarda uno sin tocar los de la app.
+
+## Saltos de precio: ¿caída o división?
+
+Un cambio de 100 a 50 puede ser una pérdida o una división 2 a 1. El precio solo no lo dice y Norte no adivina. `P.casos` clasifica:
+
+| Estado | Cuándo | Qué pasa |
+|---|---|---|
+| `porConfirmar` | tiene forma de división (±3 %), hasta 35 días entre los dos precios, y nadie lo ha aclarado | no se suma ni se congela; queda a la vista, contado, con `siReal`: cuánto sería si fue real |
+| `mercado` | lo confirmaste, o no tiene esa forma | cuenta completo, gane o pierda. Si fue muy fuerte y nadie lo confirmó, lleva `revisar` |
+| `division` | la confirmaste | no es ganancia ni pérdida. Norte aún no ajusta títulos, así que ese tramo no se mide |
+
+- `aclara(s, dev, { ticker, fecha, tipo, razon, fuente, motivo })` registra la confirmación en el diario. Exige la fuente. Solo vale para ese salto, y cambiar de opinión agrega otro registro. Ningún proveedor lo llama.
+- `balance(s).fuera` dice cuántas operaciones no entraron, cuáles, por qué (`saltoPorConfirmar`, `division`, `sinPrecio`) y cuánto suman las pendientes si fueron reales. Cada grupo y cada plazo lleva también `excluidas`.
+- `carteras`: con un salto pendiente la comparación es `provisional`; con una división confirmada no es comparable. Ninguna de las dos se congela.
+- Si se confirma una división después de congelar, `plazos` y `cortes` dejan de usar esa evaluación y muestran la original.
+- ±3 %, 35 días y el cambio «fuerte» (1.6 veces) son criterios técnicos para avisar, no reglas de inversión. Una división junto con un movimiento de más de 3 % no tiene la forma exacta: cuenta como real y se señala en `porRevisar`.
 
 ## Portafolio Norte
 
@@ -115,7 +142,8 @@ Todo se agrega; nada existente cambia de forma. Las versiones 2.3, 2.4 y 2.5 con
 - `wealth.cfg['pxc:CLAVE:AAAA-MM-DD']`: la corrección de un día, con lo que decía antes.
 - `wealth.cfg['pxf:CLAVE']`: el último precio que llegó con fecha futura, para no darlo por bueno después.
 - `wealth.cfg['sello:DISPOSITIVO']`: último registro de Norte de ese dispositivo.
-- `wealth.journal`: tipos `norte_inicio`, `norte_recomendacion`, `norte_decision`, `norte_ejecucion`, `norte_evaluacion`.
+- `wealth.journal`: tipos `norte_inicio`, `norte_recomendacion`, `norte_decision`, `norte_ejecucion`, `norte_evaluacion`, `norte_evento`.
+- Las filas de `pxr` y `pxd` pueden llevar al final publicación y disponibilidad.
 - `assets[CLAVE].pais`: opcional. Hoy nadie lo escribe, así que el reparto por país dice "Sin dato".
 
 ## Limitaciones
@@ -124,7 +152,7 @@ Todo se agrega; nada existente cambia de forma. Las versiones 2.3, 2.4 y 2.5 con
 - `norte.actualiza` debe llamarse al guardar precios. Un precio que se escribe más de 7 días después se conserva, pero ya no ejecuta órdenes.
 - La app publicada solo pide precios de lo que tienes. Para evaluar lo que nunca compraste, la interfaz debe pedir también lo de `precisa`; sin esos precios la evaluación de ese plazo no existirá.
 - Con 2 años de precios diarios, 10 inversiones y 100 recomendaciones, `actualiza` tarda unos 0.2 s y `norte()` unos 0.5 s en este equipo. En el iPhone falta medirlo.
-- No hay divisiones de títulos, fusiones ni préstamos. Un salto con forma de división se avisa. `apreciacion`, la evaluación de recomendaciones y el laboratorio no calculan con él; `rendimiento` y las tres carteras de Norte **sí calculan**, así que el aviso de `revision` debe mostrarse junto a esas cifras.
+- No se ajustan títulos por divisiones, ni hay fusiones ni préstamos. `apreciacion`, la evaluación de recomendaciones y el laboratorio no calculan con un salto sin aclarar; `rendimiento` y las tres carteras de Norte **sí calculan**, así que el aviso de `revision` debe mostrarse junto a esas cifras.
 - Los dividendos de las simuladas salen de los que registraste. De lo que no tienes, faltan y se avisa.
 - Las simuladas no pagan impuestos (se avisa), no ganan intereses por su efectivo y se ejecutan al precio guardado, sin efecto sobre el mercado.
 - La composición de los ETFs se captura a mano y se usa la última registrada: no hay historial de composiciones.
@@ -165,7 +193,8 @@ El ataque al azar encontró uno más: un precio con fecha adelantada se daba por
 
 No se hizo porque excede estas correcciones:
 
-- Divisiones de títulos, fusiones y cambios de clave.
+- Ajustar títulos y costos cuando una división está confirmada; fusiones y cambios de clave.
+- Una pantalla para aclarar saltos pendientes (`aclara`).
 - Comparadores adicionales: índice, CETES, inflación.
 - Dividendos de inversiones que no tienes, desde una fuente con fecha. El motor ya los acepta en `extra`.
 - Impuestos en las carteras simuladas, con tus tasas.
@@ -187,4 +216,5 @@ node tests/mezcla-motores.test.mjs CARPETA_DE_UNA_VERSION_ANTERIOR
 - 1,500 historias al azar contra una contabilidad independiente, 300 de ellas dañadas a propósito.
 - 120 años de Portafolio Norte contra otra cuenta; resolver día por día o al final da lo mismo.
 - 240 historias entre dispositivos por cada versión: 2.3, 2.4, 2.5 y esta, ahora con correcciones, cambios de decisión y evaluaciones.
+- `motores-saltos`: 22 pruebas de caídas, divisiones y fechas de conocimiento.
 - 50 historias al azar que intentan colar precios viejos, tardíos o con fecha futura. Otra semilla: `SEMILLA=7`.

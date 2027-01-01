@@ -44,7 +44,7 @@ test('Dos dispositivos: queda el cierre más cercano a fin de mes, los días se 
 test('El historial junta cierres semanales, operaciones y precios; gana la mejor fuente y no adivina la moneda', () => {
   const s = conAAA(T); precio(s, 130, '2026-12-20'); s.fx.USD = { rate: 20, date: '2026-12-20' }; CI.guarda(s, '2026-12-22'); C.addTx(s, { kind: 'compra', acc: 'b', ticker: 'AAA', qty: 1, amt: 141, date: '2026-12-20' }); precio(s, 150, T); const h = P.historial(s); assert.deepEqual(h.precios.AAA.map(x => [x.d, x.p, x.s]), [['2026-07-02', 100, 'alta'], ['2026-12-20', 130, 'foto'], [T, 150, 'actual']]); assert.equal(P.dolar(h, '2026-07-03').p, 18); assert.equal(P.precio(P.historial(s, { operaciones: false }), 'AAA', '2026-07-03'), null);
   s.wealth.cfg['cierre:2026-12-22'].v.pos.AAA.v = 7777; assert.equal(P.historial(s).precios.AAA.find(x => x.d === '2026-12-20').s, 'operacion'); assert.equal(P.hasta(h, '2026-12-01').precios.AAA.length, 1);
-  const l = P.tabla({ X: { px: { '2026-01-01': 100, '2026-01-02': 50.2, '2026-01-03': 49 } } }).precios.X; assert.equal(P.saltos(l)[0].razon, '2 a 1');
+  const l = P.casos(P.tabla({ X: { px: { '2026-01-01': 100, '2026-01-02': 50.2, '2026-01-03': 49 } } }), 'X'); assert.deepEqual(l.map(x => [x.razon, x.estado]), [['2 a 1', 'porConfirmar']]);
 });
 
 // ---------- Revisión de registros ----------

@@ -1,11 +1,16 @@
 // Historial de precios y del dólar. Junta toda la evidencia que ya existe y conserva un cierre por mes de cada inversión. No consulta a nadie.
 //
-// Cada precio tiene dos fechas: d, el día al que corresponde, y k, el día en que se conoció. Corregir hoy un precio de marzo no significa que en marzo ya se supiera.
+// Cada precio tiene hasta cuatro fechas, y ninguna se deduce de otra:
+//   d     el día al que corresponde
+//   pub   el día en que la fuente lo publicó, si lo dice
+//   disp  el día en que se pudo obtener, si se sabe
+//   k     el día en que Norte lo conoció. Corregir hoy un precio de marzo no significa que en marzo ya se supiera
+// Siempre d <= pub <= disp <= k. Un historial con simulacion: true supone que cada precio se supo a tiempo: sirve para experimentos (laboratorio.js) y Portafolio Norte lo rechaza.
 //
 // Dónde se guarda (wealth.cfg, cada clave se sincroniza sola; una versión anterior la conserva sin tocarla):
 //   px:CLAVE:AAAA-MM      el precio más cercano al fin de ese mes     { p precio, c moneda, d día, s origen, k conocido, was? lo que decía antes }
 //   px:$:AAAA-MM          lo mismo para el dólar, en pesos
-//   pxr:CLAVE             los últimos 12 días con precio               { l: [[día, precio, moneda, origen, conocido]] }
+//   pxr:CLAVE             los últimos 12 días con precio               { l: [[día, precio, moneda, origen, conocido, publicado?, disponible?]] }
 //   pxd:CLAVE:AAAA-MM     todos los días de lo que Norte recomendó, lo tengas o no: sin eso no se puede saber si acertó
 //   pxf:CLAVE             el último precio que llegó con fecha futura   { d, p }. Cuando llegue ese día no se dará por bueno
 //   pxc:CLAVE:AAAA-MM-DD  la corrección de un día. Va aparte: nunca ocupa el lugar del cierre ni borra lo que decía antes
@@ -13,6 +18,7 @@
 import * as C from '../core.js';
 import * as R from '../rendimientos.js';
 import { RECIENTES } from '../campos.js';
+import { intact } from '../diario.js';
 const { r2, todayStr, monthOf, monthEnd, diffDays } = C, DIA = /^\d{4}-\d\d-\d\d$/;
 export const DOLAR = '$';
 export const ORIGEN = { manual: 'Lo corregiste tú', cierre: 'Precio guardado', actual: 'Tu último precio', foto: 'Cierre semanal', alta: 'Valor al registrarla', operacion: 'Precio de tu operación' };
@@ -34,15 +40,16 @@ export function anota(s, asOf = todayStr()) {
   const f = s.fx?.USD; if (f && aTiempoDe(f.date, s.stamps?.['fx/USD'])) uno(DOLAR, { p: f.rate, c: 'MXN', d: f.date, s: 'cierre' }); return out;
 }
 // Un solo precio que llega de otra parte, sin tocar los de la app
-export function observa(s, k, { date, price, cur = k === DOLAR ? 'MXN' : 'USD' }) { const T = todayStr(); return date <= T && guarda(s, k, { p: price, c: cur, d: date, s: 'cierre' }, T, seguidas(s, T)); }
-const fila = o => [o.d, o.p, o.c, o.s, o.k], limpio = ({ p, c, d, s, k }) => ({ p, c, d, s, ...(k ? { k } : {}) }), igual = (a, b) => !!a && a.p === b.p && a.c === b.c;
+// publicado y disponible: los días que dijo la fuente. Cuándo lo conoció Norte no se recibe: es hoy
+export function observa(s, k, { date, price, cur = k === DOLAR ? 'MXN' : 'USD', publicado = null, disponible = null }) { const T = todayStr(), f = [date, publicado, disponible, T].filter(x => x != null); if (f.some((x, i) => !DIA.test(x) || (i && x < f[i - 1]))) return false; return guarda(s, k, { p: price, c: cur, d: date, s: 'cierre', ...(publicado ? { pub: publicado } : {}), ...(disponible ? { disp: disponible } : {}) }, T, seguidas(s, T)); }
+const fila = o => [o.d, o.p, o.c, o.s, o.k, ...(o.pub || o.disp ? [o.pub || null, o.disp || null] : [])], limpio = ({ p, c, d, s, k, pub, disp }) => ({ p, c, d, s, ...(k ? { k } : {}), ...(pub ? { pub } : {}), ...(disp ? { disp } : {}) }), igual = (a, b) => !!a && a.p === b.p && a.c === b.c;
 function guarda(s, k, o, asOf, sigue) {
   if (!(o.p > 0) || !Number.isFinite(o.p) || !DIA.test(o.d || '') || !o.c) return false; o = { ...o, k: todayStr() };
   // Ese día ya tenía otro precio y ya pasó: es una corrección, no un dato nuevo
   const ya = guardado(s, k, o.d); if (ya && !igual(ya, o) && o.k > o.d) { const c = R.cfg(s, claveC(k, o.d)); if (c && (c.s === 'manual' || igual(c, o))) return false; return corregir(s, k, o, ya, 'Se guardó otro precio para ese día'); }
   const m = guardaMes(s, k, o, asOf), r = guardaReciente(s, k, o), d = sigue.has(k) && guardaDiario(s, k, o); return m || r || d;
 }
-const claveC = (k, d) => `pxc:${k}:${d}`, deFila = r => r && { d: r[0], p: r[1], c: r[2], s: r[3], k: r[4] };
+const claveC = (k, d) => `pxc:${k}:${d}`, deFila = r => r && { d: r[0], p: r[1], c: r[2], s: r[3], k: r[4], pub: r[5], disp: r[6] };
 function guardado(s, k, d) { const m = R.cfg(s, `px:${k}:${monthOf(d)}`), en = q => deFila(R.cfg(s, q)?.l?.find(r => r[0] === d)); return en(`pxd:${k}:${monthOf(d)}`) || en('pxr:' + k) || (m?.d === d ? m : null) || m?.was?.find(w => w.d === d) || null; }
 function corregir(s, k, o, ya, por) { const key = claveC(k, o.d), c = R.cfg(s, key), was = [...(c ? [...(c.was || []), limpio(c)] : ya ? [limpio(ya)] : [])]; R.setCfg(s, key, { ...limpio(o), m: C.now(), por, ...(was.length ? { was } : {}) }, o.d); return true; }
 function guardaMes(s, k, o, asOf) {
@@ -60,17 +67,18 @@ export function corrige(s, k, { date, price, cur = k === DOLAR ? 'MXN' : 'USD', 
 
 // ---------- Leer ----------
 // Un historial: { precios: { CLAVE: [{ d, p, c, s, k, v? }] }, dolar: [{ d, p, s, k }] }, del más viejo al más nuevo, un renglón por día (gana la mejor fuente)
+// eventos: { CLAVE: [{ d, tipo: 'mercado' | 'division', razon, fuente }] }, lo que confirmaste sobre un salto de precio. dudoso: no consta cuándo se conoció
 // v: todas las versiones de ese día, si hubo más de una. conocido: solo lo que ya se sabía ese día
 // También se puede armar a mano, con datos de un proveedor o inventados: ver tabla()
 const mejor = (a, b) => RANGO[b.s] - RANGO[a.s] || (a.k < b.k ? 1 : a.k > b.k ? -1 : 0);
 export function historial(s, { operaciones = true, conocido = null } = {}) {
   // Un precio no se puede conocer antes de su propia fecha: lo anotado por adelantado no es evidencia
-  const m = {}, pon = (k, d, p, c, o, kn) => { if (!(p > 0) || !Number.isFinite(p) || !DIA.test(d || '') || !c) return; kn ||= d; if (kn < d || (conocido && kn > conocido)) return; const l = (m[k] ||= new Map()); if (!l.has(d)) l.set(d, []); if (!l.get(d).some(x => x.p === p && x.c === c && RANGO[x.s] >= RANGO[o] && x.k <= kn)) l.get(d).push({ d, p, c, s: o, k: kn }); };
+  const m = {}, pon = (k, d, p, c, o, kn, pub, disp) => { if (!(p > 0) || !Number.isFinite(p) || !DIA.test(d || '') || !c) return; const dudoso = !kn; kn ||= d; if (kn < d || (conocido && kn > conocido)) return; const l = (m[k] ||= new Map()); if (!l.has(d)) l.set(d, []); if (!l.get(d).some(x => x.p === p && x.c === c && RANGO[x.s] >= RANGO[o] && x.k <= kn)) l.get(d).push({ d, p, c, s: o, k: kn, ...(pub ? { pub } : {}), ...(disp ? { disp } : {}), ...(dudoso ? { dudoso } : {}) }); };
   for (const [k, x] of Object.entries(s.wealth?.cfg || {})) {
     const v = x?.v; if (!v) continue;
-    if (k.startsWith('px:')) for (const r of [v, ...(v.was || [])]) pon(k.slice(3, -8), r.d, r.p, r.c, 'cierre', r.k);
-    else if (k.startsWith('pxc:')) for (const r of [...(v.was || []), v]) pon(k.slice(4, -11), r.d, r.p, r.c, r.s === 'manual' ? 'manual' : 'cierre', r.k);
-    else if (k.startsWith('pxr:') || k.startsWith('pxd:')) for (const r of v.l || []) pon(k.startsWith('pxr:') ? k.slice(4) : k.slice(4, -8), r[0], r[1], r[2], 'cierre', r[4]);
+    if (k.startsWith('px:')) for (const r of [v, ...(v.was || [])]) pon(k.slice(3, -8), r.d, r.p, r.c, 'cierre', r.k, r.pub, r.disp);
+    else if (k.startsWith('pxc:')) for (const r of [...(v.was || []), v]) pon(k.slice(4, -11), r.d, r.p, r.c, r.s === 'manual' ? 'manual' : 'cierre', r.k, r.pub, r.disp);
+    else if (k.startsWith('pxr:') || k.startsWith('pxd:')) for (const r of v.l || []) pon(k.startsWith('pxr:') ? k.slice(4) : k.slice(4, -8), r[0], r[1], r[2], 'cierre', r[4], r[5], r[6]);
     else if (k.startsWith('cierre:') && v.pos) {
       if (v.usd > 0) pon(DOLAR, v.ud || v.date, v.usd, 'MXN', 'foto', v.date);
       // La foto no dice en qué moneda está el precio: se sabe al comparar con el valor en pesos. Si no cuadra con ninguna, no se usa
@@ -81,12 +89,12 @@ export function historial(s, { operaciones = true, conocido = null } = {}) {
   const actual = (k, d, p, c, hora) => { if (!adelantado(s, k, d, p) && !(m[k]?.get(d) || []).some(x => x.p === p && x.c === c)) pon(k, d, p, c, 'actual', hora > 1e12 ? C.ymd(new Date(hora)) : todayStr()); };
   for (const [tk, x] of Object.entries(s.prices || {})) actual(tk, x?.date, x?.price, x?.cur || 'USD', s.stamps?.['prices/' + tk]); if (s.fx?.USD) actual(DOLAR, s.fx.USD.date, s.fx.USD.rate, 'MXN', s.stamps?.['fx/USD']);
   if (operaciones) for (const t of C.liveTx(s)) {
-    const at = t.upd || t.ts, kn = at > 1e12 ? C.ymd(new Date(at)) : t.date; // cuándo se registró o se cambió
+    const at = t.upd || t.ts, kn = at > 1e12 ? C.ymd(new Date(at)) : null; // cuándo se registró o se cambió
     if (t.kind === 'cambio' || (t.kind === 'transfer' && t.usd > 0)) pon(DOLAR, t.date, t.amt / t.usd, 'MXN', 'operacion', kn); else if (t.cur === 'USD' && t.fx > 0) pon(DOLAR, t.date, t.fx, 'MXN', 'operacion', kn);
     if (!t.ticker || esEfectivo(s, t.ticker) || !(t.qty > 0)) continue; const u = t.cur === 'USD';
     if (['compra', 'venta'].includes(t.kind)) pon(t.ticker, t.date, (u ? t.usd : t.amt) / t.qty, u ? 'USD' : 'MXN', 'operacion', kn); else if (t.kind === 'posicion') pon(t.ticker, t.date, (u ? t.valIniUSD : t.valIni) / t.qty, u ? 'USD' : 'MXN', 'alta', kn);
   }
-  const precios = {}; let dolar = []; for (const [k, l] of Object.entries(m)) { const o = [...l.values()].map(v => { v.sort(mejor); return v.length > 1 ? { ...v[0], v } : v[0]; }).sort((a, b) => (a.d < b.d ? -1 : 1)); if (k === DOLAR) dolar = o; else precios[k] = o; } return { precios, dolar };
+  const precios = {}; let dolar = []; for (const [k, l] of Object.entries(m)) { const o = [...l.values()].map(v => { v.sort(mejor); return v.length > 1 ? { ...v[0], v } : v[0]; }).sort((a, b) => (a.d < b.d ? -1 : 1)); if (k === DOLAR) dolar = o; else precios[k] = o; } return { precios, dolar, eventos: eventos(s) };
 }
 // Lo que sirve para ejecutar una orden: un precio conocido a más tardar unos días después de su fecha y DESPUÉS de dar la orden.
 // Un precio escrito semanas más tarde puede ser cierto, pero ya se sabía cómo terminó la historia
@@ -97,23 +105,29 @@ export function enFecha(s, d, h = historial(s)) {
   const prices = {}, f = dolar(h, d, 7); for (const [k, x] of Object.entries(s.prices || {})) if (esEfectivo(s, k)) prices[k] = x; for (const k of Object.keys(h.precios)) { const x = precio(h, k, d, 7); if (x) prices[k] = { price: x.p, cur: x.c, date: x.d }; }
   const fx = { ...s.fx }; if (f) fx.USD = { rate: f.p, date: f.d }; else delete fx.USD; return { ...s, tx: s.tx.filter(t => t.date <= d), prices, fx };
 }
-// Historial armado a mano: tabla({ AAA: { cur: 'USD', px: { '2026-01-02': 10 } } }, { '2026-01-02': 18 })
+// Historial armado a mano. No dice cuándo se conoció cada precio, así que solo sirve para cálculos y experimentos, no para Portafolio Norte: tabla({ AAA: { cur: 'USD', px: { '2026-01-02': 10 } } }, { '2026-01-02': 18 })
 export function tabla(px, dolar = {}, origen = 'cierre') {
   const fila = (o, c) => Object.keys(o).filter(d => DIA.test(d) && o[d] > 0 && Number.isFinite(o[d])).sort().map(d => ({ d, p: o[d], c, s: origen }));
-  return { precios: Object.fromEntries(Object.entries(px).map(([k, x]) => [k, fila(x.px, x.cur || 'MXN')])), dolar: fila(dolar, 'MXN') };
+  return { precios: Object.fromEntries(Object.entries(px).map(([k, x]) => [k, fila(x.px, x.cur || 'MXN')])), dolar: fila(dolar, 'MXN'), simulacion: true };
 }
 // Último dato con fecha <= d y de no más de tol días. null: no hay
 const ultimo = (l, d, tol) => { if (!l?.length || l[0].d > d) return null; let a = 0, b = l.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (l[m].d <= d) a = m; else b = m - 1; } const x = l[a], edad = diffDays(x.d, d); return edad <= tol ? { ...x, edad } : null; };
 // cur: solo en esa moneda. Una operación tuya en pesos no tapa el precio en dólares de la misma inversión
 export const precio = (h, tk, d, tol = 7, cur = null) => { const x = ultimo(h.precios[tk], d, tol); if (!cur || !x || x.c === cur) return x; for (let i = h.precios[tk].length - 1; i >= 0; i--) { const y = h.precios[tk][i]; if (y.d > d) continue; const edad = diffDays(y.d, d); if (edad > tol) return null; const z = (y.v || [y]).find(r => r.c === cur); if (z) return { ...z, edad }; } return null; };
 // Un historial con lo que ya se conocía el día d: sin precios posteriores y sin correcciones que llegaron después
-const sabido = (x, d) => (!x.v ? (x.k > d ? null : x) : x.v.find(r => !(r.k > d)) || null);
-export const comoSeSabia = (h, d) => { const f = l => l.flatMap(x => { const y = x.d <= d && sabido(x, d); return y ? [y] : []; }); return { precios: Object.fromEntries(Object.entries(h.precios).map(([k, l]) => [k, f(l)])), dolar: f(h.dolar) }; };
+// En una simulación no se sabe cuándo lo habrías conocido: se supone el día en que estuvo disponible o, si no consta, el de su publicación o el suyo
+const filtra = (h, f) => ({ ...h, precios: Object.fromEntries(Object.entries(h.precios).map(([k, l]) => [k, f(l)])), dolar: f(h.dolar) });
+export const comoSeSabia = (h, d) => { const cuando = h.simulacion ? r => r.disp || r.pub || r.d : r => r.k; return filtra(h, l => l.flatMap(x => { const y = x.d <= d && (x.v || [x]).find(r => !(cuando(r) > d)); return y ? [y] : []; })); };
+// Lo único que puede usar Portafolio Norte para ejecutar: precios con fecha de conocimiento comprobada, conocidos hasta ese día y con sus fechas en orden
+export const SIMULADO = 'Ese historial es una simulación: supone cuándo se conoció cada precio. Portafolio Norte solo usa lo que de verdad se sabía; para experimentar está el laboratorio.';
+export const exigeReal = h => { if (h?.simulacion) throw new Error(SIMULADO); return h; };
+const sin = ({ v, ...r }) => r, probado = (r, d) => { if (r.dudoso || !r.k || r.k > d) return false; const f = [r.d, r.pub, r.disp, r.k].filter(Boolean); return f.every((x, i) => DIA.test(x) && (!i || x >= f[i - 1])); };
+export const oficial = (h, d) => filtra(exigeReal(h), l => l.flatMap(x => { if (x.d > d) return []; const v = (x.v || [x]).filter(r => probado(r, d)); return !v.length ? [] : [{ ...sin(v[0]), ...(v.length > 1 ? { v } : {}) }]; }));
 export const dolar = (h, d, tol = 7) => ultimo(h.dolar, d, tol);
 // Primer dato con fecha > d y <= hasta: sirve para ejecutar una orden sin usar precios que ya se conocían
 export const siguiente = (h, tk, d, hasta = '9999-12-31') => { const l = tk === DOLAR ? h.dolar : h.precios[tk]; const x = l?.find(x => x.d > d); return x && x.d <= hasta ? x : null; };
 // Un historial donde todavía no existe nada posterior a d
-export const hasta = (h, d) => ({ precios: Object.fromEntries(Object.entries(h.precios).map(([k, l]) => [k, l.filter(x => x.d <= d)])), dolar: h.dolar.filter(x => x.d <= d) });
+export const hasta = (h, d) => ({ ...h, precios: Object.fromEntries(Object.entries(h.precios).map(([k, l]) => [k, l.filter(x => x.d <= d)])), dolar: h.dolar.filter(x => x.d <= d) });
 
 // Qué tan completo está: meses con cierre y meses sin ninguno, desde que tuviste cada inversión
 export function cobertura(s, asOf = todayStr(), h = historial(s), tol = 31) {
@@ -121,8 +135,29 @@ export function cobertura(s, asOf = todayStr(), h = historial(s), tol = 31) {
   for (const [tk, d0] of Object.entries(ini)) { const faltan = [], hay = []; for (let ym = monthOf(d0); ym < monthOf(asOf); ym = C.nextMonth(ym)) { const d = monthEnd(ym); if (!((C.heldAll(C.holdings(s, d), tk)?.qty || 0) > 0)) continue; (precio(h, tk, d, tol) && precio(h, tk, d, tol).d >= C.monthStart(ym) ? hay : faltan).push(ym); } out.push({ ticker: tk, desde: d0, hay, faltan }); }
   return out;
 }
-// Un salto con forma de división de títulos (2 a 1, 3 a 1…) en pocos días. Norte no las registra todavía: se avisa y no se calcula rendimiento con ese tramo
-const RAZONES = [2, 3, 4, 5, 6, 7, 8, 10, 15, 20, 25, 30, 50];
-export function saltos(l, dias = 10) { return (l || []).slice(1).flatMap((x, i) => { const a = l[i], k = a.p / x.p; if (a.c !== x.c || diffDays(a.d, x.d) > dias || a.s === 'operacion' || x.s === 'operacion') return []; const n = RAZONES.find(r => Math.abs(k / r - 1) < .03 || Math.abs(k * r - 1) < .03); return n ? [{ desde: a.d, d: x.d, razon: k > 1 ? `${n} a 1` : `1 a ${n}` }] : []; }); }
+
+// ---------- Saltos de precio ----------
+// Un cambio con forma de división (2 a 1, 3 a 1…) puede ser una división o una caída de verdad: el precio solo no lo dice. No se adivina.
+//   porConfirmar  tiene esa forma y nadie lo ha aclarado: lo que dependa de ese tramo queda pendiente, a la vista y contado
+//   mercado       confirmaste que fue un movimiento real: cuenta completo, gane o pierda
+//   division      confirmaste que fue una división: ese tramo no es ganancia ni pérdida. Norte todavía no ajusta los títulos, así que no lo calcula
+// Lo que no tiene esa forma siempre fue un movimiento de mercado y cuenta. Si fue fuerte, revisar lo señala por si hubo además una división.
+const RAZONES = [2, 3, 4, 5, 6, 7, 8, 10, 15, 20, 25, 30, 50], forma = k => RAZONES.find(r => Math.abs(k / r - 1) < .03 || Math.abs(k * r - 1) < .03) || null;
+export const FUERTE = 1.6; // de 100 a 62.5, o al revés, entre dos precios seguidos
+export const SEGUIDOS = 35; // hasta un cierre mensual y el siguiente. Con más días de por medio, la forma ya no dice nada: cuenta como movimiento y se señala para revisar
+// Lo que confirmaste, tomado del diario: solo registros con su huella intacta. Vale el último; los anteriores se conservan
+export function eventos(s) { const o = {}; for (const e of (s.wealth?.journal || []).filter(e => e.type === 'norte_evento' && intact(e)).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))) (o[e.ticker] ||= new Map()).set(e.fecha, { d: e.fecha, tipo: e.tipo, razon: e.razon || null, fuente: e.fuente, id: e.id }); return Object.fromEntries(Object.entries(o).map(([k, m]) => [k, [...m.values()].sort((a, b) => (a.d < b.d ? -1 : 1))])); }
+// Saltos de una inversión entre dos fechas, ya clasificados. inicio: el precio congelado con que empieza, si lo hay; así se nota también una serie que se reescribió ajustada
+export function casos(h, tk, { desde = null, hasta = '9999-12-31', cur = null, inicio = null, dias = SEGUIDOS } = {}) {
+  const ev = h.eventos?.[tk] || [], out = []; for (const c of cur ? [cur] : ['MXN', 'USD']) {
+    const l = (h.precios[tk] || []).flatMap(x => { const r = x.d <= hasta && (!desde || (inicio ? x.d > desde : x.d >= desde)) && (x.v || [x]).find(r => r.c === c && r.s !== 'operacion'); return r ? [r] : []; }); if (inicio && desde) l.unshift({ d: desde, p: inicio, c });
+    for (let i = 1; i < l.length; i++) { const a = l[i - 1], x = l[i], k = a.p / x.p, z = Math.abs(Math.log(k)), n = forma(k), en = ev.filter(e => e.d > a.d && e.d <= x.d), div = en.filter(e => e.tipo === 'division' && Math.abs(Math.log(k / factor(e.razon))) < z), o = { ticker: tk, desde: a.d, d: x.d, antes: a.p, despues: x.p, cur: c, cambio: x.p / a.p - 1, razon: n ? (k > 1 ? `${n} a 1` : `1 a ${n}`) : null };
+      if (div.length) out.push({ ...o, estado: 'division', razon: div.map(e => e.razon).join(' y '), fuente: div.at(-1).fuente }); else if (en.some(e => e.tipo === 'mercado')) { if (n || k >= FUERTE || k <= 1 / FUERTE) out.push({ ...o, estado: 'mercado', fuente: en.find(e => e.tipo === 'mercado').fuente }); } else if (n && diffDays(a.d, x.d) <= dias) out.push({ ...o, estado: 'porConfirmar' }); else if (k >= FUERTE || k <= 1 / FUERTE) out.push({ ...o, estado: 'mercado', revisar: true }); }
+  } return out.sort((a, b) => (a.d < b.d ? -1 : 1));
+}
+// '2 a 1' → 2: por cuánto se dividió el precio. null: no se entiende
+export const factor = r => { const m = /^(\d{1,4}(?:\.\d+)?) a (\d{1,4}(?:\.\d+)?)$/.exec(r || ''), f = m ? m[1] / m[2] : null; return f > 0 && Number.isFinite(f) && f !== 1 ? f : null; };
+export const sinAclarar = l => l.find(x => x.estado === 'division') || l.find(x => x.estado === 'porConfirmar') || null;
+export const diSalto = x => (x.estado === 'division' ? `El ${x.d} hubo una división de títulos (${x.razon}), según ${x.fuente}. Norte todavía no ajusta los títulos, así que ese tramo no se calcula.` : `El ${x.d} pasó de ${r2(x.antes)} a ${r2(x.despues)}. Pudo ser un movimiento real o una división de títulos (${x.razon}): falta confirmarlo.`);
 export const pesos = (h, o, d, tol = 7) => { if (!o) return null; if (o.c === 'MXN') return { v: o.p, f: null }; const f = dolar(h, d, tol); return f ? { v: o.p * f.p, f: f.p, fd: f.d } : null; };
 export { r2 };

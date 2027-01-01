@@ -1,7 +1,7 @@
 // Carteras simuladas. Dinero ficticio, pero con la contabilidad de verdad: cada cartera es un estado como el de la app, en memoria,
 // y sus resultados los calculan los mismos motores (core.js y resultado.js). Nunca se guarda ni toca tus datos.
 // No inventa: sin precio no hay operación, y sin dinero suficiente la orden se rechaza y dice cuánto faltó.
-// No maneja divisiones de títulos: los precios deben venir ya ajustados. Un salto con esa forma se avisa (precios.js, saltos).
+// No maneja divisiones de títulos: los precios deben venir ya ajustados. Un salto con esa forma se avisa (precios.js, casos).
 import * as C from '../core.js';
 import * as P from './precios.js';
 const { r2, CASH_USD } = C, sum = (l, f = x => x) => l.reduce((t, x) => t + (f(x) || 0), 0), CENT = .005;
