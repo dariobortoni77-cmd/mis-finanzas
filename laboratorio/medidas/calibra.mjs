@@ -1,0 +1,7 @@
+// Qué tan seguido se equivoca el juicio. 30 variantes parecidas (correlación .3), error mensual 3%, 120 meses de desarrollo y 60 de reserva. node laboratorio/medidas/calibra.mjs <ventaja anual de la única buena> [semilla] [repeticiones]
+import * as V from '../evaluador.js'; import * as E from '../estadistica.js';
+const ven = +process.argv[2] || 0, sem = +process.argv[3] || 1, N = +process.argv[4] || 150, u = E.azar(sem * 7919 + Math.round(ven * 1000)), o = { ven, N, ingenuo: 0, ingenuoCierto: 0, candidata: 0, confirmada: 0, confirmadaCierta: 0, prometido: 0, despues: 0 };
+for (let k = 0; k < N; k++) {
+  const comun = Array.from({ length: 180 }, () => u.n()), M = Array.from({ length: 30 }, (_, i) => comun.map(c => (i === 0 ? ven / 12 : 0) + .03 * (Math.sqrt(.3) * c + Math.sqrt(.7) * u.n()))), dev = M.map(r => r.slice(0, 120)), t = dev.map(r => E.media(r) / E.errorMedia(r)), b = t.indexOf(Math.max(...t)); o.prometido += E.media(dev[b]) * 12 / N; o.despues += E.media(M[b].slice(120)) * 12 / N; if (t[b] > 1.645) { o.ingenuo++; if (b === 0 && ven) o.ingenuoCierto++; }
+  const L = V.nuevo(); V.protocolo(L, { fecha: '2027-01-02', hipotesis: 'x', contra: 'x', util: .03, reserva: 60 }); dev.forEach((r, i) => V.intento(L, { id: String(i), regla: { i }, r })); const x = V.examina(L); if (x.estado !== 'candidata') continue; o.candidata++; if (V.abreReserva(L, { id: x.id, r: M[+x.id].slice(120) }).estado === 'historica') { o.confirmada++; if (x.id === '0' && ven) o.confirmadaCierta++; }
+} console.log(JSON.stringify(o));
