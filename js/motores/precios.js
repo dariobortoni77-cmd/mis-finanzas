@@ -77,7 +77,10 @@ export function corrige(s, k, { date, price, cur = k === DOLAR ? 'MXN' : 'USD', 
 // v: todas las versiones de ese día, si hubo más de una. conocido: solo lo que ya se sabía ese día
 // También se puede armar a mano, con datos de un proveedor o inventados: ver tabla()
 const mejor = (a, b) => RANGO[b.s] - RANGO[a.s] || (a.k < b.k ? 1 : a.k > b.k ? -1 : (b.rec || 0) - (a.rec || 0));
+// Una copia armada por divisiones.js ya trae su historial, en títulos nuevos
+export const VISTA = Symbol('vista');
 export function historial(s, { operaciones = true, conocido = null } = {}) {
+  if (s[VISTA]) { if (conocido || !operaciones) throw new Error('Pide ese historial al estado original, no a la vista con divisiones.'); return s[VISTA]; }
   // Un precio no se puede conocer antes de su propia fecha: lo anotado por adelantado no es evidencia
   const m = {}, reg = new Set(), pon = (k, d, p, c, o, kn, pub, disp, rec = null) => { if (!(p > 0) || !Number.isFinite(p) || !DIA.test(d || '') || !c) return; if (!rec && reg.has([k, d, p, c].join('|'))) return; const dudoso = !rec; kn ||= d; if (kn < d || (conocido && kn > conocido)) return; const l = (m[k] ||= new Map()); if (!l.has(d)) l.set(d, []); const ya = l.get(d), igual = x => !!x && x.p === p && x.c === c && RANGO[x.s] >= RANGO[o] && x.k <= kn; if (!(rec ? igual(ya.at(-1)) : ya.some(igual))) ya.push({ d, p, c, s: o, k: kn, ...(pub ? { pub } : {}), ...(disp ? { disp } : {}), ...(rec?.r ? { rec: rec.r } : {}), ...(rec?.cl ? { cl: rec.cl } : {}), ...(dudoso ? { dudoso } : {}) }); };
   // Del registro llegan en orden: volver a un precio anterior (150, 110, 150) es otra corrección, no un repetido
@@ -157,7 +160,7 @@ export function cobertura(s, asOf = todayStr(), h = historial(s), tol = 31) {
 // Un cambio grande entre dos precios seguidos puede ser una división (2 a 1, 3 a 2, o inversa: 1 a 10), un movimiento de verdad o las dos cosas el mismo día: 2 a 1 con una subida de 4 % deja 100 en 52. El precio solo no lo dice. No se adivina.
 //   porConfirmar  pudo ser una división y nadie lo ha aclarado: lo que dependa de ese tramo queda pendiente, a la vista y contado
 //   mercado       confirmaste que fue un movimiento real: cuenta completo, gane o pierda. Con revisar: nadie lo confirmó, pero es lo más probable; cuenta y se señala
-//   division      confirmaste que fue una división. movimiento: lo que de verdad cambió, ya sin la división. Norte todavía no ajusta los títulos, así que ese tramo no se suma
+//   division      confirmaste que fue una división. movimiento: lo que de verdad cambió, ya sin la división. Si además dijiste cómo están tus títulos, divisiones.js ajusta todo antes y ese tramo ya no aparece aquí; si no, no se suma
 // Se trata igual una subida que una caída: dejar pendientes solo las caídas haría ver mejor a Norte.
 export const FUERTE = 1.35; // de 100 a 74, o al revés. De aquí en adelante cabe una división 3 a 2 o mayor con hasta 10 % de movimiento propio, así que no se exige una forma exacta
 export const VISIBLE = 1.2; // de 100 a 83, o de 100 a 120. Aquí cabe una 3 a 2, 4 a 3 o 5 a 4 con un movimiento propio mayor, pero casi siempre es el mercado: cuenta y se señala
@@ -166,9 +169,9 @@ export const SEGUIDOS = 35; // hasta un cierre mensual y el siguiente. Con más 
 const PEQUENAS = [[4 / 3, 4, 3], [1.25, 5, 4]], CORTO = 7, RAZONES = [...PEQUENAS, [1.5, 3, 2], [2.5, 5, 2], ...[2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50, 100].map(n => [n, n, 1])], lejos = (a, b) => Math.abs(Math.log(a / b));
 const razonDe = k => { const r = Math.max(k, 1 / k), [, a, b] = RAZONES.reduce((m, x) => (lejos(r, x[0]) < lejos(r, m[0]) ? x : m)); return k > 1 ? `${a} a ${b}` : `${b} a ${a}`; };
 // Una división confirmada cuadra con el cambio si lo explica al menos en parte, o si lo que sobra cabe en un movimiento de un día (hasta 25 %).
-const CABE = .23, cuadra = (k, f) => lejos(k, f) < Math.abs(Math.log(k)) || lejos(k, f) <= CABE;
+export const CABE = .23, cuadra = (k, f) => lejos(k, f) < Math.abs(Math.log(k)) || lejos(k, f) <= CABE;
 // Lo que confirmaste, tomado del diario: solo registros con su huella intacta. Vale el último; los anteriores se conservan
-export function eventos(s) { const o = {}; for (const e of (s.wealth?.journal || []).filter(e => e.type === 'norte_evento' && intact(e)).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))) (o[e.ticker] ||= new Map()).set(e.fecha, { d: e.fecha, tipo: e.tipo, razon: e.razon || null, fuente: e.fuente, id: e.id }); return Object.fromEntries(Object.entries(o).map(([k, m]) => [k, [...m.values()].sort((a, b) => (a.d < b.d ? -1 : 1))])); }
+export function eventos(s) { const o = {}; for (const e of (s.wealth?.journal || []).filter(e => e.type === 'norte_evento' && intact(e)).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))) (o[e.ticker] ||= new Map()).set(e.fecha, { d: e.fecha, tipo: e.tipo, razon: e.razon || null, fuente: e.fuente, id: e.id, at: e.at, ...(e.titulos ? { titulos: e.titulos } : {}) }); return Object.fromEntries(Object.entries(o).map(([k, m]) => [k, [...m.values()].sort((a, b) => (a.d < b.d ? -1 : 1))])); }
 // Saltos de una inversión entre dos fechas, ya clasificados. inicio: el precio congelado con que empieza, si lo hay; así se nota también una serie que se reescribió ajustada
 // corregido: uno de los dos precios lo cambiaste tú a mano después; el salto puede ser un error de captura
 const tuya = (x, c) => { const v = x.v?.filter(r => r.c === c && r.s !== 'operacion') || [], antes = v[0]?.s === 'manual' && v.find(r => r.p !== v[0].p); return antes ? { fecha: x.d, antes: antes.p, ahora: v[0].p } : null; };
@@ -189,6 +192,6 @@ export function casos(h, tk, { desde = null, hasta = '9999-12-31', cur = null, i
 // '2 a 1' o '2:1' → 2; '3 a 2' → 1.5; '1 a 10' → 0.1: por cuánto se dividió el precio. null: no se entiende
 export const factor = r => { const m = /^(\d{1,4}(?:\.\d+)?)(?: a | ?: ?)(\d{1,4}(?:\.\d+)?)$/.exec(r || ''), f = m ? m[1] / m[2] : null; return f > 0 && Number.isFinite(f) && f !== 1 ? f : null; };
 export const sinAclarar = l => l.find(x => x.estado === 'division') || l.find(x => x.estado === 'porConfirmar') || null;
-export const diSalto = x => (x.estado === 'division' ? `El ${x.d} hubo una división de títulos (${x.razon}), según ${x.fuente}. Sin ella, el precio cambió ${x.movimiento < 0 ? '−' : '+'}${Math.abs(r2(x.movimiento * 100))} %. Norte todavía no ajusta los títulos, así que ese tramo no se calcula.` : `El ${x.d} pasó de ${r2(x.antes)} a ${r2(x.despues)}. ${x.noCuadra ? `La división confirmada (${x.noCuadra}) no cuadra con ese cambio` : `Pudo ser un movimiento real, una división de títulos (${x.razon}) o las dos cosas`}: falta confirmarlo.${x.corregido ? ` El precio del ${x.corregido.fecha} lo corregiste tú: antes decía ${r2(x.corregido.antes)}. Revisa que no sea un error.` : ''}`);
+export const diSalto = x => (x.estado === 'division' ? `El ${x.d} hubo una división de títulos (${x.razon}), según ${x.fuente}. Sin ella, el precio cambió ${x.movimiento < 0 ? '−' : '+'}${Math.abs(r2(x.movimiento * 100))} %. Falta decir cómo están tus títulos para ajustarlos, así que ese tramo no se calcula.` : `El ${x.d} pasó de ${r2(x.antes)} a ${r2(x.despues)}. ${x.noCuadra ? `La división confirmada (${x.noCuadra}) no cuadra con ese cambio` : `Pudo ser un movimiento real, una división de títulos (${x.razon}) o las dos cosas`}: falta confirmarlo.${x.corregido ? ` El precio del ${x.corregido.fecha} lo corregiste tú: antes decía ${r2(x.corregido.antes)}. Revisa que no sea un error.` : ''}`);
 export const pesos = (h, o, d, tol = 7) => { if (!o) return null; if (o.c === 'MXN') return { v: o.p, f: null }; const f = dolar(h, d, tol); return f ? { v: o.p * f.p, f: f.p, fd: f.d } : null; };
 export { r2 };
