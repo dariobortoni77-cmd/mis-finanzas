@@ -22,8 +22,9 @@ export const MOTIVO = { falta: 'No había dinero suficiente', sinTitulos: 'No te
 // Plazos propios de Norte. Los del diario publicado (91 días) no cambian. tol: qué tan viejo puede ser el precio de ese día
 export const PLAZOS = [{ k: '7d', nombre: '7 días', dias: 7, tol: 4 }, { k: '30d', nombre: '30 días', dias: 30, tol: 5 }, { k: '90d', nombre: '90 días', dias: 90, tol: 7 }, { k: '365d', nombre: '1 año', dias: 365, tol: 7 }];
 export const GRACIA = 3; // días después de la ejecución en que una decisión todavía se considera tomada sin conocer el resultado
-// Solo cuenta lo que conserva su huella
-const ev = (s, type) => (s.wealth?.journal || []).filter(e => e.type === type && DI.intact(e)).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+// Solo cuenta lo que conserva su huella. Cada registro se comprueba una vez por carga: al abrir la app o sincronizar son objetos nuevos. integridad() siempre comprueba todo otra vez
+const sanos = new WeakMap(), sano = e => { const x = sanos.get(e); if (x && x.hash === e.hash) return x.ok; const ok = DI.intact(e); sanos.set(e, { hash: e.hash, ok }); return ok; };
+const ev = (s, type) => (s.wealth?.journal || []).filter(e => e.type === type && sano(e)).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
 
 // Todo lo de Norte se guarda por aquí. El sello recuerda cuál fue el último registro de cada dispositivo: sin él, borrar el último no se nota
 function guarda(s, dev, x) { const e = DI.append(s, dev, x); R.setCfg(s, 'sello:' + dev, { seq: e.seq, hash: e.hash }, e.date); return e; }
@@ -138,9 +139,10 @@ function ejecuta(s, ini, l, r, x, h, extra) {
 }
 
 // ---------- Las tres carteras ----------
-export function carteras(s, { edicion = null, asOf = todayStr(), h = P.historial(s), tol = 7, extra = [] } = {}) {
+// riesgo: false se salta la serie diaria, que es lo más lento y no cambia la comparación
+export function carteras(s, { edicion = null, asOf = todayStr(), h = P.historial(s), tol = 7, extra = [], riesgo = true } = {}) {
   const ini = actual(s, edicion); if (!ini) return null; const H = fija(s, ini, h), recs = recomendaciones(s, { edicion: ini.id, asOf }), avisos = [], N = arma(s, ini, ejecutadas(recs), { h: H, asOf, extra }), K = arma(s, ini, [], { h: H, asOf, extra }), flujos = flujosReales(s, ini, asOf, H);
-  const mide = (st, cuentas) => { const r = M.periodo(st, { desde: ini.date, hasta: asOf, cuentas, h: H, tol }), t = F.serie(st, { desde: ini.date, hasta: asOf, cuentas, h: H, tol: Math.min(tol, 5) }); return { inicial: r.antes, flujos: r.flujoNeto, valor: r.despues, resultado: r.resultado, firme: r.firme, faltan: r.faltan, simple: M.simple(r), tiempo: M.porTiempo(st, r, { h: H }), dinero: M.porDinero(r), riesgo: F.riesgo(t.puntos), comisiones: r.comisiones, dividendos: r.dividendos, intereses: r.intereses, contribucion: M.contribucion(r), r }; };
+  const mide = (st, cuentas) => { const r = M.periodo(st, { desde: ini.date, hasta: asOf, cuentas, h: H, tol }), t = riesgo && F.serie(st, { desde: ini.date, hasta: asOf, cuentas, h: H, tol: Math.min(tol, 5) }); return { inicial: r.antes, flujos: r.flujoNeto, valor: r.despues, resultado: r.resultado, firme: r.firme, faltan: r.faltan, simple: M.simple(r), tiempo: M.porTiempo(st, r, { h: H }), dinero: M.porDinero(r), riesgo: t ? F.riesgo(t.puntos) : null, comisiones: r.comisiones, dividendos: r.dividendos, intereses: r.intereses, contribucion: M.contribucion(r), r }; };
   const real = mide(s, ini.cuentas), norte = { ...mide(N.s, [V.CUENTA]), efectivo: V.caja(N), titulos: V.titulos(N), avisos: N.avisos }, mantener = { ...mide(K.s, [V.CUENTA]), efectivo: V.caja(K), titulos: V.titulos(K), avisos: K.avisos };
   const dv = dividendos(s, ini, asOf, extra), de = v => titulosDe(v).map(t => [t, v.s.tx]), ciego = { norte: aCiegas(s, ini, de(N), ini.date, asOf, dv.lista), mantener: aCiegas(s, ini, de(K), ini.date, asOf, dv.lista) }, ciegos = [...new Set([...ciego.norte, ...ciego.mantener].map(x => x.ticker))]; if (ciegos.length) avisos.push({ tipo: 'dividendos', tickers: ciegos, tramos: ciego, texto: `No tuviste ${ciegos.join(', ')} todo el tiempo que las carteras simuladas: si pagaron dividendos entonces, les faltan.` });
   const sinDueno = [...new Set(dv.sin.map(x => x.ticker))]; if (sinDueno.length) avisos.push({ tipo: 'dividendoSinTitulos', tickers: sinDueno, texto: `Cobraste dividendos de ${sinDueno.join(', ')} en días en que ya no la tenías: no se sabe cuánto pagó cada título y las simuladas no los reciben.` });
@@ -183,7 +185,7 @@ export function congela(s, dev, { asOf = todayStr(), h = P.historial(s), extra =
   for (const ini of ediciones(s)) {
     if (addDays(ini.date, PLAZOS[0].dias) >= asOf) continue; const dv = dividendos(s, ini, asOf, extra);
     for (const r of recomendaciones(s, { edicion: ini.id, asOf })) if (r.estado === 'ejecutada') for (const z of PLAZOS) { const fecha = addDays(r.ejecucion.fecha, z.dias); if (fecha >= asOf) break; const { ok, partes, ...x } = evalua(s, r, { asOf: fecha, h, tol: z.tol, dv }); if (ok) pon(r.id, z, fecha, { ambito: 'recomendacion', ...x }); }
-    for (const z of PLAZOS) { const fecha = addDays(ini.date, z.dias); if (fecha >= asOf) break; const { comparacion: c, real, norte, mantener } = carteras(s, { edicion: ini.id, asOf: fecha, h, tol: z.tol, extra }); if (c.comparable) pon(ini.id, z, fecha, { ambito: 'cartera', ...c.ganancia, sesgos: c.sesgos, tiempo: { real: real.tiempo.pct, norte: norte.tiempo.pct, mantener: mantener.tiempo.pct } }); }
+    for (const z of PLAZOS) { const fecha = addDays(ini.date, z.dias); if (fecha >= asOf) break; const { comparacion: c, real, norte, mantener } = carteras(s, { edicion: ini.id, asOf: fecha, h, tol: z.tol, extra, riesgo: false }); if (c.comparable) pon(ini.id, z, fecha, { ambito: 'cartera', ...c.ganancia, sesgos: c.sesgos, tiempo: { real: real.tiempo.pct, norte: norte.tiempo.pct, mantener: mantener.tiempo.pct } }); }
   } return out;
 }
 // Lo que conviene llamar al abrir la app y al guardar un precio: conserva los precios, ejecuta lo pendiente y congela las evaluaciones que ya tocan
@@ -192,7 +194,7 @@ const enPlazo = (s, of, desde, A, calcula) => { const l = suyas(s, of, A); retur
 // Por plazos, con el precio de ese día y no con el de hoy. congelada: ya está en el diario. corregida: hubo un cambio posterior; original conserva lo primero
 export const plazos = (s, r, o = {}) => (!r.ejecucion || r.estado !== 'ejecutada' ? [] : enPlazo(s, r.id, r.ejecucion.fecha, o.asOf || todayStr(), (fecha, z) => evalua(s, r, { ...o, asOf: fecha, tol: z.tol })));
 // Las tres carteras a los mismos plazos desde que empezó
-export const cortes = (s, o = {}) => { const ini = actual(s, o.edicion); return !ini ? [] : enPlazo(s, ini.id, ini.date, o.asOf || todayStr(), (fecha, z) => { const c = carteras(s, { ...o, edicion: ini.id, asOf: fecha, tol: z.tol }).comparacion; return c.comparable ? { ok: true, ...c.ganancia, sesgos: c.sesgos } : { ok: false, por: c.por }; }); };
+export const cortes = (s, o = {}) => { const ini = actual(s, o.edicion); return !ini ? [] : enPlazo(s, ini.id, ini.date, o.asOf || todayStr(), (fecha, z) => { const c = carteras(s, { ...o, edicion: ini.id, asOf: fecha, tol: z.tol, riesgo: false }).comparacion; return c.comparable ? { ok: true, ...c.ganancia, sesgos: c.sesgos } : { ok: false, por: c.por }; }); };
 // Resumen por lo que decidiste al principio. Con pocas recomendaciones maduras no se distingue suerte de habilidad, y se dice
 export function balance(s, o = {}) {
   const A = o.asOf || todayStr(), ini = actual(s, o.edicion), h = o.h || P.historial(s), q = { ...o, h, dv: ini && dividendos(s, ini, A, o.extra) }, l = recomendaciones(s, { edicion: o.edicion, asOf: A }).map(r => ({ r, x: evalua(s, r, q), plazos: plazos(s, r, q) }));
@@ -203,9 +205,9 @@ export function balance(s, o = {}) {
   return { ...grupos(y => y.x), plazos: PLAZOS.map((z, i) => ({ k: z.k, nombre: z.nombre, ...grupos(y => y.plazos[i]) })), imposibles: l.filter(y => y.r.estado === 'imposible').length, vencidas: l.filter(y => y.r.estado === 'vencida').length, cambiadas: cambiadas.length, corregidas, maduras, suficientes: maduras >= 30, avisos, detalle: l };
 }
 // Todos los Portafolios Norte que se han empezado, no solo el último
-export const historia = (s, o = {}) => ediciones(s).filter(e => e.date <= (o.asOf || todayStr())).map(e => ({ id: e.id, desde: e.date, motivo: e.motivo || null, comparacion: carteras(s, { ...o, edicion: e.id }).comparacion, balance: balance(s, { ...o, edicion: e.id }) }));
+export const historia = (s, o = {}) => ediciones(s).filter(e => e.date <= (o.asOf || todayStr())).map(e => ({ id: e.id, desde: e.date, motivo: e.motivo || null, comparacion: carteras(s, { ...o, edicion: e.id, riesgo: false }).comparacion, balance: balance(s, { ...o, edicion: e.id }) }));
 // De qué necesita Norte un precio y desde cuándo no lo tiene, aunque nunca lo hayas comprado
-export function precisa(s, { asOf = todayStr(), h = P.historial(s), dias = 7 } = {}) { const t = P.seguidas(s, asOf); for (const e of ediciones(s)) { const c = e.date <= asOf && carteras(s, { edicion: e.id, asOf, h }); if (c) for (const x of [...c.norte.titulos, ...c.mantener.titulos]) { t.add(x.ticker); if (x.cur === 'USD') t.add(P.DOLAR); } } return [...t].sort().map(k => ({ ticker: k, ultimo: (k === P.DOLAR ? P.dolar(h, asOf, 1e5) : P.precio(h, k, asOf, 1e5))?.d || null })).filter(x => !x.ultimo || diffDays(x.ultimo, asOf) >= dias); }
+export function precisa(s, { asOf = todayStr(), h = P.historial(s), dias = 7 } = {}) { const t = P.seguidas(s, asOf); for (const e of ediciones(s)) { if (e.date > asOf) continue; const H = fija(s, e, h), de = ops => V.titulos(arma(s, e, ops, { h: H, asOf, extra: [] })); for (const x of [...de(ejecutadas(recomendaciones(s, { edicion: e.id, asOf }))), ...de([])]) { t.add(x.ticker); if (x.cur === 'USD') t.add(P.DOLAR); } } return [...t].sort().map(k => ({ ticker: k, ultimo: (k === P.DOLAR ? P.dolar(h, asOf, 1e5) : P.precio(h, k, asOf, 1e5))?.d || null })).filter(x => !x.ultimo || diffDays(x.ultimo, asOf) >= dias); }
 // ---------- Integridad ----------
 export function integridad(s) {
   const d = DI.verify(s), fallas = [], J = (s.wealth?.journal || []).filter(e => e.type?.startsWith('norte_')), RE = new Map(J.filter(e => e.type === 'norte_recomendacion').map(e => [e.id, e])), I = new Set(J.filter(e => e.type === 'norte_inicio').map(e => e.id)), ya = new Set();

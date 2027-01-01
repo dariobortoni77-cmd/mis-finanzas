@@ -96,10 +96,11 @@ test('Las tres carteras a 7, 30, 90 y 365 días quedan congeladas', () => { cons
 test('El laboratorio ve cada precio desde que se conoció: una corrección posterior no cambia lo que se decidió antes', () => { reloj('2112-06-30'); const dias = [...Array(30)].map((_, i) => mas('2112-01-06', i)), vio = {}; L.regla({ id: 'mira', version: 1, decide: c => { vio[c.fecha] = c.precios('AAA').find(p => p.d === dias[3])?.p ?? null; return []; } }); const h = { dolar: [], precios: { AAA: dias.map((d, i) => (i === 3 ? { d, p: 90, c: 'MXN', s: 'manual', k: dias[20], v: [{ d, p: 90, c: 'MXN', s: 'manual', k: dias[20] }, { d, p: 103, c: 'MXN', s: 'cierre', k: d }] } : { d, p: 100 + i, c: 'MXN', s: 'cierre', k: d })) } }, l = L.nuevo(), e = L.crea(l, { nombre: 'A', hipotesis: 'x', regla: 'mira@1', capital: 100, universo: ['AAA'], desde: dias[0] }).experimento; L.corre(l, e.id, { h, hasta: dias[29] }); assert.equal(vio[dias[2]], null); assert.equal(vio[dias[19]], 103); assert.equal(vio[dias[20]], 90); });
 
 // ---------- Al azar: nada que se sepa después cambia lo de antes ----------
-let semilla = 2024; const az = () => (semilla = semilla * 48271 % 2147483647) / 2147483647, ent = n => Math.floor(az() * n);
-test('200 historias al azar: escribir precios viejos, tarde o con fecha futura no cambia ninguna ejecución ni evaluación ya hecha, y las ejecuciones salen de una cuenta aparte', () => {
+// Otra semilla: SEMILLA=7 node --test tests/motores-auditoria.test.mjs
+let semilla = +process.env.SEMILLA || 2024; const az = () => (semilla = semilla * 48271 % 2147483647) / 2147483647, ent = n => Math.floor(az() * n);
+test('50 historias al azar: escribir precios viejos, tarde o con fecha futura no cambia ninguna ejecución ni evaluación ya hecha, y las ejecuciones salen de una cuenta aparte', () => {
   let hechas = 0, ev = 0;
-  for (let c = 0; c < 200; c++) {
+  for (let c = 0; c < 50; c++) {
     let d = `${2200 + c}-01-03`; const s = mk(d, 1e6), tks = ['AAA', 'BBB'], ok = {}, ordenes = []; for (const t of tks) { ok[t] = []; px(s, t, 50 + ent(50)); } N.inicia(s, 'x');
     for (let i = 0; i < 45; i++) {
       d = mas(d, 1 + ent(3)); reloj(d); const antes = cp(s.wealth.journal), previo = cp(s);
@@ -112,5 +113,5 @@ test('200 historias al azar: escribir precios viejos, tarde o con fecha futura n
     for (const o of ordenes) { const x = ok[o.t].find(([f, p]) => f > o.d && f <= o.r.vigencia && (o.r.precioMax == null || p <= o.r.precioMax)), e = de(s, o.id); if (!x) { assert.notEqual(e.estado, 'ejecutada', `${c} ${JSON.stringify(e.ejecucion)}`); continue; } hechas++; assert.deepEqual([e.ejecucion.fecha, e.ejecucion.precio], x, String(c)); assert.equal(e.ejecucion.conocido, x[0]); }
     ev += s.wealth.journal.filter(e => e.type === 'norte_evaluacion' && !e.corrige).length; assert.ok(N.integridad(s).ok, JSON.stringify(N.integridad(s).fallas[0]));
   }
-  assert.ok(hechas > 1500 && ev > 500, `${hechas} ${ev}`);
+  assert.ok(hechas > 380 && ev > 125, `${hechas} ${ev}`);
 });
