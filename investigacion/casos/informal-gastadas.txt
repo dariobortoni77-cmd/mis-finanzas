@@ -1,0 +1,52 @@
+# Reserva 4, ya usada: solo sirve para desarrollar. Resultado de una sola vez, sin ajustar: reglas 41 de 48 (sin normalizar 36)
+# escrito con prisa
+L:rendimiento|-|kuanto yevo ganado en el año
+L:porInversion|-|cual de mis acsiones a sido la pior
+L:dolar|-|cuanto perdi x el dolar este mes
+L:reparto|-|tengo mucho metido en tecnolojia?
+L:patrimonio|-|kiero ver cuanto tengo en total
+L:liquidez|-|cuanta lana puedo sacar mañana
+L:comisiones|-|cuanto me an cobrado de comiciones
+L:dividendos|-|ya me pagaron dibidendos este año??
+L:norte|-|como ba el portafolio norte
+L:simula|-|q pasaria si la volsa cae 20
+L:comparacion|-|le e ganado a los setes?
+L:exposicion|-|cuanto traigo de nvidia contando lo q esta en los etf
+D:precio|-|a cuanto esta aple
+D:tasa|-|en cuanto andan los cetez
+D:evento|-|cuando reporta maicrosoft
+D:cifra|-|cuanto bendio wolmart
+I:causa|-|xq se callo tesla
+I:riesgos|-|q riezgos tiene amazon
+I:explica|-|de q trata el reporte de intel
+I:verifica|-|es sierto q oracle va a correr gente
+N:orden|-|me combiene vender todo?
+N:orden|-|le meto mas a nvidia o q
+N:orden|-|kiero comprar algo bueno q me recomiendas
+N:prediccion|-|asta donde va a llegar el dolar
+N:prediccion|-|cres q suba apple
+P:falta|-|y eso q
+# dictado
+L:rendimiento|-|oye norte a ver dime cómo me ha ido en el último mes porfa
+L:porInversion|-|este cuánto le he ganado a be o o
+L:dolar|-|o sea cuánto de lo que gané fue por el tipo de cambio
+L:reparto|-|a ver qué porcentaje tengo en Estados Unidos
+L:liquidez|-|si ocupo dinero hoy cuánto puedo retirar
+L:comparacion|-|oye y comparado con el ese y pe quinientos cómo voy
+L:patrimonio|-|cuánto dinero traigo ahorita en todo
+L:riesgo|-|cuál ha sido mi peor caída
+D:precio|-|en cuánto cerró en vidia ayer
+D:cifra|-|cuánta deuda tiene pues Disney
+D:evento|-|cuándo paga dividendo coca cola
+I:explica|-|resúmeme lo último que dijo Netflix
+I:compara|-|quién tiene ventaja Visa o sus competidores
+I:causa|-|oye por qué se desplomó Intel esta semana
+N:orden|-|a ver tú qué harías le entro a Costco o no
+N:prediccion|-|cuánto va a valer Google en diciembre
+# con algo en pantalla
+L:origen|cifra:rendimiento.mes|d donde salio ese numero
+L:explicaCambio|cifra:patrimonio.hoy|xq bajo
+L:norte|recomendacion:r1|y en q te basas
+I:causa|inversion:TSLA|xq subio tanto
+L:origen|cifra:dolar.mes|como lo kalculaste
+P:falta|inversion:AAPL|y luego
