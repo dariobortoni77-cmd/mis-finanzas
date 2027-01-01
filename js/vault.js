@@ -32,6 +32,11 @@ async function open(keyRaw, box, aad = '') {
   return new Uint8Array(await subtle().decrypt({ name: 'AES-GCM', iv: unb64(box.iv), additionalData: enc.encode(aad) }, await aesKey(keyRaw), unb64(box.ct)));
 }
 
+// Para archivos grandes (fotos): bytes en vez de texto. Los primeros 12 son el vector; "name" se autentica igual
+export async function cifraBytes(keyRaw, bytes, name) { const iv = rand(12), ct = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(name) }, await aesKey(keyRaw), bytes)), o = new Uint8Array(12 + ct.length); o.set(iv); o.set(ct, 12); return o; }
+export async function abreBytes(keyRaw, bytes, name) { return new Uint8Array(await subtle().decrypt({ name: 'AES-GCM', iv: bytes.subarray(0, 12), additionalData: enc.encode(name) }, await aesKey(keyRaw), bytes.subarray(12))); }
+export const llaveDe = (password, salt, iter = ITER) => pbkdf2(password, salt, iter), VUELTAS = ITER;
+
 // ---------- Bóveda local ----------
 export class BadSecret extends Error { constructor(m = 'Contraseña incorrecta.') { super(m); this.code = 'bad'; } }
 
@@ -68,15 +73,21 @@ export const removeWrap = (vault, type) => { vault.wraps = vault.wraps.filter(w 
 export const hasWrap = (vault, type) => !!vault?.wraps?.some(w => w.type === type);
 
 // Datos cifrados con la DEK; "name" se autentica para que no se puedan intercambiar blobs
-export async function encryptJSON(dek, obj, name) { return seal(dek, enc.encode(typeof obj === 'string' ? obj : JSON.stringify(obj)), name); }
-export async function decryptJSON(dek, box, name) { return JSON.parse(dec.decode(await open(dek, box, name))); }
+// comprime: ocupa casi siete veces menos en el teléfono. APAGADO: una versión anterior no puede abrir lo comprimido. Esta abre los dos.
+export const opciones = { comprime: false };
+const pasa = async (b, f) => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(f)).arrayBuffer());
+export async function encryptJSON(dek, obj, name, { z = opciones.comprime } = {}) {
+  const t = enc.encode(typeof obj === 'string' ? obj : JSON.stringify(obj)); if (!z || typeof CompressionStream === 'undefined') return seal(dek, t, name);
+  return { ...(await seal(dek, await pasa(t, new CompressionStream('gzip')), name + ':gzip')), z: 'gzip' };
+}
+export async function decryptJSON(dek, box, name) { return JSON.parse(dec.decode(box.z === 'gzip' ? await pasa(await open(dek, box, name + ':gzip'), new DecompressionStream('gzip')) : await open(dek, box, name))); }
 
 // ---------- Respaldos cifrados ----------
 export const BACKUP_FORMAT = 'mis-finanzas-respaldo';
 const CHECK = 'mis-finanzas:ok';
 export async function makeBackup(state, password) {
-  const salt = rand(16), key = await pbkdf2(password, salt);
-  const body = await seal(key, enc.encode(JSON.stringify({ state })), 'backup');
+  const texto = JSON.stringify({ state }), salt = rand(16), key = await pbkdf2(password, salt); // se copia antes de esperar: una sincronización puede cambiar el estado mientras tanto
+  const body = await seal(key, enc.encode(texto), 'backup');
   const chk = await seal(key, enc.encode(CHECK), 'check');
   return JSON.stringify({ format: BACKUP_FORMAT, v: 2, created: new Date().toISOString(), kdf: { name: 'PBKDF2', hash: 'SHA-256', iter: ITER, salt: b64(salt) }, chk, ...body });
 }

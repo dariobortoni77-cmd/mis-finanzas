@@ -1,15 +1,29 @@
+import * as H from './choques.js';
+import * as OB from './obligaciones.js';
 import * as C from './core.js';
+import * as F from './fijos.js';
 import { parse, learn } from './parser.js';
 import * as Sync from './sync.js';
 import * as Inbox from './inbox.js';
 import * as Importer from './importer.js';
 import * as V from './vault.js';
-import { fmt, spendingInsights, budgetStatus, recommendations, canIBuy, answer } from './insights.js';
+import * as R from './rendimientos.js';
+import { wealthUI } from './patrimonio-ui.js';
+import { decisionsUI } from './decisiones-ui.js';
+import { guideUI } from './guia-ui.js';
+import { growthUI } from './crecimiento-ui.js';
+import { productsUI } from './productos-ui.js';
+import { registroUI } from './registro-ui.js';
+import { fotosUI } from './fotos-respaldo-ui.js';
+import { nombre } from './categorias.js';
+import * as G from './riesgo.js';
+import { avisosUI } from './avisos-ui.js';
+import { fmt, spendingInsights, budgetStatus, canIBuy, answer } from './insights.js';
 
 const { todayStr, monthOf, parseD, r2, uid, BLOCKS, ACC_TYPES, TRANSFER_SUBS, KIND_LABEL, INCOME_CATS } = C;
 
 // ================= Almacenamiento =================
-export const VERSION = '1.8';
+export const VERSION = '2.5';
 // Datos SIN cifrar de versiones anteriores: solo se leen una vez para migrarlos
 const KEY = 'mf-state-v1', SNAP = 'mf-snaps-v1', SKEY = 'mf-sync-v1';
 // Bóveda: metadatos (llaves envueltas, sin datos) y bloques cifrados con AES-GCM
@@ -21,18 +35,92 @@ function persist(key, name, value) {
   const dek = DEK; if (!dek) return wq;
   const j = value == null ? null : JSON.stringify(value);
   wq = wq.then(async () => {
-    try { if (j == null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(await V.encryptJSON(dek, j, name))); }
+    try { const box = j == null ? null : JSON.stringify(await V.encryptJSON(dek, j, name)); if (stale()) return; if (box == null) localStorage.removeItem(key); else localStorage.setItem(key, box); }
     catch (e) { toast('No se pudo guardar. Haz un respaldo desde Plan.'); }
   });
   return wq;
 }
+// El estado puede estar abierto en otra pestaña: antes de escribir se une con lo que haya guardado la otra,
+// para que ninguna pise a la otra.
+let lastRaw = null;
+// Cada borrado cambia esta marca: las demás pestañas dejan de escribir y se recargan, para no regresar lo borrado
+const VEPOCH = 'mf-epoca'; let epoch = null;
+const stale = () => localStorage.getItem(VEPOCH) !== epoch;
+function newEpoch() { try { localStorage.setItem(VEPOCH, uid()); } catch (e) { /* sin espacio */ } epoch = localStorage.getItem(VEPOCH); }
+function persistState() {
+  const dek = DEK; if (!dek) return wq;
+  let j = JSON.stringify(S);
+  wq = wq.then(async () => {
+    try {
+      if (S && DEK === dek) j = JSON.stringify(S);
+      for (let i = 0; i < 20; i++) {
+        j = (await absorb(dek, j)) || j;
+        const seen = lastRaw, raw = JSON.stringify(await V.encryptJSON(dek, j, 'state'));
+        if (stale()) return location.reload();
+        if (localStorage.getItem(VDATA) !== seen) continue; // la otra pestaña guardó justo ahora
+        await makeRoom(dek, () => localStorage.setItem(VDATA, raw));
+        lastRaw = raw; return;
+      }
+      throw new Error('ocupado');
+    } catch (e) { toast('No se pudo guardar. Haz un respaldo desde Plan.'); }
+  });
+  return wq;
+}
+// Si otra pestaña guardó algo distinto, lo une y devuelve el resultado; si no, null.
+// seen: lo que avisó la otra pestaña; puede ser más nuevo que lo que esta alcanza a leer
+async function absorb(dek, mine, seen = null) {
+  const raw = localStorage.getItem(VDATA), text = seen || raw;
+  if (stale() || !text || (!seen && raw === lastRaw)) { lastRaw = raw; return null; }
+  let other = null; try { other = await V.decryptJSON(dek, JSON.parse(text), 'state'); } catch (e) { /* de otra bóveda: no se mezcla */ }
+  lastRaw = raw;
+  if (!other || stale()) return null;
+  const open = S && DEK === dek; if (!open && !mine) return null;
+  const next = Sync.merge(open ? S : JSON.parse(mine), other);
+  if (open) adoptState(next);
+  return Sync.same(next, other) ? null : JSON.stringify(open ? S : next);
+}
+// Sin espacio se quitan copias automáticas: primero las diarias más viejas, luego las especiales más viejas.
+// La última copia especial (la que permite deshacer una restauración) se conserva al menos 7 días.
+function dropSnap() {
+  const old = SNAPS.slice().sort((a, b) => a.at - b.at), sp = old.filter(x => x.reason), last = sp.at(-1);
+  const out = old.find(x => !x.reason) || sp.find(x => x !== last) || (last && last.at < Date.now() - 7 * 864e5 ? last : null);
+  if (out) SNAPS = SNAPS.filter(x => x !== out);
+  return !!out;
+}
+async function makeRoom(dek, write) {
+  for (;;) {
+    try { return write(); } catch (e) {
+      if (DEK !== dek || !dropSnap()) throw e;
+      const box = JSON.stringify(await V.encryptJSON(dek, JSON.stringify(SNAPS), 'snaps'));
+      try { localStorage.setItem(VSNAP, box); } catch (x) { /* sigue sin caber: se quita otra */ }
+    }
+  }
+}
+// Devuelve si las copias quedaron guardadas de verdad
+function persistSnaps() {
+  const dek = DEK; let j = JSON.stringify(SNAPS), ok = false; if (!dek) return Promise.resolve(false);
+  wq = wq.then(async () => {
+    for (;;) {
+      if (DEK === dek) j = JSON.stringify(SNAPS);
+      const box = JSON.stringify(await V.encryptJSON(dek, j, 'snaps'));
+      if (stale()) return;
+      try { localStorage.setItem(VSNAP, box); ok = true; return; } catch (e) { if (DEK !== dek || !dropSnap()) return; }
+    }
+  }).catch(() => {});
+  return wq.then(() => ok);
+}
+addEventListener('storage', e => {
+  const dek = DEK; if (!dek) return;
+  if (e.key === VEPOCH) return stale() && location.reload();
+  if (e.key === VDATA && e.newValue) wq = wq.then(async () => { if (S && DEK === dek && await absorb(dek, null, e.newValue)) persistState(); }).catch(() => {});
+});
 const readVault = () => { try { return JSON.parse(localStorage.getItem(VKEY) || 'null'); } catch (e) { return null; } };
 const saveVault = () => localStorage.setItem(VKEY, JSON.stringify(VAULT));
 async function readBox(dek, key, name) { const raw = localStorage.getItem(key); return raw ? V.decryptJSON(dek, JSON.parse(raw), name) : null; }
 const hasLegacy = () => [KEY, SKEY, SNAP].some(k => localStorage.getItem(k) != null);
 function migrate(s) {
   const e = C.emptyState();
-  const out = { ...e, ...s, settings: { ...e.settings, ...(s.settings || {}) }, catClass: { ...e.catClass, ...(s.catClass || {}) }, stamps: { ...(s.stamps || {}) } };
+  const out = { ...e, ...s, settings: { ...e.settings, ...(s.settings || {}) }, catClass: { ...e.catClass, ...(s.catClass || {}) }, stamps: { ...(s.stamps || {}) }, wealth: { ...e.wealth, ...(s.wealth || {}) } };
   // El negocio va en su propio bloque: no es capital patrimonial ni dinero personal
   out.accounts = (out.accounts || []).map(a => a.type === 'negocio' && a.block !== 'negocio' ? { ...a, block: 'negocio' } : a);
   // Nombres internos genéricos (versiones anteriores usaban el nombre del negocio)
@@ -54,9 +142,15 @@ function migrate(s) {
 let saveT;
 function save(fromSync = false) {
   if (!S || !DEK) return;
-  if (!fromSync) { try { C.stampChanges(prevJSON ? JSON.parse(prevJSON) : null, S); } catch (e) { /* sin versión previa */ } S.savedAt = Date.now(); }
+  // Datos que mueven tus límites (inflación, clasificación, seguros): cada cambio queda en el historial
+  const noted = new Set(G.track(S).map(r => r.id)), eased = noted.size && !fromSync ? G.waiting(S).filter(w => w.until && noted.has(w.id)) : [];
+  if (eased.length) setTimeout(() => toast(eased.every(w => w.key === 'protect') ? 'Ese cambio aplica en 7 días' : 'Ese cambio permite más riesgo: aplica en 7 días'), 400);
+  // Lo que mostraba la hoja abierta, con lo que acabas de cambiar: es el punto de partida si vuelves a cambiarlo sin cerrarla
+  const mostraba = alAbrir && !fromSync ? JSON.stringify(S) : null;
+  if (!fromSync) { try { C.stampChanges(prevJSON ? JSON.parse(prevJSON) : null, S, alAbrir && JSON.parse(alAbrir)); } catch (e) { /* sin versión previa */ } S.savedAt = Date.now(); }
+  if (mostraba) alAbrir = mostraba;
   prevJSON = JSON.stringify(S);
-  persist(VDATA, 'state', S);
+  persistState();
   clearTimeout(saveT); saveT = setTimeout(snapshot, 1500);
   if (!fromSync) scheduleSync();
 }
@@ -65,32 +159,58 @@ function save(fromSync = false) {
 // La configuración (incluida la llave de GitHub) vive cifrada en la bóveda
 const syncCfg = () => CFG;
 const setSyncCfg = c => { if (!DEK) return; CFG = c || null; persist(VSYNC, 'sync', CFG); };
-let syncT, syncing = false, renderAfterSheet = false, lastInbox = 0;
+let alAbrir = null; // cómo estaba todo al abrir la hoja, si después llegaron cambios de otro dispositivo
+let syncT, running = null, again = false, renderAfterSheet = false, lastInbox = 0;
+// Cambia el estado por el ya unido sin perder lo que tienes abierto. Devuelve si hubo cambios
+function adoptState(next) {
+  if (Sync.same(next, S)) return false;
+  const reset = (next.resetAt || 0) > (S.resetAt || 0) && S.setupDone;
+  if (reset) {
+    snapshot('Antes de recibir un borrado o restauración de otro dispositivo').then(ok => { if (!ok) toast('No hubo espacio para guardar la copia de lo que tenías antes de la restauración.'); });
+    const has = new Set((next.tx || []).map(t => t.id)), n = C.liveTx(S).filter(t => !has.has(t.id)).length;
+    toast(n ? `Llegó una restauración de otro dispositivo. ${n} movimiento${n > 1 ? 's' : ''} de aquí no ${n > 1 ? 'están' : 'está'} en ella: sigue${n > 1 ? 'n' : ''} en Copias automáticas.` : 'Llegó una restauración de otro dispositivo.');
+  }
+  if (!$('#sheetWrap').hidden && !reset) alAbrir ||= prevJSON; else if (reset) alAbrir = null;
+  const antes = H.lista(S).length; const n1 = migrate(next); if (S && S !== n1) { for (const k of Object.keys(S)) delete S[k]; Object.assign(S, n1); } else S = n1; prevJSON = JSON.stringify(S); // mismo objeto: una hoja abierta no puede guardar en un estado viejo
+  if (!reset && H.lista(S).length > antes) toast('Cambiaste lo mismo en dos dispositivos. Está en Sincronización.');
+  if ($('#sheetWrap').hidden) render(); else renderAfterSheet = true;
+  return true;
+}
 function scheduleSync(ms = 2500) { if (!syncCfg()) return; clearTimeout(syncT); syncT = setTimeout(syncNow, ms); }
 // Registro desde Atajos: desactivado hasta decidir su diseño definitivo. La sincronización
 // principal no lo necesita ni pide permisos de Issues.
 const ATAJO_ON = false;
-async function syncNow() {
-  const c = syncCfg();
-  if (!c || syncing || !navigator.onLine) return;
-  syncing = true;
+// Una sola sincronización a la vez. Si algo cambia a la mitad, al terminar se hace otra. Devuelve si quedó al día
+function syncNow() {
+  if (running) { again = true; return running; }
+  running = (async () => { let ok; do { again = false; ok = await syncRun(); } while (again); return ok; })().finally(() => { running = null; });
+  return running;
+}
+const sameRepo = (a, b) => !!a && !!b && ['owner', 'repo', 'token', 'key'].every(k => a[k] === b[k]);
+async function syncRun() {
+  const c = syncCfg(), dek = DEK;
+  if (!c || !S || !navigator.onLine) return false;
   try {
     const store = new Sync.GitHubStore(c);
     let inbox = { files: [], comments: [] };
     if (ATAJO_ON) try { inbox = await pullInbox(store, c); } catch (e) { /* la bandeja no debe frenar la sincronización */ }
     const r = await Sync.syncOnce(store, S, c.key, c.salt);
-    if (!DEK) return; // se bloqueó mientras sincronizaba: no se toca nada
+    if (DEK !== dek || !sameRepo(CFG, c)) return false; // se bloqueó o se desconectó mientras sincronizaba: no se toca nada
     // Solo se borra de la bandeja lo que ya quedó guardado y sincronizado
     for (const f of inbox.files) await store.remove(f.path, f.sha).catch(() => {});
     for (const id of inbox.comments) await store.deleteComment(id).catch(() => {});
-    const changed = JSON.stringify(r.state) !== JSON.stringify(S);
-    if (changed && (r.state.resetAt || 0) > (S.resetAt || 0) && S.setupDone) snapshot('Antes de recibir un borrado o restauración de otro dispositivo');
-    if (changed) { S = migrate(r.state); save(true); if ($('#sheetWrap').hidden) render(); else renderAfterSheet = true; }
+    // Se une con el estado de ESTE momento: lo registrado mientras se sincronizaba está en S y no en r.state
+    if (adoptState(Sync.merge(S, r.state))) save(true);
     setSyncCfg({ ...CFG, last: Date.now(), err: null });
+    return true;
   } catch (e) {
-    if (DEK && CFG) setSyncCfg({ ...CFG, err: e.message });
+    if (DEK !== dek || !sameRepo(CFG, c)) return false;
+    const err = e.code === 'red' || e.name === 'AbortError' ? 'Sin conexión con GitHub. Se reintenta solo.' : e.message;
+    setSyncCfg({ ...CFG, err });
+    if (e.code !== 'auth' && e.code !== 'pass') scheduleSync(60000);
     if (e.code === 'auth' || e.code === 'pass') toast(e.code === 'pass' ? 'La contraseña de sincronización ya no coincide.' : e.message);
-  } finally { syncing = false; }
+    return false;
+  }
 }
 // Frases que mandó el atajo de iPhone
 const pad2 = n => String(n).padStart(2, '0');
@@ -109,7 +229,7 @@ async function pullInbox(store, c) {
     S.savedAt = Date.now(); save(true);
     if ($('#sheetWrap').hidden) render(); else renderAfterSheet = true;
     const n = res.added.length, m = res.review.length;
-    const msg = [n ? `Registré ${n} movimiento${n > 1 ? 's' : ''} de tu atajo` : '', m ? `${m} por revisar en Inicio` : ''].filter(Boolean).join(' · ');
+    const msg = [n ? `Registré ${n} movimiento${n > 1 ? 's' : ''} de tu atajo` : '', m ? `${m} por confirmar en Inicio` : ''].filter(Boolean).join(' · ');
     toast(msg, n ? () => { res.added.forEach(t => C.deleteTx(S, t.id)); rerender(); } : null);
   }
   return { files, comments: comments.map(x => x.id) };
@@ -118,14 +238,24 @@ addEventListener('visibilitychange', () => { if (document.visibilityState === 'h
 addEventListener('online', () => scheduleSync(500));
 const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; };
 
+// Dos dispositivos cambiaron el mismo dato sin conexión: se quedó el más reciente y aquí se puede recuperar el otro
+function choquesSheet() {
+  const l = H.lista(S); if (!l.length) return syncSheet();
+  openSheet('Cambios cruzados', `<p class="lbl">Cambiaste lo mismo en dos dispositivos antes de que se sincronizaran. Aquí ves cuál se quedó y puedes usar el otro.</p>${l.map((c, i) => `<div class="kv"><span><b>${esc(c.titulo)}</b> · ${esc(c.que)}<br><span class="small">Se quedó: ${esc(c.quedo)}<br>El otro: ${esc(c.otro)}</span></span><span><button class="link" data-cv="${i}">Así está bien</button>${c.puede ? `<br><button class="link" data-cu="${i}">Usar el otro</button>` : ''}</span></div>`).join('')}`, sh => {
+    $$('[data-cv]', sh).forEach(b => b.onclick = () => { H.visto(S, l[+b.dataset.cv].k); rerender(); choquesSheet(); });
+    $$('[data-cu]', sh).forEach(b => b.onclick = () => { const ok = H.usaOtro(S, l[+b.dataset.cu].k); rerender(); choquesSheet(); toast(ok ? 'Listo' : 'Ese dato ya no existe'); });
+  });
+}
 function syncSheet() {
   const c = syncCfg();
   if (c) return openSheet('Sincronización', `
     <p class="lbl">Tus datos se guardan cifrados en tu repositorio privado <b>${esc(c.owner)}/${esc(c.repo)}</b> y se mantienen al día entre tus dispositivos.</p>
     <div class="kv" style="margin-top:14px"><span>Estado</span><span>${c.err ? `<span class="neg">${esc(c.err)}</span>` : c.last ? 'Sincronizado ' + esc(ago(c.last)) : 'Pendiente'}</span></div>
+    ${H.lista(S).length ? `<div class="kv"><span>Cambiaste lo mismo en dos dispositivos</span><button class="link" id="sch">Ver ${H.lista(S).length}</button></div>` : ''}
     <div class="btns" style="margin-top:16px"><button class="btn" id="sn">Sincronizar ahora</button><button class="btn sec2" id="sk">Cambiar llave de GitHub</button><button class="btn danger" id="sx">Desconectar este dispositivo</button></div>
     <p class="small" style="margin-top:10px">Desconectar no borra nada: tus datos se quedan aquí y en GitHub.</p>`, sh => {
-    $('#sn', sh).onclick = async () => { $('#sn', sh).disabled = true; $('#sn', sh).textContent = 'Sincronizando…'; await syncNow(); closeSheet(); toast(syncCfg()?.err ? 'No se pudo sincronizar' : 'Sincronizado'); rerenderQuiet(); };
+    const sch = $('#sch', sh); if (sch) sch.onclick = choquesSheet;
+    $('#sn', sh).onclick = async () => { $('#sn', sh).disabled = true; $('#sn', sh).textContent = 'Sincronizando…'; const ok = await syncNow(); closeSheet(); toast(ok ? 'Sincronizado' : navigator.onLine ? 'No se pudo sincronizar' : 'Sin internet. Se sincroniza al volver.'); rerenderQuiet(); };
     $('#sk', sh).onclick = () => tokenSheet(c);
     $('#sx', sh).onclick = () => { setSyncCfg(null); closeSheet(); rerenderQuiet(); toast('Este dispositivo ya no se sincroniza'); };
   });
@@ -167,9 +297,8 @@ function syncSheet() {
         const key = await Sync.deriveKey(pass, salt);
         if (remote) await Sync.open(remote.text, key);
         setSyncCfg({ ...cfg, key, salt, last: null, err: null });
-        await syncNow();
-        const c2 = syncCfg();
-        if (c2?.err) { setSyncCfg(null); return err(c2.err); }
+        const ok = await syncNow(), c2 = syncCfg();
+        if (!ok) { setSyncCfg(null); return err(c2?.err || 'No se pudo conectar. Revisa tu internet.'); }
         closeSheet(); if (S.setupDone && location.hash !== '#plan') location.hash = 'inicio'; render();
         toast(remote ? 'Conectado: datos sincronizados' : 'Conectado: tus datos ya están respaldados');
       } catch (e) { err(e.code === 'pass' ? 'La contraseña no coincide con la que usaste en tu otro dispositivo.' : e.message || 'No se pudo conectar. Revisa tu internet.'); }
@@ -221,7 +350,7 @@ function atajoSheet() {
       await syncNow();
       b.disabled = false; b.textContent = 'Revisar bandeja ahora';
       const er = syncCfg()?.err;
-      $('#chkR', sh).innerHTML = er ? `<span class="neg">${esc(er)}</span>` : lastInbox ? `Llegaron ${lastInbox} frase${lastInbox > 1 ? 's' : ''}: ya están en tus movimientos o en Inicio → Por revisar.` : 'La bandeja está vacía.';
+      $('#chkR', sh).innerHTML = er ? `<span class="neg">${esc(er)}</span>` : lastInbox ? `Llegaron ${lastInbox} frase${lastInbox > 1 ? 's' : ''}: ya están en tus movimientos o en Inicio, por confirmar.` : 'La bandeja está vacía.';
     };
   });
 }
@@ -236,22 +365,27 @@ function rerenderQuiet() { render(); }
 // Viven aparte del estado principal; borrar los datos no las borra.
 const snapList = () => SNAPS;
 function snapshot(reason = '') {
-  if (!S || !S.setupDone || !DEK) return;
+  if (!S || !S.setupDone || !DEK) return Promise.resolve(false);
   try {
     let list = snapList().map(x => ({ at: x.at || Date.parse(x.date + 'T12:00:00'), reason: x.reason || '', ...x }));
     if (!reason) list = list.filter(x => x.reason || x.date !== todayStr());
     list.unshift({ at: Date.now(), date: todayStr(), reason, data: JSON.parse(JSON.stringify(S)) });
     const daily = list.filter(x => !x.reason).slice(0, 5), special = list.filter(x => x.reason).slice(0, 5);
     SNAPS = [...daily, ...special].sort((a, b) => b.at - a.at);
-    persist(VSNAP, 'snaps', SNAPS);
-  } catch (e) { /* sin espacio: se conserva el estado principal */ }
+    return persistSnaps();
+  } catch (e) { return Promise.resolve(false); }
 }
 // Reemplaza todos los datos (restaurar copia o respaldo, borrar). Marca un reinicio para
 // que esta versión mande en todos los dispositivos sincronizados.
-function replaceState(next, reason) {
-  snapshot(reason);
-  S = migrate(next);
-  S.resetAt = C.now();
+// Primero confirma que la copia de lo actual quedó guardada; si no cabe, no cambia nada (salvo borrado definitivo).
+async function replaceState(next, reason, noCopy = false) {
+  if (S.setupDone && !noCopy && !await snapshot(reason)) { toast('No cambié nada: no hay espacio para guardar antes una copia de tus datos. Crea un respaldo y borra copias viejas.'); return false; }
+  if (!S || !DEK) return false;
+  next = JSON.parse(JSON.stringify(next)); // la copia guardada no debe cambiar con lo que registres después
+  const was = S.resetAt;
+  S = Sync.keepHistory(migrate(next), S);
+  S.resetAt = Math.max(C.now(), (was || 0) + 1); // aunque el reloj del otro dispositivo vaya adelantado
+  if (!S.setupDone) R.setCfg(S, 'wiped', S.resetAt); // borrado total: tampoco vuelve el historial
   save();
 }
 function snapsSheet() {
@@ -263,7 +397,7 @@ function snapsSheet() {
     $$('[data-snap]', sh).forEach(b => b.onclick = () => {
       const x = list[+b.dataset.snap];
       openSheet('Restaurar copia', `<p>Tus datos actuales se reemplazarán por la copia del ${esc(new Date(x.at || Date.parse(x.date)).toLocaleString('es-MX'))}. Antes se guardará una copia de lo que tienes ahora.</p><div class="btns" style="margin-top:14px"><button class="btn" id="snok">Restaurar esta copia</button></div>`, s2 => {
-        $('#snok', s2).onclick = () => { replaceState(x.data, 'Antes de restaurar una copia'); closeSheet(); location.hash = 'inicio'; render(); toast('Copia restaurada'); };
+        $('#snok', s2).onclick = async e => { e.currentTarget.disabled = true; if (!await replaceState(x.data, 'Antes de restaurar una copia')) return closeSheet(); closeSheet(); location.hash = 'inicio'; render(); toast('Copia restaurada'); };
       });
     });
   });
@@ -289,8 +423,8 @@ const privBtn = () => `<button class="icon-btn" data-act="priv" aria-label="${S.
 const initials = s => (s || '?').replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ0-9 ]/g, '').split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '·';
 
 let toastT, toastFn;
-function toast(msg, undo) {
-  $('#toastMsg').textContent = msg; toastFn = undo;
+function toast(msg, undo, edit) {
+  $('#toastMsg').textContent = msg; toastFn = undo; $('#toastEdit').hidden = !edit; $('#toastEdit').onclick = edit ? () => { toastFn = null; $('#toast').hidden = true; edit(); } : null;
   $('#toastBtn').hidden = !undo; $('#toast').hidden = false;
   clearTimeout(toastT); toastT = setTimeout(() => { $('#toast').hidden = true; toastFn = null; }, undo ? 6000 : 2500);
 }
@@ -298,6 +432,7 @@ $('#toastBtn').onclick = () => { if (toastFn) { toastFn(); toastFn = null; } $('
 
 let sheetClose = null;
 function openSheet(title, html, mount, opts = {}) {
+  const previo = alAbrir; if (previo) setTimeout(() => { if (alAbrir === previo) alAbrir = null; });
   const sh = $('#sheet');
   sh.innerHTML = `<div class="grab"></div><div class="sh"><button data-x>${opts.left || 'Cerrar'}</button><h2>${esc(title)}</h2><span style="width:56px"></span></div><div class="sb">${html}</div>`;
   $('#sheetWrap').hidden = false; document.body.style.overflow = 'hidden';
@@ -305,7 +440,7 @@ function openSheet(title, html, mount, opts = {}) {
   sheetClose = opts.onClose || null;
   mount && mount(sh);
 }
-function closeSheet() { $('#sheetWrap').hidden = true; document.body.style.overflow = ''; $('#sheet').innerHTML = ''; const f = sheetClose; sheetClose = null; f && f(); if (renderAfterSheet) { renderAfterSheet = false; render(); } }
+function closeSheet() { $('#sheetWrap').hidden = true; document.body.style.overflow = ''; $('#sheet').innerHTML = ''; const f = sheetClose; sheetClose = null; f && f(); if (alAbrir) setTimeout(() => { if ($('#sheetWrap').hidden) alAbrir = null; }); if (renderAfterSheet) { renderAfterSheet = false; render(); } }
 $('#scrim').onclick = closeSheet;
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheetWrap').hidden) closeSheet(); });
 
@@ -329,7 +464,7 @@ function render() {
   if (setup) return renderSetup();
   $$('#tabs a').forEach(a => a.dataset.t === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const v = $('#view');
-  v.innerHTML = ({ inicio: vHome, movimientos: vMov, inversiones: vInv, plan: vPlan, asistente: vAsk })[tab]();
+  v.innerHTML = C.enUnDibujo(S, { inicio: vHome, movimientos: vMov, inversiones: vInv, plan: vPlan, asistente: vAsk }[tab]);
   bindCommon(v);
   (({ inicio: bHome, movimientos: bMov, inversiones: bInv, plan: bPlan, asistente: bAsk })[tab])(v);
 }
@@ -346,7 +481,10 @@ function go(where, filter) {
   if (where === 'analisis') { ui.movSub = 'analisis'; location.hash = 'movimientos'; render(); return; }
   location.hash = where === 'inv' ? 'inversiones' : where;
 }
-$('#fab').onclick = () => txSheet();
+$('#fab').onclick = () => REG.rapido();
+const FOT = fotosUI({ S: () => S, $, $$, esc, openSheet, closeSheet, rerender, toast, dek: () => DEK, hoy: todayStr, comparte: (...a) => shareFile(...a) });
+const REG = registroUI({ S: () => S, $, $$, esc, M, num, openSheet, closeSheet, rerender, render, save, toast, fecha: dShort, sub: suggestSub, dek: () => DEK, completo: (p, o = {}) => txSheet(null, '', p, o), edita: id => txSheet(S.tx.find(t => t.id === id), '', null, { detalles: true }) });
+const catOps = (l, sel) => l.map(c => `<option value="${esc(c)}" ${c === sel ? 'selected' : ''}>${esc(nombre(S, c))}</option>`).join('');
 
 // ================= INICIO =================
 function vHome() {
@@ -355,18 +493,17 @@ function vHome() {
   const st = C.monthStats(S, ym), prev = C.monthStats(S, C.prevMonth(ym), day);
   const proj = C.monthProjection(S, d);
   const p = C.patrimony(S, d);
-  const pStart = C.patrimony(S, C.addDays(C.monthStart(ym), -1));
+  const pStart = C.patrimonyAt(S, C.addDays(C.monthStart(ym), -1)), sinIni = pStart.value == null; // sin precio de entonces, el cambio de valor no se sabe
   const series = C.patrimonySeries(S, 12, d);
   const firstMonth = S.created && monthOf(S.created) === ym;
   const tot = C.blockTotals(S, d);
-  const recs = recommendations(S, d);
   const missing = S.accounts.filter(a => a.needsBal && !a.archived);
   const expDelta = prev.expense > 0 ? (st.expense - prev.expense) / prev.expense : null;
-  const dChange = r2(p.value - pStart.value);
+  const dChange = sinIni ? null : r2(p.value - pStart.value);
   const fm = C.patrimonyFlows(S, C.monthStart(ym), d);
   const contribM = r2(fm.original + fm.inicialRend + fm.aportaciones + fm.ingresosDirectos - fm.retirosCap);
   const startM = firstMonth ? r2(fm.original + fm.inicialRend) : 0;
-  const retM = r2(dChange - contribM + fm.retirosRend + fm.gastosPagados);
+  const retM = sinIni ? null : r2(dChange - contribM + fm.retirosRend + fm.gastosPagados - (r2((p.sinCompra || 0) - (C.patrimony(S, C.addDays(C.monthStart(ym), -1)).sinCompra || 0))));
   return `
   <div class="top"><small>${esc(dLong(d))}</small>${privBtn()}</div>
   <div class="home-grid"><div>
@@ -375,16 +512,14 @@ function vHome() {
     <div class="big ${av.now < 0 ? 'neg' : ''}">${M(av.now)}</div>
     <div class="row">
       <div><span class="lbl">Esta semana</span><b>${M(av.week)}</b></div>
-      <div><span class="lbl">Resto del mes</span><b>${M(av.projected)}</b></div>
+      <div><span class="lbl">${av.pendInc ? 'Si llega lo previsto' : 'Resto del mes'}</span><b>${M(av.projected)}</b></div>
     </div>
   </button>
-  ${(() => { const rv = Inbox.pendingReview(S); return rv.length ? `<div class="sec"><h2>Por revisar</h2><div class="list">${rv.map(r => `<div class="item rv"><button class="tx" data-rv="${esc(r.id)}"><b>${esc(r.text)}</b><span>${esc(dShort(r.date))} · ${esc(r.why)}</span></button><button class="icon-btn" data-rvx="${esc(r.id)}" aria-label="Descartar">×</button></div>`).join('')}</div><p class="small" style="margin-top:6px">Llegaron de tu atajo y les falta un dato. Tócalas para completarlas.</p></div>` : ''; })()}
+  ${REG.linea()}
   ${missing.length ? `<p class="note warn">Falta el saldo de ${missing.map(a => esc(a.name)).join(', ')}. Agrégalo en Movimientos → Cuentas para que este número sea exacto.</p>` : ''}
 
-  <div class="sec"><h2>Qué hacer hoy</h2>
-    ${recs.length ? `<div>${recs.map((r, i) => `<button class="rec" data-rec="${i}"><b><i class="dot ${r.kind}"></i>${esc(r.title)}</b><p>${esc(r.why)}</p><p class="act">${esc(r.action)}</p></button>`).join('')}</div>`
-      : `<div class="ok"><b>Todo en orden</b>No hay nada que requiera tu atención por ahora.</div>`}
-  </div>
+  ${CX.inicio()}
+  ${AX.inicio(CX.hoy())}
   </div><div>
   <div class="sec"><h2>${esc(monthName(ym))} <button data-go="analisis">Análisis<span class="chev"></span></button></h2>
     <div class="stats">
@@ -399,7 +534,7 @@ function vHome() {
 
   <div class="sec"><h2>Capital patrimonial <button data-go="inv">Ver<span class="chev"></span></button></h2>
     <div class="mid">${M(p.value)}</div>
-    <p class="note" style="margin-top:6px">${dChange === 0 && !contribM ? 'Sin cambios este mes.' : `${firstMonth ? `Empezaste con ${M(startM)}. ` : ''}Este mes ${SM(r2(dChange - startM))}: ${M(r2(contribM - startM))} por aportaciones y ${SM(retM)} por rendimientos.`}${p.estimated ? ' Incluye precios sin actualizar.' : ''}</p>
+    <p class="note" style="margin-top:6px">${C.huecos(S).length ? `Este mes ${M(contribM)} por aportaciones. Hay operaciones de inversión que no cuadran: hasta corregirlas no se sabe cuánto fue rendimiento.` : sinIni ? `Este mes ${M(contribM)} por aportaciones y ${SM(R.confirmedBetween(S, C.monthStart(ym), d).total)} ya cobrados por rendimientos. Cuánto cambió su valor no se sabe: falta el precio de ${esc(pStart.sinPrecio.join(', '))} al cierre del mes pasado.` : dChange === 0 && !contribM ? 'Sin cambios este mes.' : `${firstMonth ? `Empezaste con ${M(startM)}. ` : ''}Este mes ${SM(r2(dChange - startM))}: ${M(r2(contribM - startM))} por aportaciones y ${SM(retM)} por rendimientos.`}${p.estimated ? ' Incluye precios sin actualizar.' : ''}</p>
     ${series.length > 1 ? `<div class="chart" id="pchart"></div>` : `<p class="small" style="margin-top:8px">La gráfica aparecerá conforme pasen los meses.</p>`}
   </div>
 
@@ -414,24 +549,23 @@ function vHome() {
   </div></div>`;
 }
 function bHome(v) {
-  const recs = recommendations(S);
-  $$('[data-rv]', v).forEach(b => b.onclick = () => { const r = S.review.find(x => x.id === b.dataset.rv); if (r.pre) return txSheet(null, '', { ...r.pre }, { onSaved: () => Inbox.dismissReview(S, r.id) }); txSheet(null, r.text, { date: r.date }, { base: r.date, onSaved: () => Inbox.dismissReview(S, r.id) }); });
-  $$('[data-rvx]', v).forEach(b => b.onclick = () => { const id = b.dataset.rvx; Inbox.dismissReview(S, id); rerender(); toast('Descartado', () => { Inbox.restoreReview(S, id); rerender(); }); });
-  $$('[data-rec]', v).forEach(b => b.onclick = () => { const r = recs[+b.dataset.rec]; if (r.quick) return txSheet(null, r.quick); if (r.filter) return go('mov', r.filter); if (r.to) go(r.to); });
-  const el = $('#pchart', v); if (el) drawChart(el, C.patrimonySeries(S, 12).map(x => ({ x: monthName(x.ym).slice(0, 3), y: x.value, c: x.contrib })));
+  CX.bind(v);
+  const pe = $('#rgPend', v); if (pe) pe.onclick = REG.bandeja; const tr = $('#rgTrae', v); if (tr) tr.onclick = REG.directo;
+  AX.bind(v);
+  const el = $('#pchart', v); if (el) drawChart(el, C.patrimonySeries(S, 12).map(x => ({ x: monthName(x.ym).slice(0, 3), y: x.value, c: x.contrib, falta: x.sinPrecio })));
 }
 
 function drawChart(el, pts) {
   const draw = () => {
     const w = el.clientWidth || 300, h = 120, pad = 6;
-    const ys = pts.flatMap(p => [p.y, p.c]), min = Math.min(...ys), max = Math.max(...ys), span = max - min || 1;
+    const ys = pts.flatMap(p => [p.y, p.c]).filter(y => y != null), min = Math.min(...ys), max = Math.max(...ys), span = max - min || 1;
     const X = i => pad + i * (w - 2 * pad) / Math.max(1, pts.length - 1), Y = v => h - 18 - (v - min) / span * (h - 34);
-    const line = k => pts.map((p, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p[k]).toFixed(1)).join(' ');
-    el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" aria-label="Evolución del capital patrimonial"><path d="${line('c')}" fill="none" stroke="#c7c7cc" stroke-width="1.5" stroke-dasharray="3 4"/><path d="${line('y')}" fill="none" stroke="#000" stroke-width="2" stroke-linejoin="round"/>
+    const line = k => pts.map((p, i) => (p[k] == null ? '' : (i && pts[i - 1][k] != null ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p[k]).toFixed(1))).join(' '), hay = i => pts[i]?.y != null, huecos = pts.some(p => p.y == null); // un mes sin precio queda vacío: no se une con una línea
+    el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" aria-label="Evolución del capital patrimonial"><path d="${line('c')}" fill="none" stroke="#c7c7cc" stroke-width="1.5" stroke-dasharray="3 4"/><path d="${line('y')}" fill="none" stroke="#000" stroke-width="2" stroke-linejoin="round"/>${pts.map((p, i) => (hay(i) && !hay(i - 1) && !hay(i + 1) && i < pts.length - 1 ? `<path d="M${X(i).toFixed(1)} ${Y(p.y).toFixed(1)}h.01" stroke="#000" stroke-width="5" stroke-linecap="round"/>` : '')).join('')}
       ${pts.map((p, i) => `<text x="${X(i)}" y="${h - 2}" font-size="11" fill="#8e8e93" text-anchor="${i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle'}">${esc(p.x)}</text>`).join('')}<circle r="4" fill="#000" cx="${X(pts.length - 1)}" cy="${Y(pts.at(-1).y)}"/></svg><div class="tip" hidden></div>
-      <p class="small">Línea punteada: lo que aportaste. La diferencia es rendimiento.</p>`;
+      <p class="small">Línea punteada: lo que aportaste. ${C.huecos(S).length ? 'La diferencia incluye operaciones que no cuadran: no toda es rendimiento.' : 'La diferencia es rendimiento.'}${huecos ? ` Los meses vacíos no tienen un precio guardado de entonces${esc((l => (l.length ? ` (${l.join(', ')})` : ''))([...new Set(pts.flatMap(p => p.falta || []))]))}. Tu cierre semanal guarda los precios de ese día.` : ''}</p>`;
     const svg = $('svg', el), tip = $('.tip', el), dot = $('circle', el);
-    const show = e => { const r = svg.getBoundingClientRect(); const i = Math.max(0, Math.min(pts.length - 1, Math.round((e.clientX - r.left - pad) / ((w - 2 * pad) / Math.max(1, pts.length - 1))))); dot.setAttribute('cx', X(i)); dot.setAttribute('cy', Y(pts[i].y)); tip.hidden = false; tip.style.left = X(i) + 'px'; tip.innerHTML = `${esc(pts[i].x)} · <span class="m">${esc(fmt(pts[i].y))}</span>`; };
+    const show = e => { const r = svg.getBoundingClientRect(); const i = Math.max(0, Math.min(pts.length - 1, Math.round((e.clientX - r.left - pad) / ((w - 2 * pad) / Math.max(1, pts.length - 1))))); if (hay(i)) { dot.setAttribute('cx', X(i)); dot.setAttribute('cy', Y(pts[i].y)); } tip.hidden = false; tip.style.left = X(i) + 'px'; tip.innerHTML = `${esc(pts[i].x)} · <span class="m">${hay(i) ? esc(fmt(pts[i].y)) : 'sin precio guardado'}</span>`; };
     svg.onpointermove = show; svg.onpointerdown = show; svg.onpointerleave = () => tip.hidden = true;
   };
   draw();
@@ -441,15 +575,15 @@ function drawChart(el, pts) {
 function dispSheet() {
   const av = C.available(S);
   openSheet('Disponible para gastar', `
-    <p class="lbl">Lo que puedes gastar sin tocar tus pagos, tu ahorro ni tu capital patrimonial.</p>
+    <p class="lbl">Lo que puedes gastar sin tocar tus pagos, lo que apartaste, tu ahorro ni tu capital patrimonial.</p>
     <div style="margin-top:14px">${av.lines.map(([l, v]) => `<div class="kv"><span>${esc(l)}</span>${M(v)}</div>`).join('')}
     <div class="kv total"><span>Disponible hoy</span>${M(av.now)}</div></div>
     <div style="margin-top:10px">${av.pendInc ? `<div class="kv"><span>Ingresos que faltan este mes</span>${SM(av.pendInc)}</div>` : ''}
-    <div class="kv total"><span>Resto del mes</span>${M(av.projected)}</div>
+    <div class="kv total"><span>${av.pendInc ? 'Resto del mes, solo si llegan' : 'Resto del mes'}</span>${M(av.projected)}</div>
     <div class="kv"><span>Recomendado esta semana</span>${M(av.week)}</div></div>
-    ${av.pend.length ? `<div class="sec" style="margin-top:20px"><h2 style="font-size:17px">Pendientes de este mes</h2>${av.pend.map(p => `<div class="kv"><span>${esc(p.r.name)} · ${esc(dShort(p.date))}</span>${p.r.kind === 'ingreso' ? SM(p.amt) : M(-p.amt)}</div>`).join('')}</div>` : ''}
+    ${av.pend.length ? `<div class="sec" style="margin-top:20px"><h2 style="font-size:17px">Pendientes</h2>${av.pend.map(p => `<div class="kv"><span>${esc(p.r.name)} · ${p.late ? 'venció el ' : ''}${esc(dShort(p.date))}</span>${p.r.kind === 'ingreso' ? SM(p.amt) : M(-p.amt)}</div>`).join('')}</div>` : ''}
     ${av.msiLater ? `<p class="small" style="margin-top:8px">No se restan hoy ${M(av.msiLater)} de mensualidades a meses sin intereses que se cobran después del próximo corte.</p>` : ''}
-    <p class="edu">Las compras con tarjeta ya se cuentan como gasto al hacerlas, por eso la deuda se resta una sola vez. Pagar la tarjeta no cambia tu disponible. Tu capital patrimonial y tu negocio nunca se suman aquí. "Esta semana" reparte lo del resto del mes entre los días que faltan.</p>
+    <p class="edu">Las compras con tarjeta ya se cuentan como gasto al hacerlas, por eso la deuda se resta una sola vez. Pagar la tarjeta no cambia tu disponible. Tu capital patrimonial y tu negocio nunca se suman aquí. "Esta semana" reparte lo del resto del mes entre los días que faltan y nunca pasa de lo que ya tienes. Disponible hoy cubre este mes; para ahorrar o invertir se usa una cifra más prudente, que aparta 35 días sin contar ingresos que faltan.</p>
     ${S.settings.savingsTarget ? '' : '<p class="note">Aún no defines cuánto ahorrar al mes. Puedes hacerlo en Movimientos → Presupuesto.</p>'}`);
 }
 
@@ -472,10 +606,10 @@ function filtered() {
     .filter(t => !f.cat || t.cat === f.cat)
     .filter(t => !f.max || t.amt < f.max)
     .filter(t => !f.weekend || [0, 5, 6].includes(parseD(t.date).getDay()))
-    .filter(t => !f.disc || (S.catClass[t.cat] || 'd') === 'd')
+    .filter(t => !f.disc || !C.esNec(S, t))
     .filter(t => !f.fromBlock || C.blockOf(S, t.acc) === f.fromBlock && (t.kind === 'gasto' || (t.kind === 'transfer' && C.blockOf(S, t.to) !== f.fromBlock)))
     .filter(t => !f.acc || t.acc === f.acc || t.to === f.acc)
-    .filter(t => !q || [t.desc, t.cat, t.merch, t.ticker, accName(t.acc)].join(' ').toLowerCase().includes(q))
+    .filter(t => !q || [t.desc, t.cat, nombre(S, t.cat), t.merch, ...(t.tags || []), t.ticker, accName(t.acc)].join(' ').toLowerCase().includes(q))
     .sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
 }
 function txLine(t) {
@@ -491,15 +625,16 @@ function txLine(t) {
   const out = ['gasto', 'compra'].includes(t.kind);
   const isT = t.kind === 'transfer';
   const amt = t.kind === 'ajuste' ? t.amt : out ? -t.amt - (t.fee || 0) : t.kind === 'venta' ? t.amt - (t.fee || 0) : t.amt;
-  const title = t.desc && t.desc.length < 40 && !/^\s*(gast|pagu|compr|me |met|pas)/i.test(t.desc) ? t.desc : (t.kind === 'gasto' || t.kind === 'ingreso' || t.kind === 'reembolso' ? t.cat : isT ? TRANSFER_SUBS[t.sub || 'general'] : t.ticker ? `${KIND_LABEL[t.kind]} · ${t.ticker}` : KIND_LABEL[t.kind]);
-  const sub = isT ? `${accName(t.acc)} → ${accName(t.to)}` : [t.kind === 'gasto' || t.kind === 'ingreso' ? (title === t.cat ? '' : t.cat) : KIND_LABEL[t.kind], accName(t.acc), t.msi > 1 ? `${t.msi} MSI` : ''].filter(Boolean).join(' · ');
+  const cat = nombre(S, t.cat), title = t.merch && ['gasto', 'ingreso'].includes(t.kind) ? t.merch : t.desc && t.desc.length < 40 && !/^\s*(gast|pagu|compr|me |met|pas)/i.test(t.desc) ? t.desc : (t.kind === 'gasto' || t.kind === 'ingreso' || t.kind === 'reembolso' ? cat : isT ? TRANSFER_SUBS[t.sub || 'general'] : t.ticker ? `${KIND_LABEL[t.kind]} · ${t.ticker}` : KIND_LABEL[t.kind]);
+  const sub = isT ? `${accName(t.acc)} → ${accName(t.to)}` : [t.kind === 'gasto' || t.kind === 'ingreso' ? (title === cat ? '' : cat) : KIND_LABEL[t.kind], accName(t.acc), t.msi > 1 ? `${t.msi} MSI` : '', t.grp && t.kind === 'gasto' ? 'dividido' : ''].filter(Boolean).join(' · ');
   return `<button class="item" data-tx="${esc(t.id)}"><span class="ic">${esc(initials(t.cat || t.ticker || KIND_LABEL[t.kind]))}</span><span class="tx"><b>${esc(title)}</b><span>${esc(sub)}</span></span><span class="amt">${isT ? M(t.amt, 'mut') : out ? M(amt) : SM(amt)}</span></button>`;
 }
+const upcoming = () => { const t = todayStr(), h = C.addDays(t, 14), m = C.misFijos(S, t, h), n = C.fijosNegocio(S, t, h); return [...m.late, ...n.late, ...m.pending, ...n.pending].sort((a, b) => a.date.localeCompare(b.date)); };
 function movList() {
   const list = filtered(), f = ui.filter;
   const today = todayStr();
   const isCur = ui.ym === monthOf(today);
-  const pend = isCur ? C.pendingRecurring(S, today, C.addDays(today, 14)) : [];
+  const pend = isCur ? upcoming() : [], nLate = pend.filter(p => p.late).length, pendRow = (p, i) => `<div class="item"><span class="ic">${esc(initials(p.r.name))}</span><span class="tx"><b>${esc(p.r.name)}</b><span${p.late ? ' class="neg"' : ''}>${p.late ? 'Venció el ' + esc(dShort(p.date)) : esc(dLong(p.date)) + ' · estimado'}</span></span><span class="amt">${p.r.kind === 'ingreso' ? SM(p.amt) : M(-p.amt)}<small><button class="link" style="min-height:32px;padding:0" data-pend="${i}">${p.late ? 'Resolver' : 'Registrar'}</button></small></span></div>`;
   const groups = {};
   for (const t of list) (groups[t.date] ||= []).push(t);
   const active = Object.keys(f).filter(k => f[k]).length;
@@ -507,16 +642,35 @@ function movList() {
   return `${monthNav()}
   <div class="field"><input type="search" id="q" placeholder="Buscar" value="${esc(f.q || '')}" aria-label="Buscar movimientos"></div>
   <div class="chips" style="margin-bottom:6px">${chips.map(([k, l]) => `<button class="chip" data-k="${k}" aria-pressed="${(f.kind || '') === k}">${l}</button>`).join('')}
-  <select id="fcat" style="width:auto;min-height:36px;padding:6px 34px 6px 12px;border-radius:18px;font-size:15px" aria-label="Categoría"><option value="">Categoría</option>${expCats().concat(INCOME_CATS).map(c => `<option ${f.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+  <select id="fcat" style="width:auto;min-height:36px;padding:6px 34px 6px 12px;border-radius:18px;font-size:15px" aria-label="Categoría"><option value="">Categoría</option>${catOps(expCats().concat(INCOME_CATS), f.cat)}</select></div>
   ${active > (f.kind ? 1 : 0) + (f.q ? 1 : 0) + (f.cat ? 1 : 0) ? `<p class="small">Filtro desde Análisis activo. <button class="link" id="clearF">Quitar filtros</button></p>` : ''}
-  ${pend.length ? `<div class="sec" style="margin-top:18px"><h2 style="font-size:17px">Próximos 14 días</h2><div class="list">${pend.map((p, i) => `<div class="item"><span class="ic">${esc(initials(p.r.name))}</span><span class="tx"><b>${esc(p.r.name)}</b><span>${esc(dLong(p.date))} · estimado</span></span><span class="amt">${p.r.kind === 'ingreso' ? SM(p.amt) : M(-p.amt)}<small><button class="link" style="min-height:32px;padding:0" data-pend="${i}">Registrar</button></small></span></div>`).join('')}</div></div>` : ''}
+  ${nLate ? `<div class="sec" style="margin-top:18px"><h2 style="font-size:17px">Vencidos sin registrar</h2><div class="list">${pend.slice(0, nLate).map(pendRow).join('')}</div></div>` : ''}
+  ${pend.length > nLate ? `<div class="sec" style="margin-top:18px"><h2 style="font-size:17px">Próximos 14 días</h2><div class="list">${pend.map((p, i) => (p.late ? '' : pendRow(p, i))).join('')}</div></div>` : ''}
   ${list.length ? Object.entries(groups).map(([d, ts]) => `<div class="day">${esc(dLong(d))}</div><div class="list">${ts.map(txLine).join('')}</div>`).join('')
     : `<div class="empty"><b>${active ? 'Nada coincide' : 'Sin movimientos'}</b>${active ? 'Prueba con otra búsqueda o quita los filtros.' : 'Toca + para registrar tu primer movimiento.'}</div>`}
   <details class="more"><summary>Importar o exportar</summary>
-    <div class="btns"><label class="btn sec2" style="display:grid;place-items:center">Importar estado de cuenta (CSV)<input type="file" id="csvIn" accept=".csv,text/csv" hidden></label>
+    <div class="btns"><button class="btn sec2" id="capIn">Traer gastos de mi atajo</button><label class="btn sec2" style="display:grid;place-items:center">Importar estado de cuenta (CSV)<input type="file" id="csvIn" accept=".csv,text/csv" hidden></label>
     <button class="btn sec2" id="csvOut">Exportar movimientos (CSV)</button></div>
     <p class="small" style="margin-top:8px">El CSV debe tener columnas de fecha, descripción y monto (o cargo y abono). Los duplicados se omiten.</p>
   </details>`;
+}
+// El pago guarda para qué fecha es (due): registrarlo tarde no cubre el del mes siguiente
+const payFixed = p => txSheet(null, null, { kind: p.r.kind, amt: p.amt, acc: p.r.acc, cat: p.r.cat, date: todayStr(), desc: p.r.name, recur: p.r.id, ...(p.r.kind === 'gasto' ? { due: p.date } : {}) });
+function lateSheet(p) {
+  openSheet(p.r.name, `<div class="kv"><span>Venció el</span><span>${esc(dLong(p.date))}</span></div><div class="kv"><span>Monto</span>${M(p.amt)}</div>
+    <p class="small" style="margin-top:12px">${p.full ? `Ya registraste ${fmt(p.full - p.amt)} de ${fmt(p.full)}. Lo que falta se descuenta` : 'No encontramos este pago. Se descuenta'} de tu disponible hasta que lo resuelvas.</p>
+    <div class="btns"><button class="btn" id="lp">Registrar pago</button><button class="btn sec2" id="ln">Ya lo registré o ya no aplica</button></div>`, sh => {
+    $('#lp', sh).onclick = () => { closeSheet(); payFixed(p); };
+    $('#ln', sh).onclick = () => { const undo = F.resuelve(S, p, p.full ? C.r2(p.full - p.amt) : 0); closeSheet(); rerender(); toast('Ya no se descuenta', () => { undo(S); rerender(); }); };
+  });
+}
+// Pagaste menos de lo esperado: tú dices si falta la diferencia o si ese era el total
+function restSheet(p, paid) {
+  openSheet(p.r.name, `<div class="kv"><span>Monto esperado</span>${M(p.full)}</div><div class="kv"><span>Pago guardado</span>${M(paid)}</div><div class="kv"><span>Falta</span>${M(p.amt)}</div>
+    <div class="btns"><button class="btn" id="rk">Ese fue el pago completo</button><button class="btn sec2" id="rf2">Aún falta la diferencia</button></div>`, sh => {
+    $('#rk', sh).onclick = () => { const undo = F.resuelve(S, p, C.r2(p.full - p.amt)); closeSheet(); rerender(); toast('Pago completo', () => { undo(S); rerender(); }); };
+    $('#rf2', sh).onclick = closeSheet;
+  });
 }
 function bMov(v) {
   $$('[data-sub]', v).forEach(b => b.onclick = () => { ui.movSub = b.dataset.sub; render(); });
@@ -527,9 +681,9 @@ function bMov(v) {
     $$('.chip[data-k]', v).forEach(b => b.onclick = () => { ui.filter.kind = b.dataset.k; render(); });
     $('#fcat', v).onchange = e => { ui.filter.cat = e.target.value; render(); };
     const cl = $('#clearF', v); if (cl) cl.onclick = () => { ui.filter = {}; render(); };
-    const pend = C.pendingRecurring(S, todayStr(), C.addDays(todayStr(), 14));
-    $$('[data-pend]', v).forEach(b => b.onclick = () => { const p = pend[+b.dataset.pend]; txSheet(null, null, { kind: p.r.kind, amt: p.r.amt, acc: p.r.acc, cat: p.r.cat, date: p.date > todayStr() ? todayStr() : p.date, desc: p.r.name, recur: p.r.id }); });
-    $('#csvIn', v).onchange = e => e.target.files[0] && importCSV(e.target.files[0]);
+    const pend = upcoming();
+    $$('[data-pend]', v).forEach(b => b.onclick = () => { const p = pend[+b.dataset.pend]; p.late ? lateSheet(p) : payFixed(p); });
+    $('#capIn', v).onclick = REG.trae; $('#csvIn', v).onchange = e => e.target.files[0] && importCSV(e.target.files[0]);
     $('#csvOut', v).onclick = exportCSV;
   }
   if (ui.movSub === 'analisis') {
@@ -552,14 +706,14 @@ function movAnalysis() {
   const ins = spendingInsights(S, ui.ym, date);
   const cats = Object.entries(st.byCat).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const max = cats[0]?.[1] || 1;
-  const nec = cats.filter(([c]) => (S.catClass[c] || 'd') === 'n').reduce((x, [, v]) => x + v, 0);
+  const nec = st.need;
   const dis = st.expense - nec;
   return `${monthNav()}
   ${!cats.length ? `<div class="empty"><b>Sin gastos en ${esc(monthName(ui.ym).toLowerCase())}</b>Cuando registres gastos, aquí verás en qué se va tu dinero.</div>` : `
   <div class="stats"><div><span class="lbl">Gastos</span><b>${M(st.expense)}</b></div><div><span class="lbl">vs. mes anterior${isCur ? ' (mismo día)' : ''}</span><b>${prev.expense ? pctS((st.expense - prev.expense) / prev.expense) : '—'}</b></div>
   <div><span class="lbl">Necesarios</span><b>${M(nec)}</b></div><div><span class="lbl">Discrecionales</span><b>${M(dis)}</b></div></div>
   <div class="sec"><h2>Conclusiones</h2>${ins.length ? ins.map((x, i) => `<button class="rec" data-ins="${i}"><b>${esc(x.title)}</b><p>${esc(x.body)}</p></button>`).join('') : `<div class="ok"><b>Sin focos rojos</b>No detecto fugas importantes con los datos de este mes.</div>`}</div>
-  <div class="sec"><h2>Por categoría</h2><div class="bars">${cats.map(([c, v]) => `<button class="bar ${(S.catClass[c] || 'd') === 'n' ? 'soft' : ''}" data-cat="${esc(c)}"><div class="t"><span>${esc(c)}</span><span>${M(v)} · ${Math.round(v / st.expense * 100)}%</span></div><div class="tr"><div class="f" style="width:${(v / max * 100).toFixed(1)}%"></div></div></button>`).join('')}</div>
+  <div class="sec"><h2>Por categoría</h2><div class="bars">${cats.map(([c, v]) => `<button class="bar ${(S.catClass[c] || 'd') === 'n' ? 'soft' : ''}" data-cat="${esc(c)}"><div class="t"><span>${esc(nombre(S, c))}</span><span>${M(v)} · ${Math.round(v / st.expense * 100)}%</span></div><div class="tr"><div class="f" style="width:${(v / max * 100).toFixed(1)}%"></div></div></button>`).join('')}</div>
   <p class="small" style="margin-top:12px">Barras grises: gastos necesarios. Negras: discrecionales. Puedes cambiar la clase de cada categoría en Presupuesto.</p></div>`}`;
 }
 
@@ -575,16 +729,17 @@ function movBudget() {
     <p class="small">${S.settings.savingsTarget ? `Se descuenta del disponible hasta que lo pases a tu ahorro o inversión. Este mes llevas ${M(st.saved + st.invested)}.` : 'Tras unas semanas de registros podré sugerirte una cantidad con base en tus hábitos. Por ahora es tu decisión.'}</p>
   </div>
   <div class="sec"><h2>Por categoría <button id="addB">Agregar</button></h2>
-    ${rows.length ? `<div class="bars">${rows.map(r => `<div class="bar ${r.over ? 'over' : ''}"><div class="t"><span>${esc(r.cat)}</span><span>${M(r.spent)} de ${M(r.budget)}</span></div><div class="tr"><div class="f" style="width:${Math.min(100, r.spent / r.budget * 100).toFixed(1)}%"></div><div class="mk" style="left:${(parseD(todayStr()).getDate() / C.daysInMonth(ym) * 100).toFixed(1)}%"></div></div><div class="small">${r.over ? `Te pasaste ${esc(fmt(-r.left))}` : `Quedan ${esc(fmt(r.left))}`}${r.pace > 1.15 && !r.over ? ' · vas más rápido de lo previsto' : ''} <button class="link" style="min-height:28px;padding:0" data-edb="${esc(r.cat)}">Editar</button></div></div>`).join('')}</div><p class="small" style="margin-top:10px">La rayita marca dónde deberías ir según el día del mes.</p>`
+    ${rows.length ? `<div class="bars">${rows.map(r => `<div class="bar ${r.over ? 'over' : ''}"><div class="t"><span>${esc(nombre(S, r.cat))}</span><span>${M(r.spent)} de ${M(r.budget)}</span></div><div class="tr"><div class="f" style="width:${Math.min(100, r.spent / r.budget * 100).toFixed(1)}%"></div><div class="mk" style="left:${(parseD(todayStr()).getDate() / C.daysInMonth(ym) * 100).toFixed(1)}%"></div></div><div class="small">${r.over ? `Te pasaste ${esc(fmt(-r.left))}` : `Quedan ${esc(fmt(r.left))}`}${r.pace > 1.15 && !r.over ? ' · vas más rápido de lo previsto' : ''} <button class="link" style="min-height:28px;padding:0" data-edb="${esc(r.cat)}">Editar</button></div></div>`).join('')}</div><p class="small" style="margin-top:10px">La rayita marca dónde deberías ir según el día del mes.</p>`
       : `<p class="note" style="margin-top:0">Sin presupuestos. Te sugiero empezar con 2 o 3 categorías donde sientas que se te va el dinero${without.length ? `, por ejemplo ${without.slice(0, 2).map(esc).join(' o ')}` : ''}.</p>`}
   </div>
   <div class="sec"><h2>Gastos e ingresos fijos <button id="addR">Agregar</button></h2>
-    <div class="list">${recs.length ? recs.map(r => `<button class="item" data-rec="${esc(r.id)}"><span class="ic">${esc(initials(r.name))}</span><span class="tx"><b>${esc(r.name)}</b><span>${esc(freqText(r))} · ${esc(accName(r.acc))}</span></span><span class="amt">${r.kind === 'ingreso' ? SM(r.amt) : M(-r.amt)}</span></button>`).join('') : '<p class="note">Sin movimientos fijos.</p>'}</div>
+    <div class="list">${recs.length ? recs.map(r => `<button class="item" data-rec="${esc(r.id)}"><span class="ic">${esc(initials(r.name))}</span><span class="tx"><b>${esc(r.name)}</b><span>${esc(freqText(r))} · ${esc(accName(r.acc))}${C.esMio(S, r) ? '' : ' · del negocio'}</span></span><span class="amt">${r.kind === 'ingreso' ? SM(r.amt) : M(-r.amt)}</span></button>`).join('') : '<p class="note">Sin movimientos fijos.</p>'}</div>
+    ${S.accounts.some(a => a.block === 'negocio' && !a.archived) ? '<button class="btn sec2" id="quien" style="margin-top:12px">Qué pago yo y qué paga el negocio</button>' : ''}
   </div>
   <details class="more"><summary>Clasificación de categorías</summary>
     <p class="small">Necesario: lo que tendrías que pagar de todos modos. Discrecional: lo que eliges gastar.</p>
-    <div>${expCats().map(c => `<label class="toggle"><span>${esc(c)}</span><select data-cls="${esc(c)}" style="width:auto;min-height:36px"><option value="n" ${S.catClass[c] === 'n' ? 'selected' : ''}>Necesario</option><option value="d" ${S.catClass[c] !== 'n' ? 'selected' : ''}>Discrecional</option></select></label>`).join('')}</div>
-    <div class="row2" style="margin-top:12px"><input id="newCat" placeholder="Nueva categoría"><button class="btn sec2" id="addCat">Agregar</button></div>
+    <div>${expCats().map(c => `<label class="toggle"><span>${esc(nombre(S, c))}</span><select data-cls="${esc(c)}" style="width:auto;min-height:36px"><option value="n" ${S.catClass[c] === 'n' ? 'selected' : ''}>Necesario</option><option value="d" ${S.catClass[c] !== 'n' ? 'selected' : ''}>Discrecional</option></select></label>`).join('')}</div>
+    <button class="btn sec2" id="addCat" style="margin-top:12px">Agregar, renombrar u ordenar</button>
   </details>`;
 }
 const DAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -593,15 +748,15 @@ function bBudget(v) {
   $('#saveT', v).onchange = e => { const n = num(e.target.value); S.settings.savingsTarget = n > 0 ? n : null; rerender(); };
   $('#addB', v).onclick = () => budgetSheet();
   $$('[data-edb]', v).forEach(b => b.onclick = () => budgetSheet(b.dataset.edb));
-  $('#addR', v).onclick = () => recurSheet(null);
+  $('#addR', v).onclick = () => recurSheet(null); if ($('#quien', v)) $('#quien', v).onclick = quienSheet;
   $$('[data-rec]', v).forEach(b => b.onclick = () => recurSheet(S.recurring.find(r => r.id === b.dataset.rec)));
   $$('[data-cls]', v).forEach(s => s.onchange = () => { S.catClass[s.dataset.cls] = s.value; save(); });
-  $('#addCat', v).onclick = () => { const n = $('#newCat', v).value.trim(); if (n && !expCats().includes(n)) { S.customCats.push(n); S.catClass[n] = 'd'; rerender(); toast('Categoría agregada'); } };
+  $('#addCat', v).onclick = () => REG.organiza();
 }
 function budgetSheet(cat) {
   const st = C.monthStats(S, monthOf(todayStr())), pv = C.monthStats(S, C.prevMonth(monthOf(todayStr())));
   openSheet(cat ? 'Editar presupuesto' : 'Nuevo presupuesto', `
-    <label class="field"><span>Categoría</span><select id="bc" ${cat ? 'disabled' : ''}>${expCats().map(c => `<option ${c === cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+    <label class="field"><span>Categoría</span><select id="bc" ${cat ? 'disabled' : ''}>${catOps(expCats(), cat)}</select></label>
     <label class="field"><span>Monto mensual</span><input id="ba" inputmode="decimal" class="amount-in" value="${cat ? S.budgets[cat] : ''}" placeholder="0"></label>
     <p class="small" id="bh"></p>
     <div class="btns"><button class="btn" id="bs">Guardar</button>${cat ? '<button class="btn danger" id="bd">Quitar presupuesto</button>' : ''}</div>`, sh => {
@@ -610,6 +765,13 @@ function budgetSheet(cat) {
     $('#bs', sh).onclick = () => { const n = num($('#ba', sh).value); if (!(n > 0)) return $('#ba', sh).focus(); S.budgets[$('#bc', sh).value] = n; closeSheet(); rerender(); };
     const d = $('#bd', sh); if (d) d.onclick = () => { delete S.budgets[cat]; closeSheet(); rerender(); };
   });
+}
+function quienSheet() {
+  const o = OB.obligaciones(S), lista = l => l.map(p => `<div class="kv"><span>${esc(p.name)}<br><span class="small">${p.vencido ? 'Vencido' : esc(dShort(p.date))}</span></span>${M(p.amt)}</div>`).join(''), sec = (t, x, vacio) => `<div class="sec"><h2>${t}</h2>${lista(x.list) || `<p class="note">${vacio}</p>`}${x.list.length ? `<div class="kv total"><span>Total</span>${M(x.total)}</div>` : ''}</div>`;
+  openSheet('Quién paga qué', `<p class="lbl">Próximos ${o.dias} días. Lo del negocio no baja tu disponible.</p>${sec('Lo pagas tú', o.mias, 'Nada por pagar.')}${sec('Lo paga solo el negocio', o.negocio, 'Nada registrado.')}
+    <div class="sec"><h2>Entre tú y el negocio este año</h2><div class="kv"><span>Pasaste de tu dinero al negocio</span>${M(o.entre.puse)}</div><div class="kv"><span>El negocio te pasó a ti</span>${M(o.entre.volvio)}</div></div>
+    <p class="small">Una transferencia del negocio no cuenta como ingreso, porque puede ser una devolución. Si fue tu pago, registra un ingreso en tu cuenta y un gasto igual en la del negocio, sin la transferencia.</p>
+    <p class="small">Un fijo es del negocio cuando su cuenta es del negocio. Una tarjeta, solo si lo marcas en la cuenta.</p>`);
 }
 function recurSheet(r) {
   const isNew = !r; r = r ? { ...r } : { kind: 'gasto', name: '', amt: '', acc: S.settings.defaultAcc || S.accounts[0]?.id, cat: 'Suscripciones', freq: 'monthly', day: parseD(todayStr()).getDate(), active: true };
@@ -624,14 +786,14 @@ function recurSheet(r) {
     <p class="err" id="re"></p>
     <div class="btns"><button class="btn" id="rs">Guardar</button>${isNew ? '' : '<button class="btn danger" id="rx">Eliminar</button>'}</div>`, sh => {
     const days = () => { const f = $('#rf', sh).value; $('#rd', sh).disabled = f === 'biweekly'; $('#rd', sh).innerHTML = f === 'weekly' ? DAYS.map((d, i) => `<option value="${i}" ${+r.day === i ? 'selected' : ''}>${d}</option>`).join('') : f === 'biweekly' ? '<option>15 y último</option>' : Array.from({ length: 31 }, (_, i) => `<option ${+r.day === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join(''); };
-    const cats = () => { $('#rc', sh).innerHTML = (r.kind === 'ingreso' ? INCOME_CATS : expCats()).map(c => `<option ${c === r.cat ? 'selected' : ''}>${esc(c)}</option>`).join(''); };
+    const cats = () => { $('#rc', sh).innerHTML = catOps(r.kind === 'ingreso' ? INCOME_CATS : expCats(), r.cat); };
     $$('.seg button', sh).forEach(b => b.onclick = () => { r.kind = b.dataset.k; $$('.seg button', sh).forEach(x => x.setAttribute('aria-pressed', x === b)); cats(); });
     $('#rf', sh).onchange = () => { r.freq = $('#rf', sh).value; days(); };
     days(); cats();
     $('#rs', sh).onclick = () => {
       const x = { ...r, name: $('#rn', sh).value.trim(), amt: num($('#ra', sh).value), freq: $('#rf', sh).value, day: $('#rf', sh).value === 'biweekly' ? 15 : +$('#rd', sh).value, cat: $('#rc', sh).value, acc: $('#racc', sh).value };
       if (!x.name || !(x.amt > 0)) return $('#re', sh).textContent = 'Escribe un nombre y un monto.';
-      if (isNew) S.recurring.push({ ...x, id: uid(), start: todayStr() }); else Object.assign(S.recurring.find(y => y.id === r.id), x);
+      if (isNew) S.recurring.push({ ...x, id: uid(), start: todayStr() }); else F.cambia(S, r.id, x);
       closeSheet(); rerender(); toast('Guardado');
     };
     const del = $('#rx', sh); if (del) del.onclick = () => { S.recurring.find(y => y.id === r.id).active = false; closeSheet(); rerender(); toast('Eliminado'); };
@@ -642,7 +804,7 @@ function movAccounts() {
   const vals = C.accountValues(S);
   const blocks = Object.keys(BLOCKS);
   const show = a => !a.archived;
-  const line = a => { const v = vals[a.id]; const debt = a.type === 'credito'; return `<button class="item" data-acc="${esc(a.id)}"><span class="ic">${esc(initials(a.inst || a.name))}</span><span class="tx"><b>${esc(a.name)}${a.hidden ? ' <span class="pill">Oculta</span>' : ''}</b><span>${esc(ACC_TYPES[a.type])}${a.needsBal ? ' · <span class="warn">falta saldo</span>' : ''}</span></span><span class="amt">${debt ? (v.value < 0 ? M(v.value, 'neg') + '<small>por pagar</small>' : M(v.value)) : M(v.value)}${v.estimated ? '<small>estimado</small>' : ''}</span></button>`; };
+  const line = a => { const v = vals[a.id]; const debt = a.type === 'credito'; return `<button class="item" data-acc="${esc(a.id)}"><span class="ic">${esc(initials(a.inst || a.name))}</span><span class="tx"><b>${esc(a.name)}${a.hidden ? ' <span class="pill">Oculta</span>' : ''}</b><span>${esc(ACC_TYPES[a.type])}${a.block === 'negocio' && debt ? (C.delNegocio(a) ? ' · la paga el negocio' : ' · la pagas tú') : ''}${a.needsBal ? ' · <span class="warn">falta saldo</span>' : ''}</span></span><span class="amt">${debt ? (v.value < 0 ? M(v.value, 'neg') + '<small>por pagar</small>' : M(v.value)) : M(v.value)}${v.estimated ? '<small>estimado</small>' : ''}</span></button>`; };
   const archived = S.accounts.filter(a => a.archived);
   return blocks.map(b => { const list = S.accounts.filter(a => a.block === b && show(a)); const tot = list.reduce((x, a) => x + vals[a.id].value, 0); return `<div class="sec" style="margin-top:${b === 'cotidiano' ? 0 : 32}px"><h2>${BLOCKS[b]}<span class="lbl m">${esc(fmt(tot))}</span></h2><div class="list">${list.map(line).join('') || '<p class="note">Sin cuentas.</p>'}</div></div>`; }).join('')
     + `<div class="btns" style="margin-top:20px"><button class="btn sec2" id="addAcc">Agregar cuenta</button></div>
@@ -651,13 +813,15 @@ function movAccounts() {
 }
 // Estado de la tarjeta: corte, pago para no generar intereses y meses sin intereses
 function cardBlock(a) {
-  const c = C.cardStatus(S, a.id);
+  const c = C.cardStatus(S, a.id), g = C.pagoTarjeta(S, a.id);
   if (!c.known) return `<p class="note warn">Agrega el día de corte y el día límite de pago para calcular tu pago para no generar intereses. Deuda total registrada: ${M(c.debt)}.</p>`;
   return `<div class="sec" style="margin-top:4px"><h2 style="font-size:17px">Tu tarjeta</h2>
     <div class="kv"><span>Deuda total hoy</span>${M(c.debt)}</div>
     <div class="kv"><span>Saldo al corte (${esc(dShort(c.cut))})</span>${M(c.atCut)}</div>
     <div class="kv"><span>Pagos y reembolsos desde el corte</span>${M(c.paid)}</div>
-    <div class="kv total"><span>Falta para no generar intereses · vence ${esc(dShort(c.payDate))}</span>${M(c.toPay)}</div>
+    ${g.vencido ? `<div class="kv total"><span class="neg">Vencido desde el ${esc(dShort(g.vencido.since))}</span>${M(g.vencido.amt)}</div>` : ''}
+    ${(g.partes.length || g.vencido ? g.partes : [{ payDate: c.payDate, amt: 0 }]).map(p => `<div class="kv total"><span>Falta para no generar intereses · vence ${esc(dShort(p.payDate))}</span>${M(p.amt)}</div>`).join('')}
+    ${(a.ciclos || []).length ? `<p class="small">Fechas anteriores: corte ${a.ciclos.at(-1).cutDay}, pago ${a.ciclos.at(-1).payDay}, hasta el ${esc(dShort(a.ciclos.at(-1).hasta))}.</p>` : ''}
     <div class="kv"><span>Compras después del corte (próximo estado)</span>${M(c.periodCharges)}</div>
     <div class="kv"><span>Mensualidades MSI en el próximo corte</span>${M(c.msiNext)}</div>
     <div class="kv"><span>MSI de cortes posteriores</span>${M(c.msiLater)}</div>
@@ -675,11 +839,11 @@ function msiPrevSheet(accId) {
     <label class="field" style="margin-top:12px"><span>Descripción</span><input id="md" placeholder="Ej. Bicicleta"></label>
     <div class="row2"><label class="field"><span>Mensualidad</span><input id="mm" inputmode="decimal"></label><label class="field"><span>Mensualidades que faltan</span><input id="ml" inputmode="numeric"></label></div>
     <p class="err" id="me"></p><div class="btns"><button class="btn" id="ms">Agregar</button></div>`, sh => {
-    $$('[data-mx]', sh).forEach(b => b.onclick = () => { a.msiPrev = list.filter((_, i) => i !== +b.dataset.mx); closeSheet(); rerender(); });
+    $$('[data-mx]', sh).forEach(b => b.onclick = () => { const now = S.accounts.find(x => x.id === accId), l = now.msiPrev || [], k = l.findIndex(m => JSON.stringify(m) === JSON.stringify(list[+b.dataset.mx])); now.msiPrev = l.filter((_, i) => i !== k); closeSheet(); rerender(); });
     $('#ms', sh).onclick = () => {
       const m = { desc: $('#md', sh).value.trim() || 'Compra a meses', monthly: num($('#mm', sh).value), left: Math.round(num($('#ml', sh).value) || 0), since: todayStr() };
       if (!(m.monthly > 0) || !(m.left > 0)) return $('#me', sh).textContent = 'Escribe la mensualidad y cuántas faltan.';
-      a.msiPrev = [...list, m]; closeSheet(); rerender(); toast('Mensualidades agregadas');
+      const now = S.accounts.find(x => x.id === accId); now.msiPrev = [...(now.msiPrev || []), m]; closeSheet(); rerender(); toast('Mensualidades agregadas');
     };
   });
 }
@@ -696,7 +860,9 @@ function accSheet(a) {
     <div class="row2"><label class="field"><span>Institución</span><input id="ai" value="${esc(a.inst || '')}" placeholder="Banco o casa de bolsa"></label>
     <label class="field"><span>Tipo</span><select id="at">${Object.entries(ACC_TYPES).map(([k, l]) => `<option value="${k}" ${a.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <label class="field"><span>Bloque de dinero</span><select id="ab">${Object.entries(BLOCKS).map(([k, l]) => `<option value="${k}" ${a.block === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="field" id="apagw" hidden><span>¿Quién paga esta tarjeta?</span><select id="apaga"><option value="">Yo, con mi dinero</option><option value="negocio" ${a.paga === 'negocio' ? 'selected' : ''}>Solo el negocio</option></select><span class="small">Si la paga solo el negocio, su deuda y sus compras dejan de contar como tuyas, también en los meses anteriores.</span></label>
     <div id="acred" class="row2"><label class="field"><span>Día de corte</span><input id="acut" inputmode="numeric" value="${a.cutDay || ''}"></label><label class="field"><span>Día límite de pago</span><input id="apay" inputmode="numeric" value="${a.payDay || ''}"></label></div>
+    ${!isNew && a.cutDay && a.payDay ? '<label class="field" id="aciclo" hidden><span>¿Por qué cambian las fechas?</span><select id="acic"><option value="">Elige una</option><option value="banco">Mi banco las cambió</option><option value="corrige">Las había escrito mal</option></select></label>' : ''}
     <label class="field" id="astmtw"><span>Pago para no generar intereses de tu último estado de cuenta (si aún no lo pagas)</span><input id="astmt" inputmode="decimal" value="${a.stmt && a.cutDay && a.stmt.cut === C.lastCut(a, todayStr()) ? a.stmt.amt : ''}" placeholder="Lo ves en la app de tu banco"></label>
     <div id="arate"><div class="row2"><label class="field"><span>Tasa anual (%)</span><input id="ar" inputmode="decimal" value="${a.rate || ''}" placeholder="La ves en la app de tu banco"></label>
       <label class="field"><span>Tasa vigente desde</span><input id="ard" type="date" value="${esc(a.rateDate || '')}"></label></div>
@@ -722,12 +888,14 @@ function accSheet(a) {
     const msiB = $('#msiAdd', sh); if (msiB) msiB.onclick = () => msiPrevSheet(a.id);
     const spB = $('#asplit', sh); if (spB) spB.onclick = () => splitSheet(a.id);
     const arm = $('#arm', sh); if (arm) arm.onchange = () => { $('#arow', sh).hidden = !['aportacion', 'retiro'].includes(arm.value); };
-    const upd = () => { const t = $('#at', sh).value; $('#acred', sh).hidden = t !== 'credito'; const sw = $('#astmtw', sh); if (sw) sw.hidden = t !== 'credito'; $('#arate', sh).hidden = t !== 'ahorro'; const cw = $('#acapw', sh); if (cw) cw.hidden = !(t === 'ahorro' || t === 'inversion'); const l = $('#ablbl', sh); if (l) l.textContent = t === 'credito' ? 'Saldo por pagar hoy' : t === 'negocio' ? 'Capital aportado hasta hoy' : 'Saldo actual'; };
-    $('#at', sh).onchange = upd; upd();
+    const upd = () => { const t = $('#at', sh).value; $('#acred', sh).hidden = t !== 'credito'; $('#apagw', sh).hidden = t !== 'credito' || $('#ab', sh).value !== 'negocio'; const sw = $('#astmtw', sh); if (sw) sw.hidden = t !== 'credito'; $('#arate', sh).hidden = t !== 'ahorro'; const cw = $('#acapw', sh); if (cw) cw.hidden = !(t === 'ahorro' || t === 'inversion'); const l = $('#ablbl', sh); if (l) l.textContent = t === 'credito' ? 'Saldo por pagar hoy' : t === 'negocio' ? 'Capital aportado hasta hoy' : 'Saldo actual'; };
+    const cic = () => { const w = $('#aciclo', sh); if (w) w.hidden = $('#at', sh).value !== 'credito' || ((num($('#acut', sh).value) || null) === a.cutDay && (num($('#apay', sh).value) || null) === a.payDay); }; for (const k of ['#acut', '#apay']) if ($(k, sh)) $(k, sh).addEventListener('input', cic);
+    $('#at', sh).onchange = () => { upd(); cic(); }; $('#ab', sh).onchange = upd; upd();
     $('#as', sh).onclick = () => {
       const x = { name: $('#an', sh).value.trim(), inst: $('#ai', sh).value.trim(), type: $('#at', sh).value, block: $('#ab', sh).value };
       if (!x.name) return $('#ae', sh).textContent = 'Escribe un nombre.';
-      if (x.type === 'credito') { x.cutDay = num($('#acut', sh).value) || null; x.payDay = num($('#apay', sh).value) || null; const sv = num($('#astmt', sh)?.value); if (sv > 0 && x.cutDay) x.stmt = { amt: sv, cut: C.lastCut(x, todayStr()) }; else if ($('#astmt', sh)?.value === '') delete x.stmt; }
+      if (x.type === 'credito' && x.block === 'negocio' && $('#apaga', sh).value === 'negocio') x.paga = 'negocio'; else if (a.paga) x.paga = null;
+      if (x.type === 'credito') { x.cutDay = num($('#acut', sh).value) || null; x.payDay = num($('#apay', sh).value) || null; const sv = num($('#astmt', sh)?.value); if (sv > 0 && x.cutDay) x.stmt = { amt: sv }; else if ($('#astmt', sh)?.value === '') delete x.stmt; }
       if (x.type === 'ahorro') {
         const r = num($('#ar', sh).value), rd = $('#ard', sh).value;
         const tmp = { rate: a.rate, rateDate: a.rateDate, rateHist: a.rateHist ? a.rateHist.map(h => ({ ...h })) : undefined };
@@ -735,7 +903,7 @@ function accSheet(a) {
         Object.assign(x, { rate: tmp.rate ?? null, rateDate: tmp.rateDate || null, rateHist: tmp.rateHist || [], calc: $('#acalc', sh).value || null, rateOver: num($('#aover', sh).value), liq: $('#aliq', sh).value, maturity: $('#amat', sh).value || null, limit: num($('#alim', sh).value) || null, promo: $('#apromo', sh).value.trim() || null, req: $('#areq', sh).value.trim() || null });
       }
       if (isNew) {
-        const n = { ...x, id: uid() }; S.accounts.push(n);
+        if (x.stmt) x.stmt.cut = C.lastCut(x, todayStr()); const n = { ...x, id: uid() }; S.accounts.push(n);
         let o = num($('#aopen', sh).value);
         if (o) {
           if (x.type === 'credito') o = -Math.abs(o);
@@ -751,7 +919,10 @@ function accSheet(a) {
           }
         }
       } else {
-        const t = S.accounts.find(y => y.id === a.id);
+        const t = S.accounts.find(y => y.id === a.id), pide = $('#aa', sh).checked;
+        if (pide && !t.archived && t.type === 'credito' && C.balances(S)[t.id] < -.01) return $('#ae', sh).textContent = `Todavía debes ${fmt(-C.balances(S)[t.id])} en esta tarjeta. Registra el pago antes de archivarla.`;
+        const cw = $('#aciclo', sh), motivo = cw && !cw.hidden ? $('#acic', sh).value : 'corrige'; if (!motivo) return $('#ae', sh).textContent = 'Indica por qué cambian las fechas.';
+        if (t.type === 'credito' && x.type === 'credito') C.cambiaFechas(S, t.id, x.cutDay, x.payDay, todayStr(), motivo === 'corrige'); if (x.stmt) x.stmt.cut = C.lastCut(t, todayStr());
         Object.assign(t, x, { hidden: $('#ah', sh).checked, archived: $('#aa', sh).checked });
         const rv = $('#arec', sh).value.trim();
         if (rv !== '' && !t.needsBal && num(rv) != null && r2((t.type === 'credito' ? -Math.abs(num(rv)) : num(rv)) - C.balances(S)[t.id]) === 0) C.confirmBalance(S, t.id, t.type === 'credito' ? -Math.abs(num(rv)) : num(rv));
@@ -793,18 +964,21 @@ function accSheet(a) {
 function txSheet(t, preText = '', preset = null, opts = {}) {
   if (t?.kind === 'posicion' || preset?.kind === 'posicion') return posInitSheet(t);
   if ((t && C.isUsdOp(t)) || preset?.cur === 'USD') return usdSheet(t, preset);
-  const isNew = !t;
+  const isNew = !t, abierto = t ? JSON.parse(JSON.stringify(t)) : null;
   let f = t ? { ...t } : { kind: 'gasto', amt: null, acc: S.settings.defaultAcc || S.accounts.find(a => a.type === 'debito')?.id, cat: 'Comida', date: todayStr(), desc: '', ...(preset || {}) };
   let usedText = false, dupOk = false;
   openSheet(isNew ? 'Registrar' : KIND_LABEL[f.kind], `
     ${isNew ? `<label class="field"><input id="nl" placeholder="Ej. gasté 350 en comida con débito" autocomplete="off" enterkeyhint="done" value="${esc(preText || '')}" aria-label="Describe el movimiento"></label><p class="small" id="nlh" style="margin:-6px 0 12px">Escribe como hablas y reviso los campos por ti.</p>` : ''}
-    <div id="tf"></div>
+    <div id="tf"></div><div id="dt"></div>
     <p class="err" id="te"></p>
     <div class="btns"><button class="btn" id="ts">${isNew ? 'Guardar' : 'Guardar cambios'}</button>${isNew ? '' : '<button class="btn danger" id="td">Eliminar movimiento</button>'}</div>
     ${!isNew && t.hist?.length ? `<details class="more"><summary>Historial (${t.hist.length} cambio${t.hist.length > 1 ? 's' : ''})</summary>${t.hist.map(h => `<p class="small">${esc(new Date(h.at).toLocaleString('es-MX'))}: antes ${esc(fmt(h.before.amt))}, ${esc(h.before.cat || KIND_LABEL[h.before.kind])}, ${esc(h.before.date)}</p>`).join('')}</details>` : ''}`, sh => {
-    const tf = $('#tf', sh);
+    const tf = $('#tf', sh), DT = REG.detalles($('#dt', sh), { f: () => f, lee: () => read(), dibuja: () => draw(), id: isNew ? null : t.id }); if (opts.detalles) DT.abre();
     const kinds = [['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['transfer', 'Transferencia']];
     const more = ['rendimiento', 'reembolso', 'compra', 'venta', 'dividendo', 'ajuste'];
+    // Sin marca, la app lo deduce por la categoría y tu historial; solo se guarda si tú lo cambias
+    const isOnce = () => f.once ?? (isNew || f.cat !== t.cat ? !f.recur && !C.STEADY_CATS.includes(f.cat) : C.extraIncome(S).has(t.id));
+    const porDev = () => { const l = C.porDevolver(S, f.acc, f.date || todayStr(), isNew ? null : t.id), i = l.findIndex(x => x.t.id === f.de); const q = f.de && i < 0 && S.tx.find(x => x.id === f.de && !x.del && x.acc === f.acc); return [...(i >= 20 ? [l[i]] : q ? [{ t: q, queda: 0 }] : []), ...l.slice(0, 20)]; };
     const draw = () => {
       const k = f.kind, inv = k === 'compra' || k === 'venta' || k === 'dividendo';
       const cats = k === 'ingreso' ? INCOME_CATS : expCats();
@@ -821,22 +995,29 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
         <label class="field"><span>Tipo de transferencia</span><select id="fsub">${Object.entries(TRANSFER_SUBS).map(([v, l]) => `<option value="${v}" ${(f.sub || autoSub) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label><p class="small" id="fsubh" style="margin:-6px 0 12px"></p>`
       : `<label class="field"><span>${k === 'ingreso' || k === 'rendimiento' || k === 'reembolso' || k === 'dividendo' || k === 'venta' ? 'Cuenta donde entró' : 'Cuenta'}</span><select id="facc">${accOptions(f.acc, a => !inv || a.type === 'inversion')}</select></label>`}
       ${k === 'gasto' && acc(f.acc)?.type === 'credito' ? `<label class="field"><span>Meses sin intereses</span><select id="fmsi"><option value="">No, de contado</option>${[3, 6, 9, 12, 18, 24].map(n => `<option value="${n}" ${f.msi === n ? 'selected' : ''}>${n} meses</option>`).join('')}</select></label>` : ''}
-      ${k === 'gasto' || k === 'ingreso' || k === 'reembolso' ? `<label class="field"><span>Categoría</span><select id="fcat">${cats.map(c => `<option ${c === f.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : ''}
+      ${k === 'reembolso' && acc(f.acc)?.type === 'credito' ? (l => `<label class="field"><span>¿De qué compra?</span><select id="fde"><option value="">No sé o no está</option>${l.map(({ t: q, queda }) => `<option value="${esc(q.id)}" ${f.de === q.id ? 'selected' : ''}>${esc(q.desc || q.cat)} · ${fmt(queda)} · ${esc(dShort(q.date))}${q.msi > 1 ? ` · ${q.msi} meses` : ''}</option>`).join('')}</select></label><p class="small" style="margin:-6px 0 12px">Si fue a meses, elegirla cancela las mensualidades que faltan.</p>`)(porDev()) : ''}
+      ${C.delNegocio(acc(f.acc)) && ['gasto', 'ingreso', 'reembolso'].includes(k) ? `<p class="small" style="margin:-6px 0 12px">Es de tu negocio: no cuenta como ${k === 'ingreso' ? 'ingreso tuyo. Lo que te pagas, regístralo en tu cuenta personal' : 'gasto tuyo'}.</p>` : ''}
+      ${k === 'gasto' || k === 'ingreso' || k === 'reembolso' ? `<label class="field"><span>Categoría</span><select id="fcat">${catOps(cats, f.cat)}</select></label>` : ''}
+      ${k === 'ingreso' ? `<label class="field"><span>¿Es un ingreso que se repite?</span><select id="fonce"><option value="no">Sí, como un sueldo</option><option value="si" ${isOnce() ? 'selected' : ''}>No: bono, regalo, venta…</option></select></label>` : ''}
       <div class="row2"><label class="field"><span>Fecha</span><input id="fd" type="date" value="${esc(f.date)}" max="${C.addDays(todayStr(), 366)}"></label><label class="field"><span>Nota</span><input id="fds" value="${esc(f.desc || '')}" placeholder="Opcional"></label></div>`;
-      $$('[data-kind]', tf).forEach(b => b.onclick = () => { read(); f.kind = b.dataset.kind; draw(); });
+      $$('[data-kind]', tf).forEach(b => b.onclick = () => { read(); DT.toma(); f.kind = b.dataset.kind; draw(); });
       $('#kmore', tf).onchange = e => { if (e.target.value) { read(); f.kind = e.target.value; draw(); } };
       const px = () => { const el = $('#fpx', tf); if (!el) return; const q = num($('#fq', tf)?.value), a = num($('#fa', tf).value); el.textContent = q > 0 && a > 0 ? `Precio por título: ${fmt(a / q)}` : ''; };
       ['#fq', '#fa'].forEach(s => { const el = $(s, tf); if (el) el.addEventListener('input', px); }); px();
-      const sh2 = () => { const el = $('#fsubh', tf); if (!el) return; const s = $('#fsub', tf).value; const p = C.patrimony(S); el.innerHTML = s === 'retiro_rend' ? (p.histUnknown ? 'Como tu capital original es desconocido, aún no se puede saber cuánto es rendimiento.' : `Puedes retirar hasta ${M(p.withdrawable)} sin tocar lo que aportaste.`) : s === 'pago_tarjeta' ? 'No es un gasto nuevo: tus compras ya se registraron.' : ''; };
-      const fa = $('#facc', tf); if (fa && f.kind === 'gasto') fa.addEventListener('change', () => { read(); draw(); });
+      const sh2 = () => { const el = $('#fsubh', tf); if (!el) return; const s = $('#fsub', tf).value; const w = s === 'retiro_rend' ? W3.distributable() : null; el.innerHTML = w ? (w.available == null ? esc(w.missing[0]) : `Puedes retirar hasta ${M(r2(w.available + w.reserved.left - w.reserveShort))} sin tocar el dinero que proteges.`) : s === 'pago_tarjeta' ? 'No es un gasto nuevo: tus compras ya se registraron.' : ''; };
+      const fde = $('#fde', tf); if (fde) fde.onchange = () => { read(); const x = porDev().find(x => x.t.id === f.de); if (x) { f.cat = x.t.cat; if (!(f.amt > 0)) f.amt = x.queda; } draw(); };
+      const fa = $('#facc', tf); if (fa && ['gasto', 'ingreso', 'reembolso'].includes(f.kind)) fa.addEventListener('change', () => { read(); draw(); });
       ['#facc', '#fto'].forEach(s => { const el = $(s, tf); if (el && f.kind === 'transfer') el.addEventListener('change', () => { const sub = suggestSub($('#facc', tf).value, $('#fto', tf).value); $('#fsub', tf).value = sub; sh2(); }); });
+      const fo = $('#fonce', tf); if (fo) { fo.onchange = () => { f.once = fo.value === 'si'; }; $('#fcat', tf).addEventListener('change', () => { if (f.once == null) { read(); fo.value = isOnce() ? 'si' : 'no'; } }); }
       const fs = $('#fsub', tf); if (fs) { fs.onchange = sh2; sh2(); }
+      DT.pinta();
     };
     const read = () => {
       const v = id => $(id, tf)?.value;
       f.amt = num(v('#fa')); f.acc = v('#facc') || f.acc; f.date = v('#fd') || f.date; f.desc = (v('#fds') ?? f.desc ?? '').trim();
       if ($('#fcat', tf)) f.cat = v('#fcat');
       if ($('#fmsi', tf)) { const m = +v('#fmsi'); if (m > 1) f.msi = m; else delete f.msi; } else delete f.msi;
+      if ($('#fde', tf)) { if (v('#fde')) f.de = v('#fde'); else delete f.de; } else if (f.de && (isNew || t.kind === 'reembolso' || f.kind === 'reembolso') && !(f.kind === 'reembolso' && acc(f.acc)?.type === 'credito')) delete f.de;
       if (f.kind === 'transfer') { f.to = v('#fto'); f.sub = v('#fsub'); } else { delete f.to; delete f.sub; }
       if ($('#ftk', tf)) f.ticker = (v('#ftk') || '').trim().toUpperCase();
       if ($('#fq', tf)) f.qty = num(v('#fq'));
@@ -852,29 +1033,43 @@ function txSheet(t, preText = '', preset = null, opts = {}) {
       setTimeout(() => nl.focus(), 60);
     }
     $('#ts', sh).onclick = () => {
-      read();
+      read(); DT.toma();
       const x = { ...f };
       if (x.kind !== 'compra' && x.kind !== 'venta') { delete x.fee; if (x.kind !== 'dividendo') { delete x.ticker; delete x.qty; } }
       if (x.kind === 'compra' || x.kind === 'venta') { if (x.qty > 0 && x.amt > 0) x.price = r2(x.amt / x.qty); }
       if (!['gasto', 'ingreso', 'reembolso'].includes(x.kind)) delete x.cat;
+      if (x.kind !== 'ingreso') delete x.once;
+      if (x.kind !== 'gasto') for (const k of ['tipo', 'ess', 'via']) if (k in x) x[k] = undefined;
+      if (x.kind !== 'gasto' || !x.recur) delete x.due;
       if (x.kind === 'transfer' && !x.sub) x.sub = suggestSub(x.acc, x.to);
       const errs = C.validateTx(S, x);
       if (errs.length) return $('#te', sh).textContent = errs[0];
-      if (isNew && !dupOk && C.isDuplicate(S, x)) { dupOk = true; $('#te', sh).textContent = 'Ya hay un movimiento igual ese día. Toca Guardar otra vez si no es duplicado.'; return; }
-      if (x.kind === 'transfer' && x.sub === 'retiro_rend' && x.amt > C.patrimony(S).withdrawable + 0.01 && !dupOk) { dupOk = true; $('#te', sh).textContent = `Ese monto es mayor a tus rendimientos disponibles (${fmt(C.patrimony(S).withdrawable)}): una parte sería capital. Toca Guardar otra vez para confirmar.`; return; }
+      if (isNew && !opts.guarda && !dupOk && C.isDuplicate(S, x)) { dupOk = true; $('#te', sh).textContent = 'Ya hay un movimiento igual ese día. Toca Guardar otra vez si no es duplicado.'; return; }
+      if (isNew && x.kind === 'transfer' && x.sub === 'retiro_rend') {
+        const c = W3.withdrawInfo(x);
+        if (c.touches > 0 && !dupOk) { dupOk = true; $('#te', sh).textContent = (c.undetermined ? 'Aún no se sabe cuánto es rendimiento: podría ser capital.' : `${fmt(c.touches)} de ese monto saldrían del dinero que proteges.`) + ' Toca Guardar otra vez para confirmar.'; return; }
+        if (c.over > 0 && !dupOk) { dupOk = true; $('#te', sh).textContent = `${fmt(c.over)} de ese monto ya están apartados para emergencias, compromisos u oportunidades. Toca Guardar otra vez para confirmar.`; return; }
+        if (c.fromReserve > 0) x.fromReserve = c.fromReserve;
+      }
       if (isNew) {
-        const saved = C.addTx(S, x);
+        // Un pago que deja un resto nuevo: se pregunta si ese era el total
+        const rest = () => { if (!x.recur || x.kind !== 'gasto') return []; const m = C.matchRecurring(S, todayStr(), C.addDays(todayStr(), 31)); return [...m.late, ...m.pending].filter(p => p.r.id === x.recur && p.full); }, had = new Set(rest().map(p => p.date + p.amt));
+        const hecho = opts.guarda?.(x); if (hecho?.errs?.length) return $('#te', sh).textContent = hecho.errs[0]; const saved = hecho ? hecho.tx : C.addTx(S, x);
         if (usedText && (x.kind === 'gasto') && x.desc) learn(S, x.desc, x.cat, x.acc);
         opts.onSaved?.(saved);
         closeSheet(); rerender();
-        toast(`${KIND_LABEL[x.kind]} de ${fmt(x.amt)} guardado`, () => { C.deleteTx(S, saved.id); rerender(); });
+        const p = rest().find(p => !had.has(p.date + p.amt)); if (p) restSheet(p, x.amt);
+        else toast(`${KIND_LABEL[x.kind]} de ${fmt(x.amt)} guardado`, () => { opts.onUndo ? opts.onUndo() : C.deleteTx(S, saved.id); rerender(); });
       } else {
-        C.updateTx(S, t.id, x);
-        closeSheet(); rerender(); toast('Cambios guardados');
+        // Lo que no tocaste no se regresa: si otro dispositivo lo cambió con esta hoja abierta, queda lo suyo
+        const ya = S.tx.find(q => q.id === t.id), g = v => JSON.stringify(v === '' || v == null ? null : v); if (ya) { for (const k of new Set([...Object.keys(ya), ...Object.keys(abierto)])) if (!['id', 'hist', 'ts', 'upd', 'del', 'price'].includes(k) && g(x[k]) === g(abierto[k]) && g(ya[k]) !== g(abierto[k])) x[k] = ya[k]; if (['compra', 'venta'].includes(x.kind) && x.qty > 0 && x.amt > 0) x.price = r2(x.amt / x.qty); const e2 = C.validateTx(S, x); if (e2.length) return $('#te', sh).textContent = `Otro dispositivo cambió este movimiento. ${e2[0]}`; }
+        for (const k of Object.keys(abierto)) if (!(k in x) && !['id', 'hist', 'ts', 'upd', 'del'].includes(k)) x[k] = undefined;
+        const ok = C.updateTx(S, t.id, x); if (ok?.del) C.restoreTx(S, t.id); // otro dispositivo lo borró mientras lo editabas: manda tu edición
+        closeSheet(); rerender(); toast(ok ? 'Cambios guardados' : 'Ese movimiento ya no existe: otro dispositivo restauró una copia. Regístralo de nuevo.');
       }
     };
     const del = $('#td', sh);
-    if (del) del.onclick = () => { C.deleteTx(S, t.id); closeSheet(); rerender(); toast('Movimiento eliminado', () => { C.restoreTx(S, t.id); rerender(); }); };
+    if (del) del.onclick = () => { const no = C.alBorrar(S, t.id); if (no.length) return $('#te', sh).textContent = no[0]; C.deleteTx(S, t.id); closeSheet(); rerender(); toast('Movimiento eliminado', () => { C.restoreTx(S, t.id); rerender(); }); };
   });
 }
 function suggestSub(from, to) {
@@ -912,7 +1107,9 @@ function parseAnyDate(s) {
 }
 function importCSV(file) {
   const rd = new FileReader();
-  rd.onload = () => {
+  rd.onload = async () => {
+    // Antes de comparar, trae lo que registraste en tu otro dispositivo: así no se importa dos veces
+    if (syncCfg() && navigator.onLine) { toast('Trayendo lo de tu otro dispositivo…'); if (!await Promise.race([syncNow().catch(() => false), new Promise(k => setTimeout(() => k(false), 15000))])) toast('No pude sincronizar antes. Si algo queda doble, Norte te preguntará.'); }
     const rows = csvRows(String(rd.result));
     if (rows.length < 2) return toast('El archivo está vacío.');
     const h = rows[0].map(x => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim());
@@ -930,22 +1127,24 @@ function importCSV(file) {
       <label class="field" style="margin-top:14px"><span>¿De qué cuenta es?</span><select id="ia">${accOptions(S.settings.defaultAcc)}</select></label>
       <label class="field" id="ipfw"><span>Los pagos a esta tarjeta los haces desde</span><select id="ipf"><option value="">Preguntarme cada uno</option>${debits.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label>
       <label class="toggle"><span>Los cargos aparecen como positivos</span><input type="checkbox" class="sw" id="ipos"></label>
-      <p class="small" style="margin:10px 0">Los pagos de tarjeta y traspasos no se cuentan como ingreso ni gasto. Lo que no sea claro (por ejemplo, un depósito que puede ser una transferencia tuya) queda en Inicio → Por revisar. Lo que ya registraste no se duplica.</p>
-      <p class="small" id="iprev"></p>
+      <p class="small" style="margin:10px 0">Los pagos de tarjeta y traspasos no se cuentan como ingreso ni gasto. Lo que no sea claro (por ejemplo, un depósito que puede ser una transferencia tuya) queda en Inicio, por confirmar. Lo que ya registraste no se duplica.</p>
+      <p class="small" id="iprev"></p><div id="imat"></div>
       <div class="btns"><button class="btn" id="ig">Importar</button></div>`, sh => {
-      const opts = () => ({ a: $('#ia', sh).value, inv: $('#ipos', sh).checked, payFrom: $('#ipf', sh).value || null });
-      const plan = () => { const o = opts(); return Importer.planImport(S, o.a, parsed.map(p => ({ ...p, v: o.inv ? -p.v : p.v })), { payFrom: o.payFrom }); };
+      const other = new Set(), opts = () => ({ a: $('#ia', sh).value, inv: $('#ipos', sh).checked, payFrom: $('#ipf', sh).value || null });
+      const plan = () => { const o = opts(); return Importer.planImport(S, o.a, parsed.map(p => ({ ...p, v: o.inv ? -p.v : p.v })), { payFrom: o.payFrom, other }); };
       const preview = () => {
         $('#ipfw', sh).hidden = acc($('#ia', sh).value)?.type !== 'credito';
-        const p = plan(); $('#iprev', sh).textContent = `Se registrarán ${p.add.length}, quedarán ${p.review.length} por revisar y se omitirán ${p.dups} ya registrados.`;
+        const p = plan(); $('#iprev', sh).textContent = `Se registrarán ${p.add.length}, quedarán ${p.review.length} por revisar y se omitirán ${p.dups} ya registrados.${p.cambios.map(x => ` ${x.desc} (${M(Math.abs(x.v))}, ${dShort(x.date)}) estaba unido a tu compra en ${x.tuyo}: se registra aparte, porque ya llegó el cargo de ${x.tuyo}.`).join('')}`;
+        // Lo que se parece a algo registrado sin ser idéntico: se enseña con qué se emparejó, y puedes decir que es otro
+        $('#imat', sh).innerHTML = p.matched.length || other.size ? `<details${other.size ? ' open' : ''}><summary>${p.matched.length} se parecen a algo que ya registraste. Revísalos</summary>${[...p.matched, ...[...other].map(i => ({ row: i, date: parsed[i].date, desc: parsed[i].desc, v: parsed[i].v, new: true }))].sort((a, b) => a.row - b.row).map(m => `<label class="toggle"><span>${esc(m.desc || 'Sin descripción')} · ${M(Math.abs(m.v))}<br><small class="small">${dShort(m.date)}${m.new ? ' · se registrará como otro' : ` · es ${esc(m.with.desc || 'el tuyo')} del ${dShort(m.with.date)}`}</small></span><input type="checkbox" class="sw" data-same="${m.row}" aria-label="Ya lo tenía" ${m.new ? '' : 'checked'}></label>`).join('')}</details>` : '';
+        $$('[data-same]', sh).forEach(b => b.onchange = () => { b.checked ? other.delete(+b.dataset.same) : other.add(+b.dataset.same); preview(); });
       };
-      ['#ia', '#ipos', '#ipf'].forEach(q => $(q, sh).onchange = preview); preview();
+      ['#ia', '#ipos', '#ipf'].forEach(q => $(q, sh).onchange = () => { other.clear(); preview(); }); preview();
       $('#ig', sh).onclick = () => {
         const p = plan();
         const ids = Importer.applyImport(S, p);
-        const revIds = p.review.map(r => r.id);
         closeSheet(); rerender();
-        toast(`${ids.length} importados${p.review.length ? `, ${p.review.length} por revisar` : ''}${p.dups ? `, ${p.dups} ya registrados` : ''}`, ids.length || revIds.length ? () => { ids.forEach(id => C.deleteTx(S, id)); revIds.forEach(id => Inbox.dismissReview(S, id)); rerender(); } : null);
+        toast(`${ids.length} importados${p.review.length ? `, ${p.review.length} por revisar` : ''}${p.dups ? `, ${p.dups} ya registrados` : ''}`, ids.length || p.review.length ? () => { Importer.undoImport(S, p, ids); rerender(); } : null);
       };
     });
   };
@@ -954,8 +1153,9 @@ function importCSV(file) {
 async function shareFile(name, type, content) {
   const blob = new Blob([content], { type });
   const file = new File([blob], name, { type });
-  try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+  try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: name }); return true; } } catch (e) { if (e.name === 'AbortError') return false; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  return true;
 }
 function exportCSV() {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -978,17 +1178,17 @@ function vInv() {
   const ff = fuel ? C.liveTx(S).filter(t => t.kind === 'transfer' && (t.to === fuel.id || t.acc === fuel.id)) : [];
   const fsum = k => r2(ff.filter(t => t.sub === k).reduce((x, t) => x + t.amt, 0));
   const infl = S.settings.infl;
+  const twin = x => h.some(y => y !== x && y.ticker === x.ticker); // la misma inversión en otra casa
   const totalPos = h.reduce((x, y) => x + (y.qty ? (y.value ?? y.cost) : 0), 0);
   const retPct = p.netContrib > 0 ? p.returns / p.netContrib : null;
   const bd = C.patrimonyBreakdown(S, d);
   const splitAcc = S.accounts.find(a => a.type === 'inversion' && !a.archived && (C.balances(S)[a.id] || 0) > 0 && !h.some(x => x.acc === a.id && x.qty > 0) && C.liveTx(S).some(t => t.acc === a.id && t.kind === 'ajuste' && t.sub === 'inicial'));
   return `<div class="top"><span></span>${privBtn()}</div><h1 class="title">Inversiones</h1>
   <div class="lbl">Capital patrimonial</div><div class="big">${M(p.value)}</div>
-  <div class="hero"><div class="row">
-    <div><span class="lbl">${p.histUnknown ? 'Saldo al empezar + aportaciones' : 'Aportado'}</span><b>${M(p.histUnknown ? r2(bd.start + bd.newContrib) : p.netContrib)}</b></div>
-    <div><span class="lbl">${p.histUnknown ? 'Generado desde que usas la app' : 'Rendimiento'}</span><b>${SM(p.histUnknown ? bd.generated : p.returns)} <span class="small">${p.histUnknown ? '' : pctS(retPct)}</span></b></div>
-    <div><span class="lbl">Retirable sin tocar tu capital</span><b>${bd.withdrawable == null ? '<span class="small mut">Pendiente de determinar</span>' : `${M(bd.withdrawable)} <span class="small">· hoy ${esc(fmt(bd.withdrawableNow))}</span>`}</b></div></div></div>
-  ${p.histUnknown ? `<p class="note warn" style="margin-top:10px">Rendimiento histórico desconocido: falta el capital que aportaste a ${esc(S.accounts.filter(a => a.capUnknown && a.block === 'patrimonio').map(a => a.name).join(', ') || 'alguna cuenta')}${Object.values(C.holdings(S)).some(x => x.costPending && x.qty) ? ' o el costo de alguna posición' : ''}. Lo puedes agregar después en la cuenta o la posición.</p>` : ''}
+  ${W3.panel()}
+  <div class="btns" style="margin-top:14px"><button class="btn sec2" data-dx="simular">Simular una decisión</button></div>
+  ${C.huecos(S).length ? `<div class="sec" id="sinCuadrar"><h2>Operaciones que no cuadran</h2><p class="note warn">${p.sinCompra ? `Tu patrimonio incluye ${M(p.sinCompra)} de operaciones que no cuadran. No se cuentan como ganancia. ` : ''}Puede faltar una compra o un depósito, tener otra fecha, estar en otra casa de bolsa o repetirse la venta. Ábrela y corrígela: la app no cambia nada sola.</p><div class="list">${C.huecos(S).map(x => S.tx.find(t => t.id === x.id)).filter((t, i, l) => t && l.indexOf(t) === i).map(txLine).join('')}</div>${C.huecos(S).filter(x => x.tipo === 'repetida').map(x => `<button class="link" data-dos="${esc(x.id)}">Las dos ${x.kind === 'cambio' ? 'conversiones de dólares' : `ventas de ${esc(x.ticker)}`} del ${esc(dShort(x.date))} son distintas</button>`).join('')}</div>` : ''}
+  ${p.histUnknown && !p.sinCompra ? `<p class="note warn" style="margin-top:10px">Rendimiento histórico desconocido: falta el capital que aportaste a ${esc(S.accounts.filter(a => a.capUnknown && a.block === 'patrimonio').map(a => a.name).join(', ') || 'alguna cuenta')}${Object.values(C.holdings(S)).some(x => x.costPending && x.qty) ? ' o el costo de alguna posición' : ''}. Lo puedes agregar después en la cuenta o la posición.</p>` : ''}
   <details class="more"><summary>Cómo se compone</summary>
     <div class="kv"><span>Saldo al empezar a usar la app</span>${M(bd.start)}</div>
     <div class="kv"><span>· Capital aportado conocido</span>${M(bd.capKnown)}</div>
@@ -996,26 +1196,27 @@ function vInv() {
     ${bd.capUnknown.length ? `<div class="kv"><span>· Capital y rendimientos anteriores desconocidos</span><span class="mut">${esc(bd.capUnknown.join(', '))}</span></div>` : ''}
     <div class="kv"><span>Aportaciones nuevas (neto de retiros de capital)</span>${M(bd.newContrib)}</div>
     <div class="kv total"><span>Generado desde que usas la app</span>${SM(bd.generated)}</div>
+    ${p.histUnknown ? '' : `<div class="kv"><span>Rendimiento total sobre lo aportado</span><span>${SM(p.returns)} ${pctS(retPct)}</span></div>`}
     <div class="kv"><span>· Intereses</span>${SM(bd.interest)}</div>
     <div class="kv"><span>· Dividendos</span>${SM(bd.dividends)}</div>
     <div class="kv"><span>· Cambio de precio de tus inversiones</span>${SM(bd.assetEffect)}</div>
     <div class="kv"><span>· Efecto del tipo de cambio</span>${SM(bd.fxEffect)}</div>
-    <div class="kv"><span>Ganancias realizadas en ventas (costo promedio)</span>${SM(p.realized)}</div>
+    <div class="kv"><span>Ganancias ya cobradas en ventas (costo promedio)</span>${SM(p.realized)}</div>
     <div class="kv"><span>Rendimientos retirados o gastados</span>${M(-bd.retired)}</div>
     <div class="kv"><span>Rendimientos reinvertidos</span>${SM(bd.reinvested)}</div>
-    <p class="edu">"Retirable sin tocar tu capital" es lo que vale tu patrimonio por encima de lo que aportaste, ya con pérdidas y retiros anteriores. "Hoy" es la parte en efectivo o con disponibilidad inmediata; vender posiciones puede tardar días y causar comisiones o impuestos. Si tu capital original es desconocido, queda pendiente de determinar.</p>
+    <p class="edu">Cuánto de esto puedes usar sin tocar tu capital está en "Disponible para disfrutar".</p>
   </details>
 
   <div class="btns" style="margin-top:12px">${splitAcc ? `<button class="btn" id="split" data-a="${esc(splitAcc.id)}">Desglosar saldo de ${esc(splitAcc.name)}</button>` : ''}<button class="btn sec2" id="recon">Conciliar cuentas</button></div>
   <div class="sec"><h2>Dónde está</h2><div class="bars">${pAcc.map(a => { const v = vals[a.id].value; return `<div class="bar"><div class="t"><span>${esc(a.name)} <span class="small">· ${esc(liq(a))}</span></span><span>${M(v)} · ${p.value ? Math.round(v / p.value * 100) : 0}%</span></div><div class="tr"><div class="f" style="width:${p.value ? Math.max(0, v / p.value * 100).toFixed(1) : 0}%"></div></div></div>`; }).join('')}</div></div>
 
-  ${savAcc.length ? `<div class="sec"><h2>Ahorro con rendimiento</h2>${savAcc.map(a => { const b = C.balances(S)[a.id]; const y = C.savingsYield(b, a.rate); const real = a.rate && infl ? ((1 + a.rate / 100) / (1 + infl.pct / 100) - 1) * 100 : null; return `<button class="item wrap" data-caj="${esc(a.id)}" style="align-items:flex-start"><span class="tx"><b>${esc(a.name)} <span class="small">${esc(BLOCKS[a.block])}</span></b><span>${a.rate ? `Tasa ${a.rate}% anual · vigente desde ${esc(dShort(a.rateDate || todayStr()))}` : 'Sin tasa registrada · toca para agregarla'}</span><span>${esc([a.liq === 'congelada' ? `Congelada${a.maturity ? ' hasta ' + dShort(a.maturity) : ''}` : 'Disponible al momento', a.limit ? `límite ${fmt(a.limit)}` : '', a.promo || '', a.req ? 'Requisito: ' + a.req : ''].filter(Boolean).join(' · '))}</span>${y ? `<span>Te genera ~${esc(fmt(y.daily))} al día · ~${esc(fmt(y.monthly))} al mes${real != null ? ` · rendimiento real ${real.toFixed(1)}%` : ''}</span>` : ''}${(() => { const e = C.savingsEstimate(S, a.id); if (!e) return ''; return `<span>Confirmado ${esc(fmt(e.confirmed.amt))} el ${esc(dShort(e.confirmed.date))}${e.confirmed.auto ? ' (saldo inicial)' : ''}</span>${e.method ? `<span>Estimado pendiente de confirmar: +${esc(fmt(e.pending))}${e.partial ? ' (parcial)' : ''} · proyectado ${esc(fmt(e.projected))}</span>` : '<span>Sin estimación: indica cómo calcula tu banco los rendimientos</span>'}<span>Rendimientos registrados: ${esc(fmt(e.realTotal))}${e.method ? ` · acumulados con estimado: ${esc(fmt(e.accumulated))}` : ''}</span>`; })()}</span><span class="amt">${M(b)}</span></button>`; }).join('')}
+  ${savAcc.length ? `<div class="sec"><h2>Ahorro con rendimiento</h2>${savAcc.map(a => { const b = C.balances(S)[a.id]; const y = C.savingsYield(b, a.rate, a.limit, a.rateOver); const real = y && infl ? ((1 + y.yearly / b) / (1 + infl.pct / 100) - 1) * 100 : null; return `<button class="item wrap" data-caj="${esc(a.id)}" style="align-items:flex-start"><span class="tx"><b>${esc(a.name)} <span class="small">${esc(BLOCKS[a.block])}</span></b><span>${a.rate ? `Tasa ${a.rate}% anual · vigente desde ${esc(dShort(a.rateDate || todayStr()))}` : 'Sin tasa registrada · toca para agregarla'}</span><span>${esc([a.liq === 'congelada' ? `Congelada${a.maturity ? ' hasta ' + dShort(a.maturity) : ''}` : 'Disponible al momento', a.limit ? `límite ${fmt(a.limit)}` : '', a.promo || '', a.req ? 'Requisito: ' + a.req : ''].filter(Boolean).join(' · '))}</span>${y ? `<span>Te genera ~${esc(fmt(y.daily))} al día · ~${esc(fmt(y.monthly))} al mes${real != null ? ` · rendimiento real ${real.toFixed(1)}%` : ''}</span>` : ''}${(() => { const e = C.savingsEstimate(S, a.id); if (!e) return ''; return `<span>Confirmado ${esc(fmt(e.confirmed.amt))} el ${esc(dShort(e.confirmed.date))}${e.confirmed.auto ? ' (saldo inicial)' : ''}</span>${e.method ? `<span>Estimado pendiente de confirmar: +${esc(fmt(e.pending))}${e.partial ? ' (parcial)' : ''} · proyectado ${esc(fmt(e.projected))}</span>` : '<span>Sin estimación: indica cómo calcula tu banco los rendimientos</span>'}<span>Rendimientos registrados: ${esc(fmt(e.realTotal))}${e.method ? ` · acumulados con estimado: ${esc(fmt(e.accumulated))}` : ''}</span>`; })()}</span><span class="amt">${M(b)}</span></button>`; }).join('')}
     <p class="small" style="margin-top:10px">Estimaciones antes de impuestos con la tasa que registraste. Verifica la tasa, los límites y la protección de tus depósitos en la app de tu banco: pueden cambiar.</p>
-    <button class="btn sec2" id="cajc" style="margin-top:10px">Comparar opciones de ahorro</button>
+    <button class="btn sec2" id="cajc" style="margin-top:10px">Comparar instrumentos</button>
     <button class="link" id="infl">${infl ? `Inflación anual usada: ${infl.pct}% (${esc(dShort(infl.date))}) · cambiar` : 'Agregar inflación anual para ver tu rendimiento real'}</button></div>` : ''}
 
   <div class="sec"><h2>Portafolio <button id="prices">Actualizar precios</button></h2>
-    ${h.length ? `<div class="list">${h.map(x => `<button class="item" data-pos="${esc(x.ticker)}"><span class="ic">${esc(x.ticker.slice(0, 4))}</span><span class="tx"><b>${esc(S.assets[x.ticker]?.name || x.ticker)}</b><span>${x.qty ? `${(x.ticker === 'USD' || S.assets[x.ticker]?.cls === 'efectivo') ? 'Efectivo · ' + U(x.qty) : `${+x.qty.toFixed(8)} títulos`} · ${totalPos ? Math.round((x.value ?? x.cost) / totalPos * 100) : 0}% del portafolio` : 'Posición cerrada'}</span>${x.usd.value != null && !(x.ticker === 'USD' || S.assets[x.ticker]?.cls === 'efectivo') ? `<span>${U(x.usd.value)}${x.usd.pnl != null ? ` · ${SU(x.usd.pnl)} ${pctS(x.usd.pnlPct)} en dólares` : ' · costo en USD pendiente'}</span>` : ''}</span><span class="amt">${x.qty ? (x.value != null ? M(x.value) : M(x.cost) + '<small>sin precio</small>') : SM(x.realized)}${x.qty && x.unrealized != null ? `<small class="${x.unrealized >= 0 ? 'pos' : 'neg'}"><span class="m">${esc(fmt(x.unrealized))}</span> · ${pctS(x.pct)}</small>` : ''}</span></button>`).join('')}</div>
+    ${h.length ? `<div class="list">${h.map(x => `<button class="item" data-pos="${esc(x.key)}"><span class="ic">${esc(x.ticker.slice(0, 4))}</span><span class="tx"><b>${esc(S.assets[x.ticker]?.name || x.ticker)}</b><span>${twin(x) ? esc(accName(x.acc)) + ' · ' : ''}${x.qty ? `${(x.ticker === 'USD' || S.assets[x.ticker]?.cls === 'efectivo') ? 'Efectivo · ' + U(x.qty) : `${+x.qty.toFixed(8)} títulos`} · ${totalPos ? Math.round((x.value ?? x.cost) / totalPos * 100) : 0}% del portafolio` : 'Posición cerrada'}</span>${x.usd.value != null && !(x.ticker === 'USD' || S.assets[x.ticker]?.cls === 'efectivo') ? `<span>${U(x.usd.value)}${x.usd.pnl != null ? ` · ${SU(x.usd.pnl)} ${pctS(x.usd.pnlPct)} en dólares` : ' · costo en USD pendiente'}</span>` : ''}</span><span class="amt">${x.qty ? (x.value != null ? M(x.value) : M(x.cost) + '<small>sin precio</small>') : SM(x.realized)}${x.qty && x.unrealized != null ? `<small class="${x.unrealized >= 0 ? 'pos' : 'neg'}"><span class="m">${esc(fmt(x.unrealized))}</span> · ${pctS(x.pct)}</small>` : ''}</span></button>`).join('')}</div>
     <p class="small" style="margin-top:8px">${h.some(x => x.qty && x.priceDate) ? `Precios manuales. Último: ${esc(dShort(h.filter(x => x.priceDate).map(x => x.priceDate).sort().at(-1)))}.` : 'Agrega precios para ver ganancias y pérdidas.'} Aún no hay precios automáticos.</p>`
       : `<div class="empty"><b>Sin posiciones</b>Agrega las inversiones que ya tienes. Para compras nuevas usa "Registrar compra o venta".</div>`}
     <div class="btns"><button class="btn sec2" id="posIni">Agregar posición que ya tengo</button><button class="btn sec2" id="buy">Registrar compra o venta</button><button class="btn sec2" id="usdop">Operación en dólares</button></div>
@@ -1034,6 +1235,7 @@ function vInv() {
 }
 const liq = a => a.type === 'ahorro' ? 'disponible al momento' : a.type === 'inversion' ? 'venta en 1 a 3 días' : a.type === 'negocio' ? 'poco líquido' : 'líquido';
 function bInv(v) {
+  W3.bind(v); DX.bind(v);
   $$('[data-caj]', v).forEach(b => b.onclick = () => rateSheet(acc(b.dataset.caj)));
   const pr = $('#prices', v); if (pr) pr.onclick = priceSheet;
   $('#usdop', v).onclick = () => usdSheet(null);
@@ -1042,9 +1244,10 @@ function bInv(v) {
   $$('[data-pos]', v).forEach(b => b.onclick = () => posSheet(b.dataset.pos));
   const ew = $('#etfw', v); if (ew) ew.onclick = etfSheet;
   const sp = $('#split', v); if (sp) sp.onclick = () => splitSheet(sp.dataset.a);
+  $$('[data-dos]', v).forEach(b => b.onclick = () => { const id = b.dataset.dos; C.updateTx(S, id, { otra: true }); rerender(); toast('Quedan como dos operaciones', () => { C.updateTx(S, id, { otra: null }); rerender(); }); });
   $('#recon', v).onclick = reconSheet;
-  const cc = $('#cajc', v); if (cc) cc.onclick = cajCompareSheet;
-  const inf = $('#infl', v); if (inf) inf.onclick = () => openSheet('Inflación anual', `<label class="field"><span>Inflación anual en México (%)</span><input id="ip" inputmode="decimal" value="${S.settings.infl?.pct ?? ''}"></label><p class="small">Usa la cifra más reciente que publica el INEGI (INPC anual). La app no la descarga sola todavía.</p><div class="btns"><button class="btn" id="is">Guardar</button></div>`, sh => { $('#is', sh).onclick = () => { const n = num($('#ip', sh).value); S.settings.infl = n != null ? { pct: n, date: todayStr() } : null; closeSheet(); rerender(); }; });
+  const cc = $('#cajc', v); if (cc) cc.onclick = () => W3.compareSheet();
+  const inf = $('#infl', v); if (inf) inf.onclick = () => openSheet('Inflación anual', `<label class="field"><span>Inflación anual en México (%)</span><input id="ip" inputmode="decimal" value="${S.settings.infl?.pct ?? ''}"></label><p class="small">Usa la cifra más reciente que publica el INEGI (INPC anual). La app no la descarga sola todavía. Una cifra nueva cuenta desde hoy; lo que ya creció con la anterior se conserva.</p><p class="err" id="ie"></p><div class="btns"><button class="btn" id="is">Guardar</button></div>`, sh => { $('#is', sh).onclick = () => { const n = num($('#ip', sh).value); const e = R.setInflation(S, n); if (e) return $('#ie', sh).textContent = e; closeSheet(); rerender(); }; });
 }
 function rateSheet(a) {
   const hist = C.rateHistory(a);
@@ -1057,8 +1260,9 @@ function rateSheet(a) {
     $('#rint', sh).onclick = () => { closeSheet(); txSheet(null, null, { kind: 'rendimiento', acc: a.id, desc: 'Intereses' }); };
   });
 }
+const once = l => [...new Map(l.map(x => [x.ticker, x])).values()]; // un renglón por inversión
 function priceSheet() {
-  const h = Object.values(C.holdings(S)).filter(x => x.qty > 0 && x.ticker !== 'USD' && S.assets[x.ticker]?.cls !== 'efectivo');
+  const h = once(Object.values(C.holdings(S)).filter(x => x.qty > 0)).filter(x => x.ticker !== 'USD' && S.assets[x.ticker]?.cls !== 'efectivo');
   const needFx = h.some(x => (S.prices[x.ticker]?.cur || S.assets[x.ticker]?.cur || 'MXN') === 'USD');
   openSheet('Actualizar precios', `
     <p class="small" style="margin-bottom:14px">Copia el precio por título que ves en tu casa de bolsa. En el SIC los precios suelen aparecer en pesos.</p>
@@ -1074,6 +1278,12 @@ function priceSheet() {
   });
 }
 // Inversión que ya tenías antes de usar la app: no descuenta efectivo de ninguna cuenta
+// Hojas que arman el movimiento completo: antes es lo que armaban al abrirse. Lo que no tocaste queda como esté ahora; lo que quitaste se borra
+function respeta(id, x, antes) {
+  const ya = S.tx.find(q => q.id === id), g = v => JSON.stringify(v === '' || v == null ? null : v); if (!ya) return x;
+  if (x.kind === antes.kind && ya.kind === antes.kind) for (const k of new Set([...Object.keys(x), ...Object.keys(antes)])) if (k !== 'id' && g(x[k]) === g(antes[k]) && k in ya) x[k] = ya[k];
+  for (const k of Object.keys(antes)) if (!(k in x)) x[k] = undefined; return x;
+}
 function posInitSheet(t) {
   const isNew = !t;
   const invs = S.accounts.filter(a => a.type === 'inversion' && !a.archived);
@@ -1094,10 +1304,10 @@ function posInitSheet(t) {
     <div class="btns"><button class="btn" id="is">${isNew ? 'Agregar posición' : 'Guardar cambios'}</button>${isNew ? '' : '<button class="btn danger" id="idel">Eliminar posición inicial</button>'}</div>`, sh => {
     const fxw = () => { const u = $('#icur', sh).value === 'USD'; $('#ifxw', sh).hidden = !u; $('#iavgl', sh).textContent = `Costo promedio por título (${u ? 'USD' : 'MXN'})`; };
     $('#icur', sh).onchange = fxw; fxw();
-    $('#is', sh).onclick = () => {
+    const arma = () => {
       const tk = $('#it', sh).value.trim().toUpperCase(), q = num($('#iq', sh).value), av = num($('#iavg', sh).value), price = num($('#ip', sh).value), cur = $('#icur', sh).value, fx = num($('#ifx', sh).value);
       const rate = cur === 'USD' ? fx : 1;
-      if (cur === 'USD' && price > 0 && !(fx > 0)) return $('#ie', sh).textContent = 'Escribe el tipo de cambio para valuar en pesos.';
+      if (cur === 'USD' && price > 0 && !(fx > 0)) return { err: 'Escribe el tipo de cambio para valuar en pesos.' };
       const x = { kind: 'posicion', ticker: tk, qty: q, acc: $('#ia', sh).value, date: t?.date || todayStr(), desc: 'Posición inicial', amt: 0 };
       if (cur === 'USD') {
         // En dólares: el costo se guarda en USD; en pesos solo si conoces el tipo de cambio de compra
@@ -1109,7 +1319,13 @@ function posInitSheet(t) {
         else if (t?.valIniUSD) { x.valIniUSD = t.valIniUSD; x.fxIni = t.fxIni; }
       } else if (av > 0) x.cost = r2(q * av);
       if (price > 0) x.valIni = r2(q * price * rate); else if (t?.valIni) x.valIni = t.valIni;
-      const ad = $('#iad', sh).value; if (ad) x.acqDate = ad;
+      const ad = $('#iad', sh).value; if (ad) x.acqDate = ad; return { x, tk, price, cur, fx };
+    }, campos = ['it', 'iq', 'ia', 'iavg', 'iad', 'ifxb'], lee = () => Object.fromEntries(campos.map(k => [k, $('#' + k, sh).value])), pon = o => { for (const k of campos) $('#' + k, sh).value = o[k]; }, abrio = lee();
+    const deTx = y => ({ it: y.ticker || '', iq: String(y.qty ?? ''), ia: y.acc, iavg: String(y.cur === 'USD' ? (y.costUSD > 0 && y.qty ? +(y.costUSD / y.qty).toFixed(4) : '') : y.cost > 0 && y.qty ? r2(y.cost / y.qty) : ''), iad: y.acqDate || '', ifxb: String(y.fxBuy ?? '') });
+    $('#is', sh).onclick = () => {
+      // Lo que no tocaste se toma como está ahora, no como estaba al abrir: el costo total sale de títulos por promedio y los dos deben ser del mismo momento
+      const ya = !isNew && S.tx.find(q => q.id === t.id && !q.del); let antes = null; if (ya) { const v = lee(), hoy = deTx(ya); pon(hoy); antes = arma().x; pon(Object.fromEntries(campos.map(k => [k, v[k] === abrio[k] ? hoy[k] : v[k]]))); }
+      const { err, x, tk, price, cur, fx } = arma(); if (err) return $('#ie', sh).textContent = err; if (antes) respeta(t.id, x, antes);
       const errs = C.validateTx(S, x); if (errs.length) return $('#ie', sh).textContent = errs[0];
       if (!(x.cost > 0) && !(x.valIni > 0)) return $('#ie', sh).textContent = 'Escribe el costo promedio o el precio actual.';
       S.assets[tk] = { ...(S.assets[tk] || {}), name: $('#in', sh).value.trim() || tk, cls: $('#ic', sh).value, market: $('#im', sh).value, cur };
@@ -1118,15 +1334,16 @@ function posInitSheet(t) {
       if (isNew) C.addTx(S, x); else C.updateTx(S, t.id, x);
       closeSheet(); rerender(); toast(isNew ? 'Posición agregada' : 'Posición actualizada');
     };
-    const d = $('#idel', sh); if (d) d.onclick = () => { C.deleteTx(S, t.id); closeSheet(); rerender(); toast('Posición eliminada', () => { C.restoreTx(S, t.id); rerender(); }); };
+    const d = $('#idel', sh); if (d) d.onclick = () => { const no = C.alBorrar(S, t.id); if (no.length) return $('#ie', sh).textContent = no[0]; C.deleteTx(S, t.id); closeSheet(); rerender(); toast('Posición eliminada', () => { C.restoreTx(S, t.id); rerender(); }); };
   });
 }
-function posSheet(tk) {
-  const x = C.holdings(S)[tk];
+function posSheet(key) {
+  const h = C.holdings(S), x = h[key], tk = x.ticker, many = Object.values(h).some(y => y !== x && y.ticker === tk);
   const info = S.assets[tk] || {};
   openSheet(tk, `
     <label class="field"><span>Nombre</span><input id="pn" value="${esc(info.name || '')}" placeholder="Ej. NVIDIA, Vanguard S&P 500 ETF"></label>
     <label class="field"><span>Tipo</span><select id="pc"><option value="accion" ${info.cls !== 'etf' ? 'selected' : ''}>Acción</option><option value="etf" ${info.cls === 'etf' ? 'selected' : ''}>ETF</option></select></label>
+    ${many ? `<div class="kv"><span>Casa de bolsa</span><span>${esc(accName(x.acc))}</span></div>` : ''}
     <div class="kv"><span>Títulos</span><span>${+x.qty.toFixed(8)}</span></div>
     <div class="kv"><span>Costo total</span>${x.costPending ? '<span class="mut">pendiente de determinar</span>' : M(x.cost)}</div>
     <div class="kv"><span>Precio promedio</span>${x.costPending ? '—' : M(x.avg)}</div>
@@ -1142,8 +1359,8 @@ function posSheet(tk) {
     <div class="kv"><span>Por el precio del activo</span>${x.usd.sinceAsset != null ? SM(x.usd.sinceAsset) : '—'}</div>
     <div class="kv"><span>Por el tipo de cambio</span>${x.usd.sinceFx != null ? SM(x.usd.sinceFx) : '—'}</div>
     <div class="kv"><span>Efecto cambiario histórico</span>${x.usd.histFx != null ? SM(x.usd.histFx) : '<span class="mut">desconocido: falta el tipo de cambio de compra</span>'}</div>` : ''}
-    <div class="kv"><span>Ganancia no realizada en pesos</span>${x.costPending ? '<span class="mut">pendiente: falta el costo en pesos</span>' : x.unrealized != null ? SM(x.unrealized) + ' ' + pctS(x.pct) : '—'}</div>
-    <div class="kv"><span>Ganancia realizada</span>${SM(x.realized)}</div>
+    <div class="kv"><span>Ganancia en papel, en pesos (aún no vendes)</span>${x.costPending ? '<span class="mut">pendiente: falta el costo en pesos</span>' : x.unrealized != null ? SM(x.unrealized) + ' ' + pctS(x.pct) : '—'}</div>
+    <div class="kv"><span>Ganancia ya cobrada</span>${SM(x.realized)}</div>
     <div class="kv"><span>Dividendos</span>${SM(x.dividends)}</div>
     <div class="kv"><span>Comisiones</span>${M(x.fees)}</div>
     <div class="sec" style="margin-top:20px"><h2 style="font-size:17px">Historial</h2><div class="list">${x.history.slice().reverse().map(txLine).join('')}</div></div>
@@ -1158,7 +1375,7 @@ function posSheet(tk) {
   });
 }
 function etfSheet() {
-  const h = Object.values(C.holdings(S)).filter(x => x.qty > 0);
+  const h = once(Object.values(C.holdings(S)).filter(x => x.qty > 0));
   const etfs = h.filter(x => S.assets[x.ticker]?.cls === 'etf');
   const stocks = h.filter(x => S.assets[x.ticker]?.cls !== 'etf');
   openSheet('Pesos dentro de tus ETFs', etfs.length && stocks.length ? `
@@ -1205,7 +1422,7 @@ function usdSheet(t, preset = null) {
         if (trade && x.qty > 0 && x.usd > 0) parts.push(`Precio por título: ${U(x.usd / x.qty)}`);
         if (op === 'compra' && x.usd > 0) parts.push(`Quedarían ${U(cash - x.usd - (x.feeUSD || 0))}`);
         if (fxOp && x.usd > 0 && x.amt > 0) parts.push(`Tipo de cambio efectivo: ${(x.amt / x.usd).toFixed(4)}`);
-        if (op === 'venta' && x.ticker) { const p = C.holdings(S)[x.ticker]; if (p?.usd?.avg != null && x.qty > 0 && x.usd > 0) parts.push(`Resultado contra tu costo promedio: ${SU(r2(x.usd - (x.feeUSD || 0) - p.usd.avg * x.qty))} (solo esto es ganancia o pérdida)`); }
+        if (op === 'venta' && x.ticker) { const p = C.heldAt(C.holdings(S), x.ticker, f.acc); if (p?.usd?.avg != null && x.qty > 0 && x.usd > 0) parts.push(`Resultado contra tu costo promedio: ${SU(r2(x.usd - (x.feeUSD || 0) - p.usd.avg * x.qty))} (solo esto es ganancia o pérdida)`); }
         el.innerHTML = parts.join(' · ');
       };
       uf.addEventListener('input', prev); prev();
@@ -1226,16 +1443,16 @@ function usdSheet(t, preset = null) {
       if (op.startsWith('cambio')) return { ...base, kind: 'cambio', acc: f.acc, dir: op.slice(7), amt: f.amt };
       return { ...base, kind: 'transfer', acc: f.acc, to: f.to, usdAt: op === 'deposito' ? 'to' : 'from', amt: f.amt, sub: suggestSub(f.acc, f.to) };
     };
-    draw();
+    draw(); read(); const antes = isNew ? null : build();
     $('#us', sh).onclick = () => {
-      read(); const x = build(); if (!x.id) delete x.id; if (!x.desc) delete x.desc;
+      read(); const x = build(); if (!x.id) delete x.id; if (antes) respeta(t.id, x, antes); if (isNew && !x.desc) delete x.desc;
       const errs = C.validateTx(S, x);
       if (errs.length) return $('#ue', sh).textContent = errs[0];
       if (isNew) { const saved = C.addTx(S, x); closeSheet(); rerender(); toast(`${USD_OPS[op]} de US$${(+x.usd).toFixed(2)} guardada`, () => { C.deleteTx(S, saved.id); rerender(); }); }
-      else { C.updateTx(S, t.id, { ...x, ...(x.kind !== t.kind || x.cur !== t.cur ? {} : {}) }); closeSheet(); rerender(); toast('Cambios guardados'); }
+      else { C.updateTx(S, t.id, x); closeSheet(); rerender(); toast('Cambios guardados'); }
     };
     const del = $('#ud', sh);
-    if (del) del.onclick = () => { C.deleteTx(S, t.id); closeSheet(); rerender(); toast('Operación eliminada', () => { C.restoreTx(S, t.id); rerender(); }); };
+    if (del) del.onclick = () => { const no = C.alBorrar(S, t.id); if (no.length) return $('#ue', sh).textContent = no[0]; C.deleteTx(S, t.id); closeSheet(); rerender(); toast('Operación eliminada', () => { C.restoreTx(S, t.id); rerender(); }); };
   });
 }
 
@@ -1298,42 +1515,25 @@ function reconSheet() {
     $$('[data-fix]', sh).forEach(b => b.onclick = () => { store(); save(); closeSheet(); accSheet(acc(b.dataset.fix)); });
   });
 }
-// Comparador de opciones de ahorro: usa tus cuentas de ahorro y opciones que tú configuras (nada fijo en el código)
-function cajCompareSheet() {
-  const accs = S.accounts.filter(a => a.type === 'ahorro' && !a.archived);
-  const bal = C.balances(S);
-  const sims = S.settings.cajaSims || [];
-  const total0 = r2(accs.reduce((x, a) => x + Math.max(0, bal[a.id] || 0), 0));
-  const optRow = (o, i, own) => `<div class="row2" data-opt="${i}" data-own="${own ? 1 : ''}"><label class="field"><span>${own ? esc(o.name) : 'Opción'}</span>${own ? `<input data-k="rate" inputmode="decimal" value="${o.rate ?? ''}" placeholder="Tasa %">` : `<input data-k="name" value="${esc(o.name || '')}" placeholder="Nombre">`}</label>
-    ${own ? `<label class="field"><span>Límite</span><input data-k="limit" inputmode="decimal" value="${o.limit ?? ''}" placeholder="Sin límite"></label>` : `<label class="field"><span>Tasa % · límite</span><input data-k="rate" inputmode="decimal" value="${o.rate ?? ''}" placeholder="Tasa"><input data-k="limit" inputmode="decimal" value="${o.limit ?? ''}" placeholder="Límite (vacío = sin límite)" style="margin-top:6px"></label>`}</div>`;
-  openSheet('Comparar opciones de ahorro', `
-    <label class="field"><span>Monto a repartir</span><input id="cm" inputmode="decimal" value="${total0}"></label>
-    <h3 style="margin:14px 0 6px">Tus cuentas</h3>${accs.map((a, i) => optRow(a, i, true)).join('') || '<p class="small">Aún no tienes cuentas de ahorro.</p>'}
-    <h3 style="margin:14px 0 6px">Opciones a evaluar</h3><div id="csims">${[...sims, {}].map((o, i) => optRow(o, i, false)).join('')}</div>
-    <button class="link" id="cadd">+ Otra opción</button>
-    <div id="cres" style="margin-top:14px"></div>
-    <p class="small">Estimación antes de impuestos, con capitalización diaria y la tasa que escribes. Revisa en tu banco límites, plazos y requisitos (por ejemplo, compras mensuales): si no los cumples, la tasa puede bajar.</p>
-    <div class="btns"><button class="btn" id="csave">Guardar opciones</button></div>`, sh => {
-    const read = () => $$('[data-opt]', sh).map(r => { const own = !!r.dataset.own; const o = Object.fromEntries($$('[data-k]', r).map(i => [i.dataset.k, i.dataset.k === 'name' ? i.value.trim() : num(i.value)])); return own ? { ...o, name: accs[+r.dataset.opt].name, own: true } : o; });
-    const calc = () => {
-      const amt = num($('#cm', sh).value) || 0, opts = read().filter(o => o.rate > 0 && (o.own || o.name));
-      const cur = accs.reduce((x, a) => x + (C.savingsYield(Math.max(0, bal[a.id] || 0), a.rate)?.monthly || 0), 0);
-      const best = C.allocateSavings(amt, opts);
-      $('#cres', sh).innerHTML = `<div class="kv"><span>Hoy, con tu reparto actual</span>${M(r2(cur))}<small> al mes</small></div>
-        <div class="kv total"><span>Mejor reparto</span>${M(best.monthly)}<small> al mes · ${esc(fmt(best.yearly))} al año</small></div>
-        ${best.rows.map(o => `<div class="kv"><span>${esc(o.name)} · ${o.rate}%${o.limit ? ` (límite ${esc(fmt(o.limit))})` : ''}</span>${M(o.amount)}</div>`).join('')}
-        ${best.unallocated > 0 ? `<p class="small">Sin colocar: ${esc(fmt(best.unallocated))} (todas las opciones tienen límite).</p>` : ''}`;
-    };
-    sh.addEventListener('input', () => { if ($('#cres', sh)) calc(); }); calc();
-    $('#cadd', sh).onclick = () => { $('#csims', sh).insertAdjacentHTML('beforeend', optRow({}, $$('[data-opt]:not([data-own="1"])', sh).length, false)); };
-    $('#csave', sh).onclick = () => {
-      const all = read();
-      all.filter(o => o.own).forEach((o, i) => { const t = accs[i]; if (o.rate !== (t.rate ?? null)) C.setRate(t, o.rate, todayStr()); t.limit = o.limit || null; });
-      S.settings.cajaSims = all.filter(o => !o.own && o.name && o.rate > 0).map(({ name, rate, limit }) => ({ name, rate, limit: limit || null }));
-      closeSheet(); rerender(); toast('Opciones guardadas');
-    };
-  });
+// ================= MOTOR DE RENDIMIENTOS =================
+const W3 = wealthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, txSheet, accSheet, acc, mark: (id, back) => DX.markSheet(id, back), mine: () => PX.mineSheet() });
+const DX = decisionsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, goPractice: () => GX.toleranceSheet() });
+// Adónde lleva cada aviso: siempre a una pantalla que ya existe
+function abreAviso(ir) {
+  if (ir?.paso) return CX.detalle(ir.paso); if (ir?.rec) { const r = ir.rec; if (r.quick) return txSheet(null, r.quick); if (r.filter) return go('mov', r.filter); return r.to ? go(r.to) : undefined; }
+  ({ bandeja: REG.bandeja, choques: choquesSheet, dobles: AX.dobles, cierre: () => CX.open('cierre'), atajo: REG.trae, calendario: AX.calendario })[ir]?.();
 }
+const AX = avisosUI({ S: () => S, $, $$, esc, M, openSheet, closeSheet, rerender, save, toast, fecha: dShort, abre: abreAviso, comparte: shareFile, paso: () => CX.hoy() });
+const CX = growthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, fecha: dShort, abre: corrige, dev: () => { let d = localStorage.getItem('mf-dev-v1'); if (!d) { d = C.uid(); localStorage.setItem('mf-dev-v1', d); } return d; } });
+// Lleva al lugar donde se corrige un dato
+function corrige(f = {}) {
+  const a = f.acc && acc(f.acc); if (a && ['saldo', 'conciliar', 'tasa', 'tarjeta'].includes(f.type)) return accSheet(a);
+  if (f.type === 'fijos') { const p = C.overdueRecurring(S, todayStr())[0]; return p ? lateSheet(p) : dispSheet(); }
+  if (f.type === 'capas') return DX.layersSheet(); if (f.type === 'tasa') return PX.mineSheet(); if (f.type === 'condiciones') return PX.cardsSheet(); if (['precio', 'dolar'].includes(f.type)) return priceSheet(); if (['isr', 'udi', 'inflacion'].includes(f.type)) return W3.paramSheet();
+  if (f.type === 'ajuste' && a) return accSheet(a); if (f.type === 'revisar') { location.hash = 'inicio'; return render(); } if (['inversion', 'dividendo'].includes(f.type)) return go('inv'); if (['fondo', 'indispensable'].includes(f.type)) return DX.wizard(0); go('mov');
+}
+const GX = guideUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, goLimits: () => DX.wizard(0) });
+const PX = productsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, accSheet, compareSheet: () => W3.compareSheet(), ratesSheet: () => W3.paramSheet(), cats: expCats });
 
 // ================= PLAN =================
 function vPlan() {
@@ -1341,10 +1541,6 @@ function vPlan() {
   const goals = S.goals.filter(g => !g.del);
   const assigned = goals.reduce((x, g) => x + (g.saved || 0), 0);
   const free = r2(tot.ahorro - assigned);
-  const pr = S.settings.proj || { monthly: 3000, ret: 8, infl: 4 };
-  const age = S.settings.age || 30;
-  const pts = C.project({ start: tot.patrimonio, monthly: pr.monthly, annualPct: pr.ret, inflPct: pr.infl, years: 40 - age });
-  const at = y => pts.find(p => p.y === y - age);
   return `<div class="top"><span></span>${privBtn()}</div><h1 class="title">Plan</h1>
   <div class="sec" style="margin-top:0"><h2>¿Me lo puedo comprar?</h2>
     <div class="row2" style="grid-template-columns:minmax(0,1fr) auto"><input id="buyP" inputmode="decimal" placeholder="Precio, ej. 4500" aria-label="Precio"><button class="btn" id="buyGo" style="width:auto">Evaluar</button></div>
@@ -1356,7 +1552,17 @@ function vPlan() {
       : `<p class="note" style="margin-top:0">Crea metas como un viaje, un equipo o un fondo de emergencia. Te digo cuánto separar al mes y si vas a tiempo.</p>`}
   </div>
 
-  <div class="sec"><h2>Patrimonio neto</h2>
+  ${CX.section()}
+
+  ${GX.section()}
+
+  ${DX.section()}
+
+  ${W3.planSection()}
+
+  ${PX.section()}
+
+  <div class="sec"><h2>Patrimonio neto</h2><p class="small">Todo lo tuyo menos tus deudas. El capital patrimonial es la parte que tienes para crecer.</p>
     <div class="kv"><span>Dinero cotidiano</span>${M(tot.cotidiano)}</div>
     <div class="kv"><span>Ahorro personal</span>${M(tot.ahorro)}</div>
     <div class="kv"><span>Capital patrimonial</span>${M(tot.patrimonio)}</div>
@@ -1365,23 +1571,16 @@ function vPlan() {
     ${tot.negocio ? `<details class="more"><summary>Vista consolidada con ${esc(bizName())}</summary><div class="kv"><span>${esc(bizName())} (lo que aportaste, a costo)</span>${M(tot.negocio)}</div><div class="kv total"><span>Total con ${esc(bizName())}</span>${M(tot.netoConNegocio)}</div></details>` : ''}
   </div>
 
-  <div class="sec"><h2>Proyección de tu capital</h2>
-    <div class="row2" style="grid-template-columns:repeat(3,minmax(0,1fr))"><label class="field"><span>Aportas al mes</span><input id="pjm" inputmode="decimal" value="${pr.monthly}"></label><label class="field"><span>Rendimiento anual %</span><input id="pjr" inputmode="decimal" value="${pr.ret}"></label><label class="field"><span>Inflación %</span><input id="pji" inputmode="decimal" value="${pr.infl}"></label></div>
-    <table class="t"><thead><tr><th>Edad</th><th>Aportado</th><th>Valor</th><th>En pesos de hoy</th></tr></thead><tbody>
-    ${[25, 30, 35, 40].filter(a => a > age).map(a => { const p = at(a); return p ? `<tr><td>${a} años</td><td>${M(p.contrib)}</td><td><b>${M(p.v)}</b></td><td>${M(p.real)}</td></tr>` : ''; }).join('')}</tbody></table>
-    <p class="edu">Parte de tu capital actual (${esc(fmt(tot.patrimonio))}) y supone el mismo rendimiento todos los años, antes de impuestos. Es un escenario, no una promesa: el rendimiento real cambia año con año. "En pesos de hoy" descuenta la inflación.</p>
-  </div>
-
   <div class="sec"><h2>Tus datos</h2>
     <button class="item" id="secB"><span class="tx"><b>Seguridad y bloqueo</b><span>${V.hasWrap(VAULT, 'prf') ? 'Face ID' : V.hasWrap(VAULT, 'pin') ? 'PIN' : 'Contraseña'} · se bloquea ${lockLabel(VAULT?.lockAfter)}</span></span><span class="chev"></span></button>
     ${(() => { const c = syncCfg(); return `<button class="item" id="syncB"><span class="tx"><b>Sincronización entre dispositivos</b><span>${c ? (c.err ? '<span class="neg">' + esc(c.err) + '</span>' : c.last ? 'Activa · ' + esc(ago(c.last)) : 'Activa') : 'Desactivada · usa la app también en tu compu'}</span></span><span class="chev"></span></button>`; })()}
     ${ATAJO_ON && syncCfg() ? `<button class="item" id="atajoB"><span class="tx"><b>Registro rápido desde Atajos</b><span>Registra sin abrir la app: widget, Siri o botón de acción</span></span><span class="chev"></span></button>` : ''}
     <p class="lbl" style="margin:14px 0 12px">${syncCfg() ? 'Además de la sincronización, puedes guardar un respaldo en un archivo.' : 'Sin sincronización, tus datos viven solo en este dispositivo. Haz un respaldo de vez en cuando y guárdalo en iCloud Drive.'}</p>
     <div class="btns"><button class="btn" id="bk">Crear respaldo</button><label class="btn sec2" style="display:grid;place-items:center">Restaurar respaldo<input type="file" id="rs" accept=".json,application/json" hidden></label>
-    <button class="btn sec2" id="csv2">Exportar movimientos (CSV)</button></div>
+    ${FOT.boton()}<button class="btn sec2" id="csv2">Exportar movimientos (CSV)</button></div>
     <p class="small" style="margin-top:10px">${S.settings.lastBackup ? `Último respaldo: ${esc(dShort(S.settings.lastBackup))}.` : 'Aún no haces ningún respaldo.'}</p>
     <details class="more"><summary>Más opciones</summary>
-      <label class="field"><span>Tu edad (para las proyecciones)</span><input id="age" inputmode="numeric" value="${age}"></label>
+      <label class="field"><span>Tu edad (para las proyecciones)</span><input id="age" inputmode="numeric" value="${S.settings.age ?? ''}"></label>
       <label class="field"><span>Cuenta con la que pagas normalmente</span><select id="defA">${accOptions(S.settings.defaultAcc)}</select></label>
       <label class="field"><span>Monto para considerar "gasto hormiga"</span><input id="small" inputmode="decimal" value="${S.settings.smallTicket || 200}"></label>
       <button class="btn sec2" id="snaps">Copias automáticas (${snapList().length})</button>
@@ -1402,18 +1601,17 @@ function goalStatus(g) {
   return { expected, text: `Faltan ${fmt(left)} · separa ${fmt(Math.ceil(monthly))} al mes hasta ${dShort(g.date)}${behind ? ' · vas atrasado' : ''}` };
 }
 function bPlan(v) {
+  W3.bind(v); DX.bind(v); GX.bind(v); PX.bind(v); CX.bind(v);
   const go2 = () => {
     const n = num($('#buyP', v).value); if (!(n > 0)) return $('#buyP', v).focus();
     const r = canIBuy(S, n);
-    $('#buyR', v).innerHTML = `<div class="rec" style="border-top:0"><b><i class="dot ${r.state === 'comodo' ? '' : r.state === 'ajustar' ? 'aviso' : 'alerta'}"></i>${esc(r.title)}</b>${r.lines.map(l => `<p>${esc(l)}</p>`).join('')}</div>`;
+    $('#buyR', v).innerHTML = `<div class="rec" style="border-top:0"><b><i class="dot ${r.state === 'comodo' ? '' : r.state === 'ajustar' ? 'aviso' : 'alerta'}"></i>${esc(r.title)}</b>${r.lines.map(l => `<p>${esc(l)}</p>`).join('')}<button class="link" id="buyM">Comparar formas de pago y lo que dejarías de ganar</button></div>`; $('#buyM', v).onclick = () => CX.open('permitir', n);
   };
   $('#buyGo', v).onclick = go2; $('#buyP', v).onkeydown = e => e.key === 'Enter' && go2();
   $('#addG', v).onclick = () => goalSheet(null);
   $$('[data-goal]', v).forEach(b => b.onclick = () => goalSheet(S.goals.find(g => g.id === b.dataset.goal)));
-  const pj = () => { S.settings.proj = { monthly: num($('#pjm', v).value) || 0, ret: num($('#pjr', v).value) || 0, infl: num($('#pji', v).value) || 0 }; rerender(); };
-  ['#pjm', '#pjr', '#pji'].forEach(s => $(s, v).onchange = pj);
-  $('#bk', v).onclick = backupSheet;
-  $('#rs', v).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const rd = new FileReader(); rd.onload = () => restoreFlow(String(rd.result || '')); rd.onerror = () => toast('No se pudo leer el archivo.'); rd.readAsText(f); };
+  $('#bk', v).onclick = backupSheet; FOT.liga(v);
+  $('#rs', v).onchange = pickBackup;
   $('#snaps', v).onclick = snapsSheet;
   $('#secB', v).onclick = secSheet;
   $('#csv2', v).onclick = exportCSV;
@@ -1430,11 +1628,15 @@ function bPlan(v) {
       <label class="toggle"><span>Borrado definitivo: eliminar también las copias automáticas de este dispositivo</span><input type="checkbox" class="sw" id="wdef"></label>
       <p class="small">Sin esta opción el borrado es recuperable desde Copias automáticas. Con ella no se puede deshacer desde la app${sync ? ' (en GitHub quedan versiones anteriores cifradas en el historial)' : ''}. Te conviene crear antes un respaldo.</p>
       <p style="margin-top:12px">Escribe <b>BORRAR</b> para confirmar.</p><label class="field" style="margin-top:8px"><input id="wc" autocomplete="off"></label><div class="btns"><button class="btn danger" id="wk">Borrar definitivamente</button></div>`, sh => {
-      $('#wk', sh).onclick = () => {
+      $('#wk', sh).onclick = async () => {
         if ($('#wc', sh).value.trim().toUpperCase() !== 'BORRAR') return;
-        if (sync && !$('#wall', sh).checked) { snapshot('Antes de borrar'); setSyncCfg(null); S = C.emptyState(); save(); }
-        else replaceState(C.emptyState(), 'Antes de borrar');
-        if ($('#wdef', sh).checked) { SNAPS = []; persist(VSNAP, 'snaps', null); }
+        const def = $('#wdef', sh).checked; if (def) REG.borraFotos(); const solo = sync && !$('#wall', sh).checked; $('#wk', sh).disabled = true;
+        if (S.setupDone && !def && !await snapshot('Antes de borrar')) { closeSheet(); return toast('No borré nada: no hay espacio para guardar antes una copia. Elige el borrado definitivo o crea un respaldo.'); }
+        if (!S || !DEK) return;
+        await wq; newEpoch();
+        if (solo) { setSyncCfg(null); S = C.emptyState(); save(); }
+        else await replaceState(C.emptyState(), '', true);
+        if (def) { SNAPS = []; persist(VSNAP, 'snaps', null); }
         closeSheet(); location.hash = ''; render();
       };
     });
@@ -1543,6 +1745,7 @@ function stWelcome() {
   <p class="small">No pido contraseñas bancarias ni me conecto a tus bancos.</p>
   ${nav('Empezar')}
   <button class="btn sec2" id="haveSync" style="margin-top:-4px">Ya uso la app en otro dispositivo</button>
+  <label class="btn sec2" style="display:grid;place-items:center;margin-top:8px">Abrir un respaldo<input type="file" id="rs" accept=".json,application/json" hidden></label>
   ${snapList().length ? `<button class="btn sec2" id="welSnaps" style="margin-top:8px">Recuperar una copia automática (${snapList().length})</button>` : ''}`;
 }
 function stAccounts() {
@@ -1605,6 +1808,7 @@ function bindSetup(v) {
   $$('[data-on]', v).forEach(c => c.onchange = () => { readSetup(v); W.accs[c.dataset.on].on = c.checked; renderSetup(); });
   $$('[data-fon]', v).forEach(c => c.onchange = () => { readSetup(v); W.fixed[c.dataset.fon].on = c.checked; renderSetup(); });
   const hs = $('#haveSync', v); if (hs) hs.onclick = syncSheet;
+  const rs = $('#rs', v); if (rs) rs.onchange = pickBackup;
   const ws = $('#welSnaps', v); if (ws) ws.onclick = snapsSheet;
   const ap = $('#addPos', v); if (ap) ap.onclick = () => { readSetup(v); W.pos.push({ tk: '', cls: 'accion', qty: '', avg: '', price: '' }); renderSetup(); };
   const af = $('#addFix', v); if (af) af.onclick = () => { readSetup(v); W.fixed.push({ name: '', cat: 'Suscripciones', amt: '', day: '', on: true }); renderSetup(); };
@@ -1658,6 +1862,7 @@ function finishSetup() {
   s.settings.savingsTarget = num(W.target) > 0 ? num(W.target) : null;
   s.setupDone = true;
   s.resetAt = S?.resetAt || 0; // conserva la marca de un borrado previo para que la nueva configuración no se pierda al sincronizar
+  if (S?.wealth?.cfg?.wiped) s.wealth.cfg.wiped = S.wealth.cfg.wiped;
   S = s; save();
   try { navigator.storage?.persist?.(); } catch (e) { /* opcional */ }
   location.hash = 'inicio'; render();
@@ -1711,11 +1916,16 @@ async function migrateToVault(pw) {
   await openVault(dek);
 }
 async function openVault(dek) {
+  await wq; // que termine de guardarse lo último antes de volver a leer
+  lastRaw = localStorage.getItem(VDATA); epoch = localStorage.getItem(VEPOCH);
   const st = await readBox(dek, VDATA, 'state');
   CFG = await readBox(dek, VSYNC, 'sync');
   SNAPS = (await readBox(dek, VSNAP, 'snaps')) || [];
   DEK = dek;
   S = migrate(st || C.emptyState()); prevJSON = JSON.stringify(S);
+  // Primer uso de una versión nueva: se guarda una copia tal como estaban los datos, antes de tocar nada
+  if (S.setupDone && localStorage.getItem('mf-version') !== VERSION) { snapshot('Antes de usar la versión ' + VERSION); localStorage.setItem('mf-version', VERSION); }
+  if (S.setupDone) G.track(S, true); // la inflación que ya tenías queda como punto de partida del historial
   lastAct = Date.now(); hiddenAt = 0;
   route(); scheduleSync(200);
 }
@@ -1754,7 +1964,7 @@ function showLock(auto = true) {
   const lf = $('#lf', v);
   if (lf) { lf.onclick = () => go(faceUnlock, lf); if (auto) setTimeout(() => lf.click(), 250); }
   $('#lreset', v).onclick = () => openSheet('Empezar de cero', `<p>Se borrarán los datos cifrados de <b>este dispositivo</b>. No se borra nada en GitHub ni en tus respaldos. Escribe <b>BORRAR</b> para confirmar.</p><label class="field" style="margin-top:12px"><input id="rc" autocomplete="off"></label><div class="btns"><button class="btn danger" id="rk">Borrar este dispositivo</button></div>`, sh => {
-    $('#rk', sh).onclick = () => { if ($('#rc', sh).value.trim().toUpperCase() !== 'BORRAR') return; [VKEY, VDATA, VSYNC, VSNAP].forEach(k => localStorage.removeItem(k)); VAULT = null; closeSheet(); showProtect(); };
+    $('#rk', sh).onclick = () => { if ($('#rc', sh).value.trim().toUpperCase() !== 'BORRAR') return; newEpoch(); [VKEY, VDATA, VSYNC, VSNAP].forEach(k => localStorage.removeItem(k)); VAULT = null; closeSheet(); showProtect(); };
   });
 }
 
@@ -1830,7 +2040,7 @@ function secSheet(first = false) {
       const plain = [[KEY, S], [SKEY, CFG], [SNAP, SNAPS]];
       for (const [k, val] of plain) val == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(val));
       if (plain.some(([k, val]) => val != null && localStorage.getItem(k) !== JSON.stringify(val))) { plain.forEach(([k]) => localStorage.removeItem(k)); return er.textContent = 'No se pudo verificar la copia sin cifrar. No cambié nada.'; }
-      [VKEY, VDATA, VSYNC, VSNAP].forEach(k => localStorage.removeItem(k));
+      newEpoch(); [VKEY, VDATA, VSYNC, VSNAP].forEach(k => localStorage.removeItem(k));
       DEK = null; S = null; VAULT = null; closeSheet();
       gateShell('<h1 class="title" style="font-size:30px;margin-top:40px">Cifrado quitado</h1><p class="lead">Tus datos quedaron sin cifrar en este dispositivo. Si abres esta versión otra vez, te pedirá crear una contraseña.</p>');
     };
@@ -1843,29 +2053,30 @@ function backupSheet() {
     <p class="lbl">El archivo queda cifrado (AES-256) con la contraseña que elijas. Puede ser la misma de la app.</p>
     <label class="field"><span>Contraseña del respaldo (mínimo 10)</span><input id="bp" type="password" autocomplete="new-password"></label>
     <label class="field"><span>Repítela</span><input id="bp2" type="password" autocomplete="new-password"></label>
-    <p class="note warn">Sin esta contraseña el respaldo no se puede abrir. Nadie puede recuperarla.</p>
+    <p class="note warn">Sin esta contraseña el respaldo no se puede abrir. Nadie puede recuperarla.</p>${FOT.nota()}
     <p class="err" id="be"></p><div class="btns"><button class="btn" id="bok">Crear respaldo</button></div>`, sh => {
     $('#bok', sh).onclick = async () => {
       const a = $('#bp', sh).value;
       if (a.length < 10) return $('#be', sh).textContent = 'Usa al menos 10 caracteres.';
       if (a !== $('#bp2', sh).value) return $('#be', sh).textContent = 'Las contraseñas no coinciden.';
       $('#bok', sh).disabled = true;
-      const txt = await V.makeBackup(S, a);
+      const same = JSON.stringify(S), txt = await V.makeBackup(S, a);
       // Comprobación antes de entregarlo: el archivo se puede abrir con esa contraseña
       const back = await V.readBackup(txt, a).catch(() => null);
-      if (!back || back.tx.length !== S.tx.length) { $('#bok', sh).disabled = false; return $('#be', sh).textContent = 'No se pudo verificar el respaldo. Intenta de nuevo.'; }
+      if (!back || JSON.stringify(back) !== same) { $('#bok', sh).disabled = false; return $('#be', sh).textContent = 'No se pudo verificar el respaldo. Intenta de nuevo.'; }
       closeSheet();
-      await shareFile(`respaldo-finanzas-${todayStr()}.cifrado.json`, 'application/json', txt);
+      if (!await shareFile(`respaldo-finanzas-${todayStr()}.cifrado.json`, 'application/json', txt)) return toast('No guardaste el respaldo.');
       S.settings.lastBackup = todayStr(); rerender();
     };
   });
 }
+function pickBackup(e) { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const rd = new FileReader(); rd.onload = () => restoreFlow(String(rd.result || '')); rd.onerror = () => toast('No se pudo leer el archivo.'); rd.readAsText(f); }
 // Restaurar: valida todo ANTES de tocar tus datos; si algo falla, no se cambia nada
 function restoreFlow(text) {
   let info;
   try { info = V.inspectBackup(text); } catch (e) { return toast(e.message); }
   const confirmReplace = d => openSheet('Restaurar respaldo', `<p>El respaldo tiene ${d.tx.filter(t => !t.del).length} movimientos y ${d.accounts.length} cuentas. Reemplazará lo que hay ahora${syncCfg() ? ' en todos tus dispositivos' : ''}. Antes se guarda una copia automática de lo actual.</p>${info.kind === 'legacy' ? '<p class="note warn" style="margin-top:10px">Este respaldo es de una versión anterior y está sin cifrar. Después de restaurarlo, crea uno cifrado y borra el archivo viejo.</p>' : ''}<div class="btns"><button class="btn" id="ok">Restaurar</button></div>`, sh => {
-    $('#ok', sh).onclick = () => { replaceState(d, 'Antes de restaurar un respaldo'); closeSheet(); render(); toast('Respaldo restaurado. Si te equivocaste, ve a Copias automáticas.'); };
+    $('#ok', sh).onclick = async e => { e.currentTarget.disabled = true; if (!await replaceState(d, 'Antes de restaurar un respaldo')) return closeSheet(); closeSheet(); render(); toast('Respaldo restaurado. Si te equivocaste, ve a Copias automáticas.'); };
   });
   if (info.kind === 'legacy') return confirmReplace(info.data);
   openSheet('Abrir respaldo cifrado', `<label class="field"><span>Contraseña del respaldo</span><input id="rp" type="password" autocomplete="current-password"></label><p class="err" id="re"></p><div class="btns"><button class="btn" id="rok">Abrir</button></div>`, sh => {

@@ -53,7 +53,7 @@ await test('Respaldo cifrado: se recupera con su contraseña', async () => {
 await test('Respaldo: contraseña incorrecta y archivo dañado se distinguen', async () => {
   const txt = await V.makeBackup(sample(), 'respaldo seguro 1');
   await assert.rejects(V.readBackup(txt, 'equivocada'), e => e.code === 'pass');
-  const d = JSON.parse(txt); d.ct = d.ct.slice(0, 40) + 'X' + d.ct.slice(41);
+  const d = JSON.parse(txt); d.ct = d.ct.slice(0, 40) + (d.ct[40] === 'X' ? 'Y' : 'X') + d.ct.slice(41);
   await assert.rejects(V.readBackup(JSON.stringify(d), 'respaldo seguro 1'), e => e.code === 'corrupt');
   await assert.rejects(V.readBackup(txt.slice(0, txt.length / 2), 'respaldo seguro 1'), e => e.code === 'corrupt');
   assert.throws(() => V.inspectBackup('{"hola":1}'), e => e.code === 'corrupt');
@@ -97,8 +97,8 @@ await test('Sincronización entre una versión cifrada y una 1.6 sigue siendo co
   assert.equal(C.liveTx(merge(a, b)).length, 2);
 });
 await test('Código público sin datos personales ni credenciales', () => {
-  const files = ['index.html', 'README.md', ...fs.readdirSync('js').map(f => 'js/' + f)];
-  const bad = /fuelnow|ironman|banorte|bbva|cajita|\bgbm\b|apoyo de (tu )?mam|dario|bortoni|github_pat_[A-Za-z0-9]{10}|ghp_[A-Za-z0-9]{10}/i;
+  const files = ['index.html', 'README.md', ...fs.readdirSync('js', { recursive: true }).filter(f => f.endsWith('.js')).map(f => 'js/' + f)];
+  const bad = /fuelnow|ironman|banorte|bbva|cajita|\bgbm\b|apoyo de (tu )?mam|(?<!calen)dario|bortoni|github_pat_[A-Za-z0-9]{10}|ghp_[A-Za-z0-9]{10}/i;
   const hits = files.filter(f => bad.test(fs.readFileSync(f, 'utf8')));
   assert.deepEqual(hits, []);
 });
