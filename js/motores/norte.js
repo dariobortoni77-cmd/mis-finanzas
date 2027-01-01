@@ -27,7 +27,10 @@ const sanos = new WeakMap(), sano = e => { const x = sanos.get(e); if (x && x.ha
 const ev = (s, type) => (s.wealth?.journal || []).filter(e => e.type === type && sano(e)).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
 
 // Todo lo de Norte se guarda por aquí. El sello recuerda cuál fue el último registro de cada dispositivo: sin él, borrar el último no se nota
-function guarda(s, dev, x) { const e = DI.append(s, dev, x); R.setCfg(s, 'sello:' + dev, { seq: e.seq, hash: e.hash }, e.date); return e; }
+// Si al guardar falta el registro anterior, el sello nuevo lo sigue recordando: escribir después no borra la huella de lo perdido
+const esta = (s, dev, x) => (s.wealth?.journal || []).some(e => e.dev === dev && e.seq === x.seq && e.hash === x.hash);
+const perdidos = (s, dev, v) => (v ? [...(v.faltan || []), { seq: v.seq, hash: v.hash }].filter(x => !esta(s, dev, x)) : []);
+function guarda(s, dev, x) { const k = 'sello:' + dev, faltan = perdidos(s, dev, R.cfg(s, k)), e = DI.append(s, dev, x); R.setCfg(s, k, { seq: e.seq, hash: e.hash, ...(faltan.length ? { faltan } : {}) }, e.date); return e; }
 
 // ---------- Registrar ----------
 export const ediciones = s => ev(s, 'norte_inicio');
@@ -216,6 +219,6 @@ export function integridad(s) {
   const ids = new Map(J.map(e => [e.id, e])); for (const e of J) if (e.type === 'norte_evaluacion') { const di = (tipo, texto) => fallas.push({ id: e.id, tipo, texto }); if (!RE.has(e.of) && !I.has(e.of)) di('huerfano', 'Falta lo que evalúa.'); if (e.fecha >= e.date) di('anticipada', 'Se evaluó antes de tiempo.'); if (e.corrige && !ids.has(e.corrige)) di('huerfano', 'Falta la evaluación que corrige.'); }
   for (const e of J) if (e.type === 'norte_decision' && RE.has(e.of) && e.at < RE.get(e.of).at - 6e5) fallas.push({ id: e.id, tipo: 'fecha', texto: 'La decisión es anterior a la recomendación.' });
   // El sello de cada dispositivo recuerda su último registro
-  for (const [k, x] of Object.entries(s.wealth?.cfg || {})) if (k.startsWith('sello:') && x?.v) { const e = (s.wealth.journal || []).find(e => e.dev === k.slice(6) && e.seq === x.v.seq && e.hash === x.v.hash); if (!e) fallas.push({ id: null, tipo: 'falta', texto: 'Falta el último registro de un dispositivo.' }); }
+  for (const [k, x] of Object.entries(s.wealth?.cfg || {})) if (k.startsWith('sello:') && perdidos(s, k.slice(6), x?.v).length) fallas.push({ id: null, tipo: 'falta', texto: 'Falta un registro que un dispositivo ya había guardado.' });
   return { ok: d.ok && !fallas.some(f => f.tipo !== 'repetida'), fallas, cadena: d };
 }

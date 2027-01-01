@@ -57,7 +57,7 @@ Las que escriben se llaman aparte y a propósito: `precios.anota`, `precios.obse
 - **Resultado** = precio + dólar + intereses + dividendos − retenciones − comisiones − impuestos registrados. Los aportes, ingresos, gastos y altas son flujos, no rendimiento.
 - **Precio y dólar:** cada tramo entre operaciones se separa así: cantidad × precio anterior × cambio del dólar, y cantidad × cambio del precio × dólar nuevo.
 - **Cantidades dudosas** (cobros idénticos, ventas sin compra): no se borran ni se cuentan como ganancia; van a `porAclarar`. Si eran dos operaciones reales, se confirma con `otra: true` y cuentan.
-- **Porcentajes:** `simple` es una aproximación con el capital promedio. `tiempo` mide la inversión y necesita precios en cada fecha con aportes. Lo que entra un día trabaja desde ese día y lo que sale, hasta ese día; un día con aporte se parte en dos, al precio en que se compró. Si eso cambió el resultado, `exacto` es `false` y `mismoDia` es `true`. `dinero` mide tu experiencia; si hay más de una tasa posible, da `null`. Solo se anualiza con un año o más.
+- **Porcentajes:** `simple` es una aproximación con el capital promedio. `tiempo` mide la inversión y necesita precios en cada fecha con aportes. Lo que entra un día trabaja desde ese día y lo que sale, hasta ese día (también en `dinero`, la TIR: frente al commit `2cc87c9`, que contaba el aporte desde el final del día, puede cambiar algunas décimas de punto); un día con aporte se parte en dos, al precio en que se compró. Si eso cambió el resultado, `exacto` es `false` y `mismoDia` es `true`. `dinero` mide tu experiencia; si hay más de una tasa posible, da `null`. Solo se anualiza con un año o más.
 - **Empresas dentro de ETFs:** el dinero del ETF se reparte, no se suma otra vez. Lo desconocido aparece en `sinDetalle` y en el máximo posible.
 - **Volatilidad:** con precios de lunes a viernes se anualiza con 252 días; si también los hay en fin de semana, con 365. Perderlo todo es una caída de −100 %, no un dato faltante.
 - **Dividendo por título:** se reparte entre los títulos con que empezó ese día. Lo comprado o vendido ese mismo día no cambia cuánto pagó cada uno.
@@ -99,7 +99,7 @@ Cada precio lleva su día (`d`) y el día en que se conoció (`k`).
 - `comparacion.sesgos` lista lo que impide una comparación pareja: dividendos desconocidos, impuestos que solo pagó la cartera real, operaciones por aclarar, costos, intereses o un punto de partida que cambió. Con alguno, una diferencia pequeña no demuestra nada.
 - `tuyo` compara una sola inversión; no dice qué hiciste con el resto del dinero. Para eso están las tres carteras.
 
-Si los flujos no coinciden, la comparación se declara no comparable. Las huellas detectan cambios y borrados, y un sello por dispositivo detecta si falta su último registro. No son una firma: quien controle todo el archivo y el reloj podría rehacerlo.
+Si los flujos no coinciden, la comparación se declara no comparable. Las huellas detectan cambios y borrados, y un sello por dispositivo detecta si falta su último registro. Seguir escribiendo no lo borra: el sello recuerda lo perdido hasta que otro dispositivo lo devuelva. No son una firma: quien controle todo el archivo y el reloj podría rehacerlo.
 
 ## Laboratorio
 
