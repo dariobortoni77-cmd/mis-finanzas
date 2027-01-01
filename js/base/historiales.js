@@ -13,20 +13,22 @@ function versiones(sobres, claves, acepta) {
 }
 // Historial oficial. Cada inversión usa UN proveedor; los demás solo sirven para contrastar. Si difieren más de tol, ese día no se usa hasta aclararlo
 // est de cada precio: oficial | confirmado | una_fuente. Se calcula aquí porque la otra fuente puede llegar después
-export async function oficial(archivo, { claves = {}, fuentes = [], tol = .01 } = {}) {
-  if (archivo.tipo !== 'diario') throw new Error('Portafolio Norte solo usa el archivo diario. El histórico es del laboratorio.'); const { sobres, avisos } = await archivo.lee(), limpios = sobres.filter(s => s.lote.tipo === 'diario'), m = versiones(limpios, claves, (x, f) => f.cl === 'cierre'), px = {}, de = {}, alDia = {}, conflictos = [];
+// ids (públicos) y desde: solo esas inversiones y, si se dicen, desde ese día, sin abrir todo el archivo. desde necesita ids. El resultado de cada una es el mismo
+export async function oficial(archivo, { claves = {}, fuentes = [], tol = .01, ids = null, desde = null } = {}) {
+  if (archivo.tipo !== 'diario') throw new Error('Portafolio Norte solo usa el archivo diario. El histórico es del laboratorio.'); if (desde && !ids) throw new Error('Para leer desde un día hay que decir de cuáles inversiones.'); const leido0 = ids ? await archivo.consulta({ ids, desde }) : await archivo.lee(), { sobres, avisos } = leido0, limpios = sobres.filter(s => s.lote.tipo === 'diario'), m = versiones(limpios, claves, (x, f) => f.cl === 'cierre'), px = {}, de = {}, alDia = {}, conflictos = [];
   // Hasta dónde se leyó cada inversión: solo cuentan las cadenas que la cubren (la traen, o dicen por qué no). Otro recolector del mismo proveedor que no la sigue no demuestra nada
-  const fin = {}, cubre = {}, rotos = new Set(avisos.map(a => a.cadena.split('/')[2])); for (const { lote: x } of limpios) { const c = cadena(x), d = diaMx(x.cerrado); if (!(fin[c] >= d)) fin[c] = d; for (const { id } of [...x.filas, ...x.sin]) if (id !== '*') ((cubre[x.f] ||= {})[nombre(claves, id)] ||= new Set()).add(c); }
+  const fin = {}, cubre = {}, rotos = new Set(avisos.map(a => a.cadena.split('/')[2])); if (ids) { for (const [c, t] of Object.entries(leido0.fin)) fin[c] = diaMx(t); for (const [id, l] of Object.entries(leido0.cubre)) for (const c of l) ((cubre[c.split('/')[2]] ||= {})[nombre(claves, id)] ||= new Set()).add(c); } else for (const { lote: x } of limpios) { const c = cadena(x), d = diaMx(x.cerrado); if (!(fin[c] >= d)) fin[c] = d; for (const { id } of [...x.filas, ...x.sin]) if (id !== '*') ((cubre[x.f] ||= {})[nombre(claves, id)] ||= new Set()).add(c); }
   // Con lotes dañados o un reloj por aclarar, Norte espera en vez de ejecutar o dar por vencido con lo que quedó
   const leido = (f, k) => (rotos.has(f) ? '0000-01-01' : [...cubre[f][k]].map(c => fin[c]).sort().at(-1)); // le faltan lotes: Norte espera a que se reparen, en vez de ejecutar con lo que quedó
+  const dieron = {}; for (const [id, l] of Object.entries(leido0.tienen || {})) (dieron[nombre(claves, id)] ||= []).push(...l); for (const k of Object.keys(dieron)) if (!m.has(k)) m.set(k, new Map());
   for (const [k, g] of m) {
-    const l = [...g.keys()].sort(porOrden(fuentes)), f = l[0]; de[k] = f; alDia[k] = leido(f, k); px[k] = [];
-    for (const [d, v] of g.get(f)) { const otros = l.slice(1).flatMap(q => g.get(q).get(d)?.slice(0, 1) || []), mal = otros.filter(o => o.c !== v[0].c || Math.abs(o.p / v[0].p - 1) > tol); if (mal.length) { conflictos.push({ clave: k, d, valores: [v[0], ...mal].map(({ f, p, c }) => ({ f, p, c })) }); continue; } const est = v[0].q === 'oficial' ? 'oficial' : otros.length ? 'confirmado' : 'una_fuente', w = v.map(r => ({ ...r, est })); px[k].push(w.length > 1 ? { ...w[0], v: w } : w[0]); } px[k].sort((a, b) => (a.d < b.d ? -1 : 1));
+    const l = [...new Set([...g.keys(), ...(dieron[k] || [])])].sort(porOrden(fuentes)), f = l[0]; de[k] = f; if (!g.has(f)) { px[k] = []; alDia[k] = leido(f, k); continue; } alDia[k] = leido(f, k); px[k] = [];
+    for (const [d, v] of g.get(f)) { const otros = l.slice(1).flatMap(q => g.get(q)?.get(d)?.slice(0, 1) || []), mal = otros.filter(o => o.c !== v[0].c || Math.abs(o.p / v[0].p - 1) > tol); if (mal.length) { conflictos.push({ clave: k, d, valores: [v[0], ...mal].map(({ f, p, c }) => ({ f, p, c })) }); continue; } const est = v[0].q === 'oficial' ? 'oficial' : otros.length ? 'confirmado' : 'una_fuente', w = v.map(r => ({ ...r, est })); px[k].push(w.length > 1 ? { ...w[0], v: w } : w[0]); } px[k].sort((a, b) => (a.d < b.d ? -1 : 1));
   } return { h: arma(px, { alDia }), fuentes: de, conflictos, avisos };
 }
 // Historial para experimentos. Supone que cada precio se supo su propio día, así que no demuestra nada sobre lo que Norte sabía
 // cl: una sola clase por serie. Mezclar cierres con cierres ajustados inventaría saltos
-export async function laboratorio(archivo, { claves = {}, fuentes = [], cl = 'cierre' } = {}) {
-  const { sobres, avisos } = await archivo.lee(), m = versiones(sobres, claves, (x, f) => f.cl === cl || f.id === USDMXN), px = {}, de = {}; for (const [k, g] of m) { const f = [...g.keys()].sort(porOrden(fuentes))[0]; de[k] = f; px[k] = [...g.get(f).values()].map(([{ k: _, rec, ...r }]) => r).sort((a, b) => (a.d < b.d ? -1 : 1)); }
+export async function laboratorio(archivo, { claves = {}, fuentes = [], cl = 'cierre', ids = null, desde = null } = {}) {
+  const { sobres, avisos } = ids ? await archivo.consulta({ ids }) : await archivo.lee(), m = versiones(sobres, claves, (x, f) => f.cl === cl || f.id === USDMXN), px = {}, de = {}; for (const [k, g] of m) { const f = [...g.keys()].sort(porOrden(fuentes))[0]; de[k] = f; px[k] = [...g.get(f).values()].map(([{ k: _, rec, ...r }]) => r).filter(x => !desde || x.d >= desde).sort((a, b) => (a.d < b.d ? -1 : 1)); }
   return { h: arma(px, { simulacion: true }), fuentes: de, conflictos: [], avisos };
 }
