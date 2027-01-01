@@ -96,6 +96,7 @@ Falta decidir, cuando haya estrategias: guardar también qué estrategia y qué 
 - Si el reloj de un aparato se adelantó por error, los precios siguientes quedan dudosos hasta que la hora real lo alcance. No se pierde nada, pero Norte no ejecuta con ellos.
 - Si un recolector deja de funcionar, las órdenes de sus inversiones esperan hasta que vuelva o se borre ese proveedor.
 - El sistema operativo puede borrar IndexedDB. Se vuelve a leer del depósito; las correcciones y ejecuciones no dependen de él.
+- Si corriges a mano un precio y eso crea un salto, la recomendación queda pendiente y sale del total, como cualquier salto sin confirmar. Norte dice que el precio lo corregiste tú, cuánto decía antes y cuál sería el resultado. La evaluación original no se borra, y deshacer la corrección la devuelve al total.
 - El precio que escribes no dice si es cierre o último precio.
 - No se probó en Safari ni en un iPhone real.
 
