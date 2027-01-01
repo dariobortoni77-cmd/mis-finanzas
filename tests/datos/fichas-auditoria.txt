@@ -1,0 +1,60 @@
+Net interest income decreased primarily due to higher deposit costs.|Net interest income|decreased|baja|hecho|0|higher deposit costs|||
+We expect capital expenditures to increase in the second half.|capital expenditures|expect to increase|sube|plan|0|||second half|
+Our largest supplier may not be able to meet our requirements.|Our largest supplier|may not be able to meet our requirements|ocurre|posible|1||||
+Customer acquisition costs rose, but average revenue per user was flat.|Customer acquisition costs|rose|sube|hecho|0||||
+Same-store traffic fell in the third quarter, partially offset by higher average ticket.|Same-store traffic|fell|baja|hecho|0||partially offset|third quarter|higher average ticket
+The company has never paid a cash dividend.|cash dividend|paid|ocurre|hecho|1||||company
+We terminated the merger agreement in October.|merger agreement|terminated|ocurre|hecho|0||||October
+Inventory write-downs were recorded for discontinued products.|Inventory write-downs|recorded|ocurre|hecho|0||||discontinued products
+Loan loss provisions increased because of weaker economic conditions.|Loan loss provisions|increased|sube|hecho|0|weaker economic conditions|||
+The FDA did not approve our lead product candidate.|our lead product candidate|approve|ocurre|hecho|1||||FDA
+Management believes existing cash will be sufficient for twelve months.|existing cash|will be sufficient|ocurre|dicho|0||||Management believes;twelve months
+Approximately 40 stores were closed during the year.|40 stores|closed|ocurre|hecho|0||Approximately||year
+Rental income grew, excluding properties sold.|Rental income|grew|sube|hecho|0||excluding properties sold||
+A subsidiary received a subpoena from the Department of Justice.|A subsidiary|received a subpoena|ocurre|hecho|0||||Department of Justice
+Our credit rating was downgraded to below investment grade.|Our credit rating|downgraded to below investment grade|ocurre|hecho|0||||
+Operating cash flow turned negative.|Operating cash flow|turned negative|ocurre|hecho|0||||
+Organic revenue declined, although reported revenue increased.|Organic revenue|declined|baja|hecho|0||Organic||
+The increase in net income was driven by a one-time tax benefit.|net income|increase|sube|hecho|0|one-time tax benefit|||
+Short sellers claim that our inventory is overstated.|our inventory|is overstated|ocurre|dicho|0||||Short sellers claim
+We restated our financial statements for 2025.|our financial statements|restated|ocurre|hecho|0|||2025|
+Pricing pressure could reduce our margins.|our margins|could reduce|baja|posible|0||||Pricing pressure
+Demand in China weakened as competitors lowered prices.|Demand in China|weakened|baja|hecho|0||||competitors lowered prices
+The goodwill impairment does not affect liquidity.|goodwill impairment|affect liquidity|ocurre|hecho|1||||
+Unless we refinance, we will not meet our obligations in 2028.|our obligations|will not meet|ocurre|hecho|1||Unless we refinance|2028|
+Membership renewals remained stable.|Membership renewals|remained stable|ocurre|hecho|0||||
+Production at the Ohio plant resumed after the strike.|Production at the Ohio plant|resumed|ocurre|hecho|0||||after the strike
+Our chief executive officer pledged shares as collateral.|Our chief executive officer|pledged shares as collateral|ocurre|hecho|0||||
+Advertising revenue declined as a result of lower political spending.|Advertising revenue|declined|baja|hecho|0|lower political spending|||
+Gross margin improved, reflecting a favorable product mix.|Gross margin|improved|sube|hecho|0|favorable product mix|||
+No single customer represented more than ten percent of sales.|No single customer|represented more than ten percent of sales|ocurre|hecho|1||||
+The warranty reserve was reduced following a review of claims.|warranty reserve|reduced|baja|hecho|0||||following a review of claims
+We anticipate that tariffs will raise component costs.|component costs|will raise|sube|plan|0||||We anticipate;tariffs
+Employee turnover slowed.|Employee turnover|slowed|baja|hecho|0||||
+We amended the credit agreement to avoid a covenant breach.|credit agreement|amended|ocurre|hecho|0||||to avoid a covenant breach
+Related party transactions totaled a limited amount.|Related party transactions|totaled|ocurre|hecho|0||limited amount||
+Shipments increased but collections slowed.|collections|slowed|baja|hecho|0||||
+Preliminary results indicate that occupancy rose.|occupancy|rose|sube|hecho|0||Preliminary results||indicate
+Lower interest rates led to higher mortgage originations.|mortgage originations|higher|sube|hecho|0|Lower interest rates|||
+The pension deficit widened.|pension deficit|widened|sube|hecho|0||||
+We have no plans to issue additional equity.|additional equity|plans to issue|ocurre|plan|1||||
+Los ingresos bajaron por menor demanda en Brasil.|ingresos|bajaron|baja|hecho|0|menor demanda|||Brasil
+La empresa no pagará dividendos este año.|dividendos|pagará|ocurre|hecho|1|||año|empresa
+El margen operativo mejoró en el segundo trimestre.|margen operativo|mejoró|sube|hecho|0|||segundo trimestre|
+La compañía podría cerrar dos plantas.|dos plantas|podría cerrar|ocurre|posible|0||||compañía
+La administración espera que las ventas aumenten en 2028.|ventas|aumenten|sube|plan|0|||2028|administración espera
+Según analistas, la demanda disminuirá.|demanda|disminuirá|baja|dicho|0||||Según analistas
+Excluyendo cargos únicos, la utilidad creció 4%.|utilidad|creció 4%|sube|hecho|0||Excluyendo cargos únicos||
+El inventario se redujo ligeramente.|inventario|redujo ligeramente|baja|hecho|0||||
+La fusión quedó cancelada en mayo.|fusión|quedó cancelada|ocurre|hecho|0|||mayo|
+El consejo aprobó recomprar acciones por 300 millones.|consejo|aprobó recomprar acciones|ocurre|hecho|0||||300 millones
+La deuda neta cayó gracias a la venta de activos.|deuda neta|cayó|baja|hecho|0|venta de activos|||
+Las tarifas subirán si el regulador lo autoriza.|tarifas|subirán|sube|hecho|0||si el regulador lo autoriza||
+El director afirmó que la planta ya opera.|planta|opera|ocurre|dicho|0||||director afirmó;ya
+Ningún cliente representó más del 10% de las ventas.|cliente|representó más del 10%|ocurre|hecho|1||||ventas
+La empresa dejó de vender en Argentina.|empresa|dejó de vender|ocurre|hecho|0||||Argentina
+Los costos permanecieron estables.|costos|permanecieron estables|ocurre|hecho|0||||
+El proyecto carece de permisos ambientales.|proyecto|carece de permisos ambientales|ocurre|hecho|1||||
+Las pérdidas se ampliaron en el extranjero.|pérdidas|ampliaron|sube|hecho|0||||extranjero
+La emisora prevé invertir 50 millones de dólares.|emisora|prevé invertir 50 millones de dólares|ocurre|plan|0||||
+Cada vez menos usuarios cancelan el servicio.|usuarios|cancelan|baja|hecho|0||||Cada vez menos;servicio

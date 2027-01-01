@@ -1,36 +1,95 @@
 # Base intercambiable
 
-Preparada con datos ficticios. No está conectada a la app, no usa red y no contiene claves ni direcciones de proveedores.
+Preparada con datos ficticios, en la rama `base-intercambiable`, que incluye los motores corregidos de `motores-norte`. No está conectada a la app, no usa red y no contiene claves ni direcciones de proveedores.
 
 ## Qué se puede cambiar
 Cuatro puertos independientes, elegidos por configuración (`js/base/puertos.js`):
 
 | Puerto | Función | Si falla |
 | --- | --- | --- |
-| `datos` | `trae({ que, id, dia })` | Usa el siguiente proveedor. Si solo hay datos viejos, los entrega marcados como viejos |
+| `datos` | `trae({ que, id, dia, desde })`, `contrasta` | Usa el siguiente proveedor. Si solo hay datos viejos, los entrega marcados |
 | `noticias` | `trae({ id, desde })` | Junta las que sí llegaron y dice que está incompleto |
-| `ia` | `lee({ tarea, documentos })` | Prueba la siguiente. Si ninguna sirve, entrega los documentos sin interpretar |
-| `almacen` | `pon`, `dame`, `lista`, `borraOrigen` | Es uno solo. `muda` copia a otro, comprueba y no borra el anterior |
+| `ia` | `lee({ tarea, documentos })`, `revisaEnvio` | Prueba la siguiente. Si ninguna sirve, entrega los documentos sin interpretar |
+| `almacen` | `pon`, `dame`, `lista`, `borraOrigen` | Es uno solo. Si falla, no se pierde una respuesta ya pagada |
 
-Todo empieza apagado. Un adaptador que no declara `condiciones: 'leídas'` no entra. Agregar un proveedor es escribir su adaptador y nombrarlo en la configuración.
+Todo empieza apagado. Agregar un proveedor es escribir su adaptador y nombrarlo en la configuración. Una configuración, un límite, un permiso o una tarifa que no se entiende **cierra**: no arranca o no llama.
 
-## Reglas comunes
-- **Un proveedor por serie.** No se mezclan ni promedian precios de dos fuentes. `contrasta` dice si coinciden.
-- **Renglón imposible:** se descarta la respuesta completa de ese proveedor.
-- **Tres fallas seguidas:** descansa 15 minutos. Cupo agotado: hasta el día siguiente (UTC).
-- **Mensajes del proveedor:** nunca se muestran ni guardan, porque podrían contener una clave.
-- **Permisos** (`almacen.js`): cada proveedor declara si se puede guardar, sincronizar y por cuántos días. Lo calculado con varios sigue la regla más estricta. `paraCopiar` es lo único que debe entrar a la sincronización o a un respaldo.
-- **Gasto** (`presupuesto.js`): tope 0 por omisión. Se aparta el máximo antes de enviar; una respuesta perdida cuenta como cobrada. Sin tarifa, o con una revisada hace más de 30 días, no se envía. Un tope mayor que cero exige un libro duradero. Para varios aparatos hay una versión SQL de una sola instrucción.
-- **IA** (`ficha.js`): devuelve citas clasificadas, no texto propio. La frase la escribe el código. Solo recibe documentos marcados como públicos, y solo su clave y su texto.
-- **Trazas** (`traza.js`): original → dato → cálculo → estimación. Una interpretación no puede entrar a un cálculo. Los cálculos se repiten para comprobarse.
+## Gasto (`presupuesto.js`)
+Hay **una sola salida** hacia cualquier proveedor, sea del puerto que sea, incluido un almacén externo: salud → gasto apartado → cupo → envío → cobro → lectura.
+
+- Cada adaptador declara `tarifa: { consulta, ent, sal, excedente, revisada }`. Sin tarifa, con un cargo que no se reconoce o revisada hace más de 30 días, no se llama.
+- **Precio cero no basta.** Solo pasa con `excedente: 'bloquea'`: al acabarse lo gratuito, el proveedor deja de responder en lugar de cobrar.
+- Tope 0 por omisión. Se aparta el máximo antes de enviar; una respuesta perdida o con un consumo increíble se cobra completa. Si no se puede anotar el gasto, no se envía.
+- Un tope mayor que cero exige un libro duradero. Para varios aparatos hay una versión SQL de una sola instrucción.
+
+La tarifa la declara quien leyó las condiciones del proveedor. El código no puede comprobar que sea cierta: el tope real también debe fijarse en la cuenta del proveedor.
+
+## Privacidad (`privacidad.js`)
+- Las peticiones se arman con listas cerradas: tipo de dato, identificador de mercado, fecha y tarea. No viaja texto libre.
+- Un documento solo llega a una IA si está marcado como público, si su proveedor tiene el permiso `enviarIA` y si no contiene correos, teléfonos, cuentas, tarjetas, RFC o CURP, frases como "mi saldo", ni lo que entregue `privado()`. `deEstado(s)` saca de la app los nombres, notas y cifras que no deben salir.
+- Lo bloqueado solo pasa con una autorización para **ese contenido exacto, ese proveedor y hasta una fecha**: `autorizaciones: [{ proveedor, huella, hasta }]`. `ia.revisaEnvio` da la huella y el motivo, sin repetir el dato.
+- Lo que calcula Norte no se guarda en un almacén externo.
+
+La revisión de texto es una segunda barrera y no reconoce todo. Un nombre de una sola palabra o una cifra redonda no se detectan, porque también aparecen en noticias. Preguntar por una clave de mercado revela que te interesa.
+
+## Fuentes y contradicciones
+- `fuente.clase`: `oficial`, `secundaria` o `no_verificada`, que es lo que vale si no se dice nada. Oficial exige autoridad y una lista de qué: un banco central lo es de su tipo de cambio, no del precio de una acción.
+- `datos.trae` pregunta a **todos** los encendidos y compara todos los días en común, no solo el último. Si difieren más de 1 %, el estado es `en_conflicto`: entrega las discrepancias, ninguna fila y una huella. Los motores dan `null`, no una cifra.
+- El conflicto se resuelve a mano con `resoluciones: [{ huella, origen, motivo }]`. Si cambia cualquier valor en disputa, se vuelve a preguntar. Ni siquiera la fuente oficial gana sola.
+- Estados: `vigente`, `incompleto` (faltan días hábiles), `provisional`, `viejo`, `en_conflicto`, `sin_datos`. Un proveedor completo gana a uno incompleto y un dato definitivo a uno provisional.
+
+Comparar gasta una consulta por proveedor. Con una sola fuente se avisa que nadie más lo confirma.
+
+## Trazas (`traza.js`)
+Original → dato → cálculo → estimación. Se pasa a `monta` con `traza` y cada dato queda unido a su original.
+
+- Un dato se **compara con su original** al registrarlo: cifra, unidad, fecha, entidad y periodo, todos del mismo renglón. Si contradice, no entra. Lo que no se pudo comparar queda en `sin` y se hereda.
+- Una cifra leída de un texto nunca queda confirmada sola, aunque la cita exista.
+- No se acepta nada publicado ni recibido después del corte, ni recibido antes de publicarse.
+- Al abrir una traza guardada se repiten cálculos y huellas. Si falta un original, no se abre. Sin los contenidos se abre y `sinContenido` dice qué no se pudo comparar.
+- **`sustenta(ids)` es la puerta de toda decisión.** Con una sola evidencia sin confirmar, en conflicto o de fuente no verificada, responde que no.
+
+## Ficha de interpretación (`ficha.js`)
+La IA señala una cita y la clasifica; no redacta ni da cifras. El criterio es positivo: **lo que no se puede comprobar no se confirma**.
+
+| Estado | Significado |
+| --- | --- |
+| `rechazada` | Contradice la cita o trae texto que no está en ella |
+| `no_confirmada` | Es literal, pero algo no se pudo comprobar. Se lee con aviso y no sirve para decidir |
+| `confirmada` | Cada campo tiene su prueba en la oración |
+
+- **Causa:** exige un conector explícito, del lado correcto y pegado a ella. "Por", "tras" o "reflecting" solos no bastan.
+- **Hecho o proyección:** un futuro es plan, no hecho. Un hecho necesita un verbo reconocido de algo ocurrido.
+- **Condición y tiempo:** con su marca y completos. **Importancia relativa:** las palabras de grado se muestran en `matices`.
+- **Tema:** completo y junto a la acción. Si otro sujeto hizo la acción, queda sin confirmar.
+
+Medición con las alteraciones de cada frase:
+
+| Conjunto | Correctas confirmadas | Sin confirmar | Rechazadas | Alteradas que se confirman |
+| --- | --- | --- | --- | --- |
+| Auditoría (60) | 34 | 25 | 1 | 0 de 1,242 |
+| Propias (17) | 14 | 3 | 0 | 0 de 280 |
+| Engañosas (21) | — | — | — | 0 |
+
+La rechazada es "We expect capital expenditures to increase": la acción no está seguida en la cita. Estas cifras no miden frases nuevas; eso lo hace la auditoría con un conjunto que no se ha visto.
 
 ## Uniones (`puente.js`)
-- `aHistorial`: datos del puerto → historial para `js/motores/`. Los precios provisionales quedan fuera. No escribe en el estado de la app.
-- `deProveedor`: envuelve un proveedor con el contrato de `js/mercado/proveedores.js`. Comprobado contra su simulador con `BASE_MERCADO=ruta/js/mercado node --test tests/base.test.mjs`.
+- `aHistorial`: respuestas del puerto → historial para `js/motores/`. Cada precio lleva su origen, el día en que se supo, su estado, su clase y su evidencia. No escribe en la app.
+- Una serie descargada hoy **se supo hoy**, así que no sirve para simular el pasado. `historico: true` lo permite con un aviso, porque podría traer correcciones posteriores.
+- `deProveedor`: envuelve un proveedor con el contrato de `js/mercado/proveedores.js`. Comprueba que cada valor esté en la respuesta original.
+
+## Pruebas
+```bash
+node --test tests/base.test.mjs tests/base-auditoria.test.mjs tests/ficha.test.mjs
+```
+
+`tests/base-auditoria.test.mjs` tiene una prueba por hallazgo (X1–X3, Y1–Y8, Z1–Z5). `tests/datos/fichas-auditoria.txt` conserva los 60 casos de la auditoría.
 
 ## Límites conocidos
-- La ficha detecta errores comprobables (recortes, negaciones, condiciones, certeza). No garantiza que una interpretación sea correcta; falta medirla con ejemplos ajenos a su diseño.
-- Las listas de palabras cubren español e inglés comunes. Una palabra desconocida se rechaza por quedar sin mostrar, pero una ironía o una negación implícita pueden pasar.
-- Las pausas y detenciones viven en memoria: se olvidan al reiniciar. Los cupos y el gasto dependen del libro que se use.
-- No se ha probado ningún proveedor, modelo ni almacén real.
+- Confirmada quiere decir que la cita lo dice, no que sea verdad. Una ironía, o un párrafo anterior que cambie el sentido, no se detecta.
+- La ficha cubre español e inglés y prefiere dudar: cerca de 4 de cada 10 correctas quedan sin confirmar.
+- Las noticias sueltas no se registran en la traza; los documentos que lee la IA sí, si traen fecha y cuándo se recibieron.
+- Las pausas y detenciones viven en memoria. Los cupos y el gasto dependen del libro.
+- Ningún proveedor, modelo ni almacén real se ha probado.
+- Ninguna pantalla ni recomendación llama todavía a `sustenta`. Al conectar la base, toda recomendación debe pasar por ahí.
 - `js/lab/ia.js` conserva su propio control de gasto. Antes de conectar una IA hay que dejar uno solo: este.
