@@ -131,13 +131,13 @@ export function procesa(s, dev, { asOf = todayStr(), h = P.historial(s), edicion
 // El primer precio posterior a la recomendación que cumpla la condición. Una venta o compra "a mercado" toma el primero que haya
 // Solo en la moneda de la orden: que tú la hayas comprado en pesos no impide ejecutar una orden en dólares
 function toca(h, r, asOf) {
-  let otra = false, tarde = false, no = false;
+  let otra = false, tarde = false, no = false; const al = h.alDia?.[r.ticker], alF = r.cur === 'USD' ? h.alDia?.[P.DOLAR] : null; // hasta dónde se ha leído al recolector, si cubre esta inversión
   for (const x of h.precios[r.ticker] || []) {
     if (x.d <= r.date || x.d > r.vigencia) continue; const l = x.v || [x]; if (!l.some(q => q.c === r.cur)) { otra = true; continue; } const p = P.aTiempo(x, { despues: r.date, cur: r.cur, sin: r.sabidos }); if (!p) { tarde = true; continue; }
-    if ((r.precioMax != null && p.p > r.precioMax) || (r.precioMin != null && p.p < r.precioMin)) { no = true; continue; } const f = cambio(h, x.d, r.cur === 'USD' ? 5 : 7); if (r.cur === 'USD' && !f) continue;
+    if ((r.precioMax != null && p.p > r.precioMax) || (r.precioMin != null && p.p < r.precioMin)) { no = true; continue; } if ((al && (p.rc ? x.d > al : x.d >= al)) || (alF && x.d >= alF)) return null; const f = cambio(h, x.d, r.cur === 'USD' ? 5 : 7); if (r.cur === 'USD' && !f) continue;
     return { fecha: x.d, precio: p.p, cur: p.c, fuente: p.s, ...(p.pub ? { publicado: p.pub } : {}), ...(p.disp ? { disponible: p.disp } : {}), conocido: p.k, fx: f?.p || null, fxFecha: f?.d || null, fxConocido: f?.k || null };
   }
-  return asOf <= r.vigencia ? null : otra && !no && !tarde ? { estado: 'imposible', fecha: addDays(r.vigencia, 1), motivo: 'otraMoneda' } : { estado: 'vencida', fecha: addDays(r.vigencia, 1), motivo: no ? 'precio' : tarde ? 'tarde' : 'sinPrecio' };
+  return asOf <= r.vigencia || (al && al <= r.vigencia) ? null : otra && !no && !tarde ? { estado: 'imposible', fecha: addDays(r.vigencia, 1), motivo: 'otraMoneda' } : { estado: 'vencida', fecha: addDays(r.vigencia, 1), motivo: no ? 'precio' : tarde ? 'tarde' : 'sinPrecio' };
 }
 // El dólar más cercano a ese día que se conoció a tiempo
 function cambio(h, d, tol) { for (let i = h.dolar.length - 1; i >= 0; i--) { const x = h.dolar[i]; if (x.d > d) continue; if (diffDays(x.d, d) > tol) return null; const y = P.aTiempo(x); if (y) return y; } return null; }

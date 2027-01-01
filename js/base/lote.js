@@ -13,13 +13,12 @@
 // La huella detecta daños y cambios sobre lo ya visto. No es una firma: no prueba que el recolector no se equivocara.
 import { sha256, canon } from '../diario.js';
 import { recibo } from './recibo.js';
+import { diaMx } from '../motores/registro.js';
+export { diaMx };
 export const FORMATO = 'norte-precios', VERSION = 1, DOLAR = 'USDMXN', MARGEN = 3e5; // 5 minutos entre relojes
 export const TIPOS = ['diario', 'historico'], CLASES = ['cierre', 'ajustado', 'ultimo'], FUENTES = ['oficial', 'secundaria', 'no_verificada'], POR = ['cerrado', 'hueco', 'dudoso', 'sin_respuesta'];
 const CAMPOS = ['formato', 'version', 'recolector', 'tipo', 'f', 'n', 'previo', 'cerrado', 'crudo', 'filas', 'sin', 'huella'], FILA = ['id', 'd', 'p', 'c', 'cl', 'fc', 'rec', 'pub', 'disp'], SIN = ['id', 'd', 'por'];
 const ID = /^[A-Z0-9][A-Z0-9.-]{0,19}$/, NOMBRE = /^[a-z0-9][a-z0-9_-]{0,23}$/, HEX = /^[0-9a-f]{64}$/;
-const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit', day: '2-digit' });
-// El día en México de un instante. En UTC, lo recibido después de las 18:00 caería en el día siguiente
-export const diaMx = t => fmt.format(new Date(t));
 export const esDia = d => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d;
 export const esInstante = t => typeof t === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(t) && !Number.isNaN(Date.parse(t)) && new Date(t).toISOString() === t;
 export const huellaDe = ({ huella, ...x }) => sha256(canon(x));
@@ -49,7 +48,7 @@ export const cabezaDe = x => ({ n: x.n, huella: x.huella, cerrado: x.cerrado });
 // En un lote diario, lo provisional, ajustado o sin clase va en sin. ultima(id, d): la última fila escrita de ese día, para no repetir lo idéntico y conservar su primera recepción
 export function deFilas(l, { tipo = 'diario', ultima = () => null } = {}) {
   const filas = [], sin = []; for (const x of l) {
-    const rec = recibo(x), cl = x.id === DOLAR ? 'cierre' : CLASES.includes(x.concepto) ? x.concepto : null; if (!rec || !cl || x.provisional || (tipo === 'diario' && cl !== 'cierre')) { sin.push({ id: x.id, d: x.fecha, por: 'dudoso' }); continue; }
+    const rec = recibo(x), orden = [x.publicado, x.disponible, rec].filter(Boolean).every(t => diaMx(t) >= x.fecha), cl = x.id === DOLAR ? 'cierre' : CLASES.includes(x.concepto) ? x.concepto : null; if (!rec || !cl || !orden || x.provisional || (tipo === 'diario' && cl !== 'cierre')) { sin.push({ id: x.id, d: x.fecha, por: 'dudoso' }); continue; }
     const u = ultima(x.id, x.fecha); if (u && u.p === x.valor && u.c === x.unidad) continue; filas.push({ id: x.id, d: x.fecha, p: x.valor, c: x.unidad, cl, fc: x.clase, rec, pub: x.publicado ?? null, disp: x.disponible ?? null });
   } return { filas, sin };
 }

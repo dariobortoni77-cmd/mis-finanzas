@@ -12,6 +12,7 @@
 //   px:$:AAAA-MM          lo mismo para el dólar, en pesos
 //   pxr:CLAVE             los últimos 12 días con precio               { l: [[día, precio, moneda, origen, conocido, publicado?, disponible?]] }
 //   pxd:CLAVE:AAAA-MM     todos los días de lo que Norte recomendó, lo tengas o no: sin eso no se puede saber si acertó
+//   reg:CLAVE:AAAA-MM     el registro permanente (registro.js): cada precio recibido, con su hora y su huella. Solo crece. Sin él, un precio se puede ver pero Portafolio Norte no ejecuta con él
 //   pxf:CLAVE             el último precio que llegó con fecha futura   { d, p }. Cuando llegue ese día no se dará por bueno
 //   pxc:CLAVE:AAAA-MM-DD  la corrección de un día. Va aparte: nunca ocupa el lugar del cierre ni borra lo que decía antes
 // Lo que nadie anotó no se inventa: sin un precio de esos días, la respuesta es null y se dice qué falta.
@@ -19,10 +20,11 @@ import * as C from '../core.js';
 import * as R from '../rendimientos.js';
 import { RECIENTES } from '../campos.js';
 import { intact } from '../diario.js';
+import * as G from './registro.js';
 const { r2, todayStr, monthOf, monthEnd, diffDays } = C, DIA = /^\d{4}-\d\d-\d\d$/;
 export const DOLAR = '$';
-export const ORIGEN = { manual: 'Lo corregiste tú', cierre: 'Precio guardado', actual: 'Tu último precio', foto: 'Cierre semanal', alta: 'Valor al registrarla', operacion: 'Precio de tu operación' };
-const RANGO = { congelado: 7, manual: 6, cierre: 5, actual: 4, foto: 3, alta: 2, operacion: 1 };
+export const ORIGEN = { manual: 'Lo corregiste tú', cierre: 'Precio guardado', actual: 'Tu último precio', recolector: 'Cierre recibido de la fuente', foto: 'Cierre semanal', alta: 'Valor al registrarla', operacion: 'Precio de tu operación' };
+const RANGO = { congelado: 7, manual: 6, recolector: 5.5, cierre: 5, actual: 4, foto: 3, alta: 2, operacion: 1 };
 const esEfectivo = (s, tk) => tk === C.CASH_USD || s.assets[tk]?.cls === 'efectivo';
 
 // ---------- Guardar ----------
@@ -32,13 +34,16 @@ export function seguidas(s, asOf = todayStr()) { const o = new Set(); for (const
 const adelantado = (s, k, d, p) => { const f = R.cfg(s, 'pxf:' + k); return f?.d === d && f.p === p; };
 // Anota los precios vigentes: lo que tienes, lo que vendiste y lo que solo se recomendó. No se llama sola: la futura interfaz la llamará al guardar un precio. Devuelve lo que cambió.
 // Un mes ya cerrado no cambia en silencio: si llega un precio más cercano al fin de ese mes, el anterior queda en was.
-export function anota(s, asOf = todayStr()) {
+// dev: qué dispositivo lo recibió
+export function anota(s, asOf = todayStr(), dev = null) {
   // Un precio escrito antes de su propia fecha no es evidencia, aunque ese día ya haya llegado
   const aTiempoDe = (d, hora) => d >= todayStr() || !(hora > 1e12) || C.ymd(new Date(hora)) >= d;
-  const out = [], sigue = seguidas(s, asOf), uno = (k, o) => { if (o?.d > todayStr() && o.p > 0) { R.setCfg(s, 'pxf:' + k, { d: o.d, p: o.p }, o.d); return; } if (o && o.d <= asOf && !adelantado(s, k, o.d, o.p) && guarda(s, k, o, asOf, sigue)) out.push(k); };
+  const out = [], sigue = seguidas(s, asOf), uno = (k, o) => { if (o?.d > todayStr() && o.p > 0) { R.setCfg(s, 'pxf:' + k, { d: o.d, p: o.p }, o.d); return; } if (o && o.d <= asOf && !adelantado(s, k, o.d, o.p) && guarda(s, k, { ...o, q: dev }, asOf, sigue)) out.push(k); };
   for (const [tk, x] of Object.entries(s.prices || {})) if (x && !esEfectivo(s, tk) && aTiempoDe(x.date, s.stamps?.['prices/' + tk])) uno(tk, { p: x.price, c: x.cur || 'USD', d: x.date, s: 'cierre' });
   const f = s.fx?.USD; if (f && aTiempoDe(f.date, s.stamps?.['fx/USD'])) uno(DOLAR, { p: f.rate, c: 'MXN', d: f.date, s: 'cierre' }); return out;
 }
+// Para llamarse en cada guardado de la app (app.js, save), antes de sellar los cambios: registra los precios que acabas de escribir, con la hora de ese momento. No cambia precios, saldos ni movimientos, y una falla aquí nunca impide guardar
+export function alGuardar(s, dev = null) { try { return anota(s, todayStr(), dev); } catch (e) { return []; } }
 // Un solo precio que llega de otra parte, sin tocar los de la app
 // publicado y disponible: los días que dijo la fuente. Cuándo lo conoció Norte no se recibe: es hoy
 export function observa(s, k, { date, price, cur = k === DOLAR ? 'MXN' : 'USD', publicado = null, disponible = null }) { const T = todayStr(), f = [date, publicado, disponible, T].filter(x => x != null); if (f.some((x, i) => !DIA.test(x) || (i && x < f[i - 1]))) return false; return guarda(s, k, { p: price, c: cur, d: date, s: 'cierre', ...(publicado ? { pub: publicado } : {}), ...(disponible ? { disp: disponible } : {}) }, T, seguidas(s, T)); }
@@ -47,11 +52,12 @@ function guarda(s, k, o, asOf, sigue) {
   if (!(o.p > 0) || !Number.isFinite(o.p) || !DIA.test(o.d || '') || !o.c) return false; o = { ...o, k: todayStr() };
   // Ese día ya tenía otro precio y ya pasó: es una corrección, no un dato nuevo
   const ya = guardado(s, k, o.d); if (ya && !igual(ya, o) && o.k > o.d) { const c = R.cfg(s, claveC(k, o.d)); if (c && (c.s === 'manual' || igual(c, o))) return false; return corregir(s, k, o, ya, 'Se guardó otro precio para ese día'); }
-  const m = guardaMes(s, k, o, asOf), r = guardaReciente(s, k, o), d = sigue.has(k) && guardaDiario(s, k, o); return m || r || d;
+  const g = G.agrega(s, k, o);
+  const m = guardaMes(s, k, o, asOf), r = guardaReciente(s, k, o), d = sigue.has(k) && guardaDiario(s, k, o); return !!(g || m || r || d);
 }
 const claveC = (k, d) => `pxc:${k}:${d}`, deFila = r => r && { d: r[0], p: r[1], c: r[2], s: r[3], k: r[4], pub: r[5], disp: r[6] };
 function guardado(s, k, d) { const m = R.cfg(s, `px:${k}:${monthOf(d)}`), en = q => deFila(R.cfg(s, q)?.l?.find(r => r[0] === d)); return en(`pxd:${k}:${monthOf(d)}`) || en('pxr:' + k) || (m?.d === d ? m : null) || m?.was?.find(w => w.d === d) || null; }
-function corregir(s, k, o, ya, por) { const key = claveC(k, o.d), c = R.cfg(s, key), was = [...(c ? [...(c.was || []), limpio(c)] : ya ? [limpio(ya)] : [])]; R.setCfg(s, key, { ...limpio(o), m: C.now(), por, ...(was.length ? { was } : {}) }, o.d); return true; }
+function corregir(s, k, o, ya, por) { G.agrega(s, k, { ...o, co: por, ...(o.s === 'manual' ? { m: 1 } : {}) }); const key = claveC(k, o.d), c = R.cfg(s, key), was = [...(c ? [...(c.was || []), limpio(c)] : ya ? [limpio(ya)] : [])]; R.setCfg(s, key, { ...limpio(o), m: C.now(), por, ...(was.length ? { was } : {}) }, o.d); return true; }
 function guardaMes(s, k, o, asOf) {
   const key = `px:${k}:${monthOf(o.d)}`, ya = R.cfg(s, key); if (ya && (ya.d > o.d || (ya.d === o.d && igual(ya, o)))) return false;
   const cerrado = ya && monthOf(o.d) < monthOf(asOf); R.setCfg(s, key, { ...limpio(o), ...(cerrado || ya?.was ? { was: [...(ya.was || []), ...(cerrado ? [limpio(ya)] : [])] } : {}) }, o.d); return true;
@@ -70,10 +76,12 @@ export function corrige(s, k, { date, price, cur = k === DOLAR ? 'MXN' : 'USD', 
 // eventos: { CLAVE: [{ d, tipo: 'mercado' | 'division', razon, fuente }] }, lo que confirmaste sobre un salto de precio. dudoso: no consta cuándo se conoció
 // v: todas las versiones de ese día, si hubo más de una. conocido: solo lo que ya se sabía ese día
 // También se puede armar a mano, con datos de un proveedor o inventados: ver tabla()
-const mejor = (a, b) => RANGO[b.s] - RANGO[a.s] || (a.k < b.k ? 1 : a.k > b.k ? -1 : 0);
+const mejor = (a, b) => RANGO[b.s] - RANGO[a.s] || (a.k < b.k ? 1 : a.k > b.k ? -1 : (b.rec || 0) - (a.rec || 0));
 export function historial(s, { operaciones = true, conocido = null } = {}) {
   // Un precio no se puede conocer antes de su propia fecha: lo anotado por adelantado no es evidencia
-  const m = {}, pon = (k, d, p, c, o, kn, pub, disp) => { if (!(p > 0) || !Number.isFinite(p) || !DIA.test(d || '') || !c) return; const dudoso = !kn; kn ||= d; if (kn < d || (conocido && kn > conocido)) return; const l = (m[k] ||= new Map()); if (!l.has(d)) l.set(d, []); if (!l.get(d).some(x => x.p === p && x.c === c && RANGO[x.s] >= RANGO[o] && x.k <= kn)) l.get(d).push({ d, p, c, s: o, k: kn, ...(pub ? { pub } : {}), ...(disp ? { disp } : {}), ...(dudoso ? { dudoso } : {}) }); };
+  const m = {}, reg = new Set(), pon = (k, d, p, c, o, kn, pub, disp, rec = null) => { if (!(p > 0) || !Number.isFinite(p) || !DIA.test(d || '') || !c) return; if (!rec && reg.has([k, d, p, c].join('|'))) return; const dudoso = !rec; kn ||= d; if (kn < d || (conocido && kn > conocido)) return; const l = (m[k] ||= new Map()); if (!l.has(d)) l.set(d, []); if (!l.get(d).some(x => x.p === p && x.c === c && RANGO[x.s] >= RANGO[o] && x.k <= kn)) l.get(d).push({ d, p, c, s: o, k: kn, ...(pub ? { pub } : {}), ...(disp ? { disp } : {}), ...(rec?.r ? { rec: rec.r } : {}), ...(rec?.cl ? { cl: rec.cl } : {}), ...(dudoso ? { dudoso } : {}) }); };
+  // Primero el registro: es lo único que demuestra cuándo llegó cada precio. De lo demás se sabe el precio, no su recepción
+  const R0 = G.filas(s).filter(r => r.duda !== 'alterada').sort((a, b) => !!a.duda - !!b.duda); for (const r of R0) { const o = r.m ? 'manual' : 'cierre'; if (r.duda) { pon(r.clave, r.d, r.p, r.c, o, r.k, r.pub, r.disp); continue; } pon(r.clave, r.d, r.p, r.c, o, r.k, r.pub, r.disp, r); reg.add([r.clave, r.d, r.p, r.c].join('|')); }
   for (const [k, x] of Object.entries(s.wealth?.cfg || {})) {
     const v = x?.v; if (!v) continue;
     if (k.startsWith('px:')) for (const r of [v, ...(v.was || [])]) pon(k.slice(3, -8), r.d, r.p, r.c, 'cierre', r.k, r.pub, r.disp);
@@ -123,6 +131,12 @@ export const SIMULADO = 'Ese historial es una simulación: supone cuándo se con
 export const exigeReal = h => { if (h?.simulacion) throw new Error(SIMULADO); return h; };
 const sin = ({ v, ...r }) => r, probado = (r, d) => { if (r.dudoso || !r.k || r.k > d) return false; const f = [r.d, r.pub, r.disp, r.k].filter(Boolean); return f.every((x, i) => DIA.test(x) && (!i || x >= f[i - 1])); };
 export const oficial = (h, d) => filtra(exigeReal(h), l => l.flatMap(x => { if (x.d > d) return []; const v = (x.v || [x]).filter(r => probado(r, d)); return !v.length ? [] : [{ ...sin(v[0]), ...(v.length > 1 ? { v } : {}) }]; }));
+// Une el historial de la app con el oficial del recolector (base/historiales.js). Los dos tienen que ser reales: uno de laboratorio se rechaza
+// alDia: hasta cuándo se ha leído la cadena de cada inversión. Norte espera a tenerla completa antes de ejecutar o dar por vencida una orden: así dos aparatos llegan a lo mismo
+export function une(h, otro) {
+  exigeReal(h); exigeReal(otro); const junta = (a = [], b = []) => { const m = new Map(); for (const x of [...a, ...b]) { if (!m.has(x.d)) m.set(x.d, []); m.get(x.d).push(...(x.v || [x])); } return [...m.values()].map(v => { v.sort(mejor); return v.length > 1 ? { ...sin(v[0]), v } : v[0]; }).sort((x, y) => (x.d < y.d ? -1 : 1)); };
+  const precios = {}; for (const k of new Set([...Object.keys(h.precios), ...Object.keys(otro.precios)])) precios[k] = junta(h.precios[k], otro.precios[k]); return { ...h, precios, dolar: junta(h.dolar, otro.dolar), eventos: { ...otro.eventos, ...h.eventos }, alDia: { ...h.alDia, ...otro.alDia } };
+}
 export const dolar = (h, d, tol = 7) => ultimo(h.dolar, d, tol);
 // Primer dato con fecha > d y <= hasta: sirve para ejecutar una orden sin usar precios que ya se conocían
 export const siguiente = (h, tk, d, hasta = '9999-12-31') => { const l = tk === DOLAR ? h.dolar : h.precios[tk]; const x = l?.find(x => x.d > d); return x && x.d <= hasta ? x : null; };
