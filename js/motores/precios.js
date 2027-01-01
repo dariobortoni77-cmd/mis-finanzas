@@ -21,6 +21,7 @@ import * as R from '../rendimientos.js';
 import { RECIENTES } from '../campos.js';
 import { intact } from '../diario.js';
 import * as G from './registro.js';
+import { origenDe, puede } from './origenes.js';
 const { r2, todayStr, monthOf, monthEnd, diffDays } = C, DIA = /^\d{4}-\d\d-\d\d$/;
 export const DOLAR = '$';
 export const ORIGEN = { manual: 'Lo corregiste tú', cierre: 'Precio guardado', actual: 'Tu último precio', recolector: 'Cierre recibido de la fuente', foto: 'Cierre semanal', alta: 'Valor al registrarla', operacion: 'Precio de tu operación' };
@@ -135,8 +136,8 @@ export const comoSeSabia = (h, d) => { const cuando = h.simulacion ? r => r.disp
 // Lo único que puede usar Portafolio Norte para ejecutar: precios con fecha de conocimiento comprobada, conocidos hasta ese día y con sus fechas en orden
 export const SIMULADO = 'Ese historial es una simulación: supone cuándo se conoció cada precio. Portafolio Norte solo usa lo que de verdad se sabía; para experimentar está el laboratorio.';
 export const exigeReal = h => { if (h?.simulacion) throw new Error(SIMULADO); return h; };
-const sin = ({ v, ...r }) => r, probado = (r, d) => { if (r.dudoso || !r.k || r.k > d) return false; const f = [r.d, r.pub, r.disp, r.k].filter(Boolean); return f.every((x, i) => DIA.test(x) && (!i || x >= f[i - 1])); };
-export const oficial = (h, d) => filtra(exigeReal(h), l => l.flatMap(x => { if (x.d > d) return []; const v = (x.v || [x]).filter(r => probado(r, d)); return !v.length ? [] : [{ ...sin(v[0]), ...(v.length > 1 ? { v } : {}) }]; }));
+const sin = ({ v, ...r }) => r, probado = (r, d, h) => { if (!puede(origenDe(r, h), 'ejecutar') || r.dudoso || !r.k || r.k > d) return false; const f = [r.d, r.pub, r.disp, r.k].filter(Boolean); return f.every((x, i) => DIA.test(x) && (!i || x >= f[i - 1])); };
+export const oficial = (h, d) => filtra(exigeReal(h), l => l.flatMap(x => { if (x.d > d) return []; const v = (x.v || [x]).filter(r => probado(r, d, h)); return !v.length ? [] : [{ ...sin(v[0]), ...(v.length > 1 ? { v } : {}) }]; }));
 // Une el historial de la app con el oficial del recolector (base/historiales.js). Los dos tienen que ser reales: uno de laboratorio se rechaza
 // alDia: hasta cuándo se ha leído la cadena de cada inversión. Norte espera a tenerla completa antes de ejecutar o dar por vencida una orden: así dos aparatos llegan a lo mismo
 export function une(h, otro) {

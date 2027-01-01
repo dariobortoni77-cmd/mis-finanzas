@@ -10,7 +10,7 @@
 // Los últimos lotes (hasta COLA) todavía no están en él y se leen directo.
 //
 // crudo: un almacén con pon, dame, lista y borra (almacen.js). permisos(proveedor) => { guardar, dias }: sin permiso escrito no se guarda.
-import * as L from './lote.js';
+import * as PRECIOS from './lote.js';
 import { conReglas, diasValidos } from './almacen.js';
 import { sha256, canon } from '../diario.js';
 export const COLA = 25, HOLGURA = 36e5; // una hora: lo que puede tardar un lote ya cerrado en poder leerse
@@ -20,7 +20,8 @@ export const COLA = 25, HOLGURA = 36e5; // una hora: lo que puede tardar un lote
 // el recolector lleva su propia hora, así que la visita adelantada era la falsa. Entonces se descarta y esos lotes recuperan su día
 const DIA = 864e5, CUANTAS = 400, max = l => Math.max(0, ...l), suma = (l, t) => { const o = [...new Set([...l, t])].sort((a, b) => a - b), i = o.indexOf(t); if (i > 1 && t - o[i - 2] < DIA) o.splice(i - 1, 1); return o.slice(-CUANTAS); };
 const cp = x => JSON.parse(JSON.stringify(x)), RES = () => ({ nuevos: 0, repetidos: 0, tarde: 0, rechazados: [], avisos: [] });
-export function abre(crudo, { tipo = 'diario', permisos, reloj = Date.now }) {
+// contrato: el de precios (lote.js) o el de divisiones y dividendos (eventos.js, con tipo 'eventos'). Misma cadena, mismas defensas
+export function abre(crudo, { contrato: L = PRECIOS, tipo = L.TIPOS[0], permisos, reloj = Date.now }) {
   if (!L.TIPOS.includes(tipo)) throw new Error('Ese tipo de archivo no existe.');
   const al = conReglas(crudo, { permisos: o => (o === 'norte' ? { guardar: true } : permisos(o)), reloj }), pre = `precios/${tipo}/`, kLote = (c, n) => `${pre}${c}/lote/${String(n).padStart(7, '0')}`, kCab = c => `${pre}${c}/cabeza`, kVis = c => `${pre}${c}/visto`, kInd = c => `${pre}${c}/indice`, kFra = (c, q) => `${pre}${c}/f/${q}`, deCad = c => c.split('/')[2];
   const cabeza = async c => { const x = await al.dame(kCab(c)); return x && Number.isSafeInteger(x.n) ? x : null; }, visitas = async c => (await al.dame(kVis(c))) || { l: [], p: [] }, guarda = async (k, v, o, at) => { const r = await al.pon(k, v, o, { at }); if (!r.ok) throw Object.assign(new Error(r.por), { por: r.por }); };
@@ -60,7 +61,7 @@ export function abre(crudo, { tipo = 'diario', permisos, reloj = Date.now }) {
     } catch (e) { no(c, null, e.por || 'almacen'); } return out;
   }
   // ---------- Índice ----------
-  const firma = x => sha256(canon(x)).slice(0, 24), sinPlazo = c => { const q = permisos(deCad(c)) || {}; return q.guardar === true && diasValidos(q.dias) && (q.dias ?? Infinity) === Infinity; };
+  const firma = x => sha256(canon(x)).slice(0, 24), sinPlazo = c => { if (L.SIN_INDICE) return false; const q = permisos(deCad(c)) || {}; return q.guardar === true && diasValidos(q.dias) && (q.dias ?? Infinity) === Infinity; };
   const memo = new Map(), indice = async c => { const x = sinPlazo(c) ? await al.dame(kInd(c)) : null; return x?.v === 1 && Number.isSafeInteger(x.hasta) && x.fra && Array.isArray(x.cubre) ? x : null; }, olvida = async c => { memo.clear(); await crudo.borra(kInd(c)); return true; };
   const bien = (s, c, n) => !!s?.lote && s.lote.tipo === tipo && s.lote.n === n && L.cadena(s.lote) === c && L.huellaDe(s.lote) === s.lote.huella;
   const fraccion = async (c, q, h) => { const k = `${c}|${q}|${h}`; if (memo.has(k)) return memo.get(k); const v = await al.dame(kFra(c, q)); if (!Array.isArray(v) || firma(v) !== h) return null; if (memo.size > 400) memo.clear(); memo.set(k, v); return v; };
@@ -74,6 +75,7 @@ export function abre(crudo, { tipo = 'diario', permisos, reloj = Date.now }) {
   // Solo unas inversiones, y solo desde un día. Da lo mismo que lee() para ellas; no revisa los lotes que no abre (para eso está lee)
   // cubre: qué cadenas siguen a cada una. fin: hasta cuándo llega cada cadena. tienen: qué proveedores dieron algún precio de ella, aunque sea anterior a desde: el proveedor se elige con toda la historia
   async function consulta({ ids, desde = null }) {
+    if (L.SIN_INDICE) throw new Error('Ese archivo se lee completo.');
     const quiero = new Set(ids), out = [], avisos = [], cubre = {}, fin = {}, tienen = {}, sirve = f => quiero.has(f.id) && (!desde || f.d >= desde);
     for (const c of await cadenas()) {
       const cab = await cabeza(c); if (!cab) continue; fin[c] = cab.cerrado; const con = new Set(), da = new Set(), [recolector, , f] = c.split('/'); let x = await indice(c), l = [];

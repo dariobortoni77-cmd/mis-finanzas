@@ -3,6 +3,8 @@ import { DOLAR as USDMXN, diaMx, cadena } from './lote.js';
 import { DOLAR } from '../motores/precios.js';
 // claves: { 'ID-PUBLICO': 'TU-CLAVE' } cuando no se llaman igual. fuentes: el orden de preferencia; las que no estén van después, por nombre
 const nombre = (claves, id) => (id === USDMXN ? DOLAR : claves[id] || id), porOrden = fuentes => (a, b) => { const i = f => { const n = fuentes.indexOf(f); return n < 0 ? 1e6 : n; }; return i(a) - i(b) || (a < b ? -1 : a > b ? 1 : 0); };
+// Dos instrumentos distintos no pueden ser la misma inversión: el VOO de Estados Unidos en dólares y el del SIC en pesos se mezclarían como si uno corrigiera al otro
+const sinMezcla = claves => { const ya = new Map(); for (const [id, k] of Object.entries(claves)) { if (ya.has(k)) throw new Error(`${ya.get(k)} y ${id} no pueden ser la misma inversión (${k}).`); ya.set(k, id); } };
 const arma = (m, extra) => { const { [DOLAR]: dolar = [], ...precios } = m; return { precios, dolar, eventos: {}, ...extra }; };
 // Todas las versiones por inversión, día y proveedor, de la más reciente a la primera
 function versiones(sobres, claves, acepta) {
@@ -15,7 +17,7 @@ function versiones(sobres, claves, acepta) {
 // est de cada precio: oficial | confirmado | una_fuente. Se calcula aquí porque la otra fuente puede llegar después
 // ids (públicos) y desde: solo esas inversiones y, si se dicen, desde ese día, sin abrir todo el archivo. desde necesita ids. El resultado de cada una es el mismo
 export async function oficial(archivo, { claves = {}, fuentes = [], tol = .01, ids = null, desde = null } = {}) {
-  if (archivo.tipo !== 'diario') throw new Error('Portafolio Norte solo usa el archivo diario. El histórico es del laboratorio.'); if (desde && !ids) throw new Error('Para leer desde un día hay que decir de cuáles inversiones.'); const leido0 = ids ? await archivo.consulta({ ids, desde }) : await archivo.lee(), { sobres, avisos } = leido0, limpios = sobres.filter(s => s.lote.tipo === 'diario'), m = versiones(limpios, claves, (x, f) => f.cl === 'cierre'), px = {}, de = {}, alDia = {}, conflictos = [];
+  if (archivo.tipo !== 'diario') throw new Error('Portafolio Norte solo usa el archivo diario. El histórico es del laboratorio.'); if (desde && !ids) throw new Error('Para leer desde un día hay que decir de cuáles inversiones.'); sinMezcla(claves); const leido0 = ids ? await archivo.consulta({ ids, desde }) : await archivo.lee(), { sobres, avisos } = leido0, limpios = sobres.filter(s => s.lote.tipo === 'diario'), m = versiones(limpios, claves, (x, f) => f.cl === 'cierre'), px = {}, de = {}, alDia = {}, conflictos = [];
   // Hasta dónde se leyó cada inversión: solo cuentan las cadenas que la cubren (la traen, o dicen por qué no). Otro recolector del mismo proveedor que no la sigue no demuestra nada
   const fin = {}, cubre = {}, rotos = new Set(avisos.map(a => a.cadena.split('/')[2])); if (ids) { for (const [c, t] of Object.entries(leido0.fin)) fin[c] = diaMx(t); for (const [id, l] of Object.entries(leido0.cubre)) for (const c of l) ((cubre[c.split('/')[2]] ||= {})[nombre(claves, id)] ||= new Set()).add(c); } else for (const { lote: x } of limpios) { const c = cadena(x), d = diaMx(x.cerrado); if (!(fin[c] >= d)) fin[c] = d; for (const { id } of [...x.filas, ...x.sin]) if (id !== '*') ((cubre[x.f] ||= {})[nombre(claves, id)] ||= new Set()).add(c); }
   // Con lotes dañados o un reloj por aclarar, Norte espera en vez de ejecutar o dar por vencido con lo que quedó
@@ -29,6 +31,6 @@ export async function oficial(archivo, { claves = {}, fuentes = [], tol = .01, i
 // Historial para experimentos. Supone que cada precio se supo su propio día, así que no demuestra nada sobre lo que Norte sabía
 // cl: una sola clase por serie. Mezclar cierres con cierres ajustados inventaría saltos
 export async function laboratorio(archivo, { claves = {}, fuentes = [], cl = 'cierre', ids = null, desde = null } = {}) {
-  const { sobres, avisos } = ids ? await archivo.consulta({ ids }) : await archivo.lee(), m = versiones(sobres, claves, (x, f) => f.cl === cl || f.id === USDMXN), px = {}, de = {}; for (const [k, g] of m) { const f = [...g.keys()].sort(porOrden(fuentes))[0]; de[k] = f; px[k] = [...g.get(f).values()].map(([{ k: _, rec, ...r }]) => r).filter(x => !desde || x.d >= desde).sort((a, b) => (a.d < b.d ? -1 : 1)); }
+  sinMezcla(claves); const { sobres, avisos } = ids ? await archivo.consulta({ ids }) : await archivo.lee(), m = versiones(sobres, claves, (x, f) => f.cl === cl || f.id === USDMXN), px = {}, de = {}; for (const [k, g] of m) { const f = [...g.keys()].sort(porOrden(fuentes))[0]; de[k] = f; px[k] = [...g.get(f).values()].map(([{ k: _, rec, ...r }]) => r).filter(x => !desde || x.d >= desde).sort((a, b) => (a.d < b.d ? -1 : 1)); }
   return { h: arma(px, { simulacion: true }), fuentes: de, conflictos: [], avisos };
 }
