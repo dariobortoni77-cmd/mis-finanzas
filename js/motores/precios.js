@@ -12,7 +12,7 @@
 //   px:$:AAAA-MM          lo mismo para el dólar, en pesos
 //   pxr:CLAVE             los últimos 12 días con precio               { l: [[día, precio, moneda, origen, conocido, publicado?, disponible?]] }
 //   pxd:CLAVE:AAAA-MM     todos los días de lo que Norte recomendó, lo tengas o no: sin eso no se puede saber si acertó
-//   reg:CLAVE:AAAA-MM     el registro permanente (registro.js): cada precio recibido, con su hora y su huella. Solo crece. Sin él, un precio se puede ver pero Portafolio Norte no ejecuta con él
+//   reg:CLAVE:AAAA-MM:DISPOSITIVO   el registro permanente (registro.js): cada precio recibido, con su hora y su huella. Solo crece. Sin él, un precio se puede ver pero Portafolio Norte no ejecuta con él
 //   pxf:CLAVE             el último precio que llegó con fecha futura   { d, p }. Cuando llegue ese día no se dará por bueno
 //   pxc:CLAVE:AAAA-MM-DD  la corrección de un día. Va aparte: nunca ocupa el lugar del cierre ni borra lo que decía antes
 // Lo que nadie anotó no se inventa: sin un precio de esos días, la respuesta es null y se dice qué falta.
@@ -42,7 +42,7 @@ export function anota(s, asOf = todayStr(), dev = null) {
   for (const [tk, x] of Object.entries(s.prices || {})) if (x && !esEfectivo(s, tk) && aTiempoDe(x.date, s.stamps?.['prices/' + tk])) uno(tk, { p: x.price, c: x.cur || 'USD', d: x.date, s: 'cierre' });
   const f = s.fx?.USD; if (f && aTiempoDe(f.date, s.stamps?.['fx/USD'])) uno(DOLAR, { p: f.rate, c: 'MXN', d: f.date, s: 'cierre' }); return out;
 }
-// Para llamarse en cada guardado de la app (app.js, save), antes de sellar los cambios: registra los precios que acabas de escribir, con la hora de ese momento. No cambia precios, saldos ni movimientos, y una falla aquí nunca impide guardar
+// La app NO usa esto: registraría con la hora de hoy también los precios que ya estaban. En cada guardado usa anotaEscritos (precios-escritos.js), que solo registra lo que cambió. Queda para pruebas y experimentos
 export function alGuardar(s, dev = null) { try { return anota(s, todayStr(), dev); } catch (e) { return []; } }
 // Un solo precio que llega de otra parte, sin tocar los de la app
 // publicado y disponible: los días que dijo la fuente. Cuándo lo conoció Norte no se recibe: es hoy

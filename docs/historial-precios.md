@@ -53,19 +53,9 @@ El día en que se supo (`k`) es el de la recepción en hora de México. En UTC, 
 - **Primera versión.** Si un precio se corrigió, la orden se ejecuta con la primera versión conocida después de darla; para valuar se usa la última. Así da igual qué día se abra la app.
 - **Cadena a medias.** Norte no ejecuta ni da por vencida una orden hasta haber leído al recolector más allá de ese día. Así dos aparatos llegan al mismo resultado.
 
-## Enganche en la app (preparado, no aplicado)
+## Enganche en la app (aplicado en la candidata 2.6)
 
-Dos líneas en `app.js`. Cubren los cuatro lugares donde hoy se escribe un precio, porque todos pasan por `save`:
-
-```js
-import { alGuardar } from './motores/precios.js';
-// en save(), antes de C.stampChanges:
-if (!fromSync) { alGuardar(S, localStorage.getItem('mf-dev-v1')); try { C.stampChanges(…
-```
-
-`tests/historial-navegador.mjs` las pone al servir la app real y comprueba: escribir sin internet, cerrar, abrir, pasar por la versión publicada y volver. Al aplicarlas hay que agregar los módulos a `sw.js` y cambiar versión y `CACHE`.
-
-Conviene aplicarlas pronto: lo que no se registra hoy no se puede reconstruir después.
+`save()` llama a `anotaEscritos` (`js/precios-escritos.js`) con el estado del guardado anterior. Solo registra lo que cambió. La idea original, llamar a `alGuardar` con todos los precios, se descartó: habría puesto la hora de hoy a precios escritos hace meses. Ver `version-2.6.md`.
 
 ## Archivo del recolector
 

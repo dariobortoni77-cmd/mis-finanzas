@@ -25,7 +25,7 @@ test('Con el reloj atrasado, un precio viejo no pasa por recién publicado', () 
   guarda(s, () => {}); assert.ok(G.filas(s).some(x => x.p === 11 && !x.duda && x.k === '3001-05-11'), 'con el reloj bien, consta desde hoy'); assert.deepEqual(N.procesa(s, 'd1'), [], 'y ya es tarde');
 });
 test('Una fila cambiada a mano no cuenta, ni ensucia al unir', () => {
-  const s = mk('3001-06-01'); reloj('3001-06-28'); escribe(s, 10, '3001-06-05'); const bien = cp(s), k = 'reg:AAA:3001-06', f = s.wealth.cfg[k].v.l[0]; f.k = '3001-06-05'; assert.equal(G.filas(s)[0].duda, 'alterada'); assert.equal(G.revisa(s).ok, false); assert.deepEqual(ofi(s, 'AAA'), []);
+  const s = mk('3001-06-01'); reloj('3001-06-28'); escribe(s, 10, '3001-06-05'); const bien = cp(s), k = Object.keys(s.wealth.cfg).find(i => i.startsWith('reg:AAA:3001-06')), f = s.wealth.cfg[k].v.l[0]; f.k = '3001-06-05'; assert.equal(G.filas(s)[0].duda, 'alterada'); assert.equal(G.revisa(s).ok, false); assert.deepEqual(ofi(s, 'AAA'), []);
   for (const m of [merge(cp(s), cp(bien)), merge(cp(bien), cp(s))]) assert.deepEqual(ofi(m, 'AAA'), [['3001-06-05', 10, '3001-06-28']]);
 });
 test('Adelantar la fecha conocida en los demás lugares donde hay precios tampoco sirve', () => {

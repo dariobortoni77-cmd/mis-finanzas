@@ -184,7 +184,7 @@ test('Sacar capital y regresarlo no es inversión nueva', () => { const s = base
 // ---------- Pagos ----------
 test('M4: la renta pendiente no se cuenta como gasto indispensable y además como pago', () => {
   const s = base(); s.catClass.Renta = 'n'; for (let i = 6; i >= 1; i--) { tx(s, 'ingreso', 'deb', 20000, ym(i) + '-01', { cat: 'Sueldo' }); tx(s, 'gasto', 'deb', 8000, ym(i) + '-28', { cat: 'Renta', recur: 'r1' }); tx(s, 'gasto', 'deb', 12000, ym(i) + '-02', { cat: 'Comida' }); }
-  s.recurring.push({ id: 'r1', name: 'Renta', kind: 'gasto', amt: 8000, cat: 'Renta', freq: 'monthly', day: 31, active: true }); const z = P.situation(s); assert.equal(z.need, 20000); assert.equal(z.duties.total, 0); assert.equal(P.plan(s).options[0].mid.short, 0);
+  s.recurring.push({ id: 'r1', name: 'Renta', kind: 'gasto', amt: 8000, cat: 'Renta', freq: 'monthly', day: 31, active: true, start: ym(6) + '-01' }); const z = P.situation(s); assert.equal(z.need, 20000); assert.equal(z.duties.total, 0); assert.equal(P.plan(s).options[0].mid.short, 0);
 });
 test('M4: una compra a meses cuenta por mensualidad, no completa y además por mensualidad', () => {
   const s = months(base(), 6, { need: 3000 }); for (let i = 6; i >= 1; i--) tx(s, 'gasto', 'tc', 6000, ym(i) + '-05', { cat: 'Salud', msi: 6 }); const z = P.situation(s); assert.ok(z.need + z.duties.monthly <= 9000 + .01, `${z.need} + ${z.duties.monthly}`);
@@ -192,7 +192,7 @@ test('M4: una compra a meses cuenta por mensualidad, no completa y además por m
 test('M4: una mensualidad que termina no se proyecta un año', () => {
   const s = months(base(), 3), c0 = C.cardStatus(s, 'tc'); s.accounts[4].msiPrev = [{ desc: 'Tele', monthly: 1000, left: 2, since: T }]; const c = P.emergencyCases(s).cases.find(x => x.id === 'total'); assert.equal(C.r2(c.at[3].amt - 12000 * 12), 1000); assert.ok(c0);
 });
-test('M4: la crisis de 6 meses no repite la renta', () => { const s = base(); start(s, 'deb', 100000); s.recurring.push({ id: 'r1', name: 'Renta', kind: 'gasto', amt: 8000, cat: 'Comida', freq: 'monthly', day: 31, active: true }); lim(s, { emergencyMonths: 0 }); assert.equal(D.crisis(D.measure(s), G.activeLimits(s).values, s, 6).need, 72000); });
+test('M4: la crisis de 6 meses no repite la renta', () => { const s = base(); start(s, 'deb', 100000); s.recurring.push({ id: 'r1', name: 'Renta', kind: 'gasto', amt: 8000, cat: 'Comida', freq: 'monthly', day: 31, active: true, start: T.slice(0, 8) + '01' }); lim(s, { emergencyMonths: 0 }); assert.equal(D.crisis(D.measure(s), G.activeLimits(s).values, s, 6).need, 72000); });
 
 // ---------- Coherencia entre secciones ----------
 test('M6: gastar más de lo declarado se avisa', () => { const s = months(base(), 6, { need: 20000, inc: 40000 }); start(s, 'aho', 36000); K.savePlan(s, { kind: 'emergencia', amt: 36000, acc: 'aho' }); lim(s); const z = P.situation(s); assert.equal(z.under.target, 60000); assert.ok(z.missing.some(m => /60,000/.test(m))); });
