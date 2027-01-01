@@ -196,7 +196,7 @@ export function contribucion(r) {
 // Cuánto cambió el precio de un instrumento, lo tengas o no: en su moneda, por el dólar y en pesos
 export function apreciacion(h, tk, desde, hasta, tol = 7) {
   const a = P.precio(h, tk, desde, tol), b = P.precio(h, tk, hasta, tol); if (!a || !b || a.d === b.d || a.c !== b.c) return { ok: false, por: !a || !b ? 'Falta un precio de esas fechas.' : a.c !== b.c ? 'Sus precios están en monedas distintas.' : 'No hay un precio nuevo.' };
-  const s = P.saltos(h.precios[tk].filter(x => x.d >= a.d && x.d <= b.d)); if (s.length) return { ok: false, por: `El ${s[0].d} cambió como si hubiera una división de títulos (${s[0].razon}). Confírmalo antes de calcular.`, saltos: s };
+  const s = P.casos(h, tk, { desde: a.d, hasta: b.d, cur: a.c }), malo = P.sinAclarar(s); if (malo) return { ok: false, por: P.diSalto(malo), saltos: s };
   const propia = b.p / a.p - 1; if (a.c === 'MXN') return { ok: true, moneda: 'MXN', propia, dolar: null, pesos: propia, desde: a.d, hasta: b.d }; const f = P.dolar(h, desde, tol), g = P.dolar(h, hasta, tol), dolar = f && g && f.d !== g.d ? g.p / f.p - 1 : null;
   return { ok: true, moneda: 'USD', propia, dolar, pesos: dolar == null ? null : (1 + propia) * (1 + dolar) - 1, desde: a.d, hasta: b.d };
 }
