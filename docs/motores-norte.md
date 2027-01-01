@@ -152,7 +152,8 @@ Todo se agrega; nada existente cambia de forma. Las versiones 2.3, 2.4 y 2.5 con
 
 ## Limitaciones
 
-- **Todavía no se guarda historial de precios.** La interfaz debe llamar `anota` cada vez que se guarda un precio. Hasta entonces hay pocos cierres y muchos periodos darán `null`.
+- **El historial de precios ya tiene dónde guardarse, pero la app publicada todavía no lo llama** (`docs/historial-precios.md`). Hasta entonces hay pocos cierres y muchos periodos darán `null`.
+- Portafolio Norte solo ejecuta con precios que están en el registro permanente o en el archivo del recolector. Los demás se ven y sirven para valuar.
 - `norte.actualiza` debe llamarse al guardar precios. Un precio que se escribe más de 7 días después se conserva, pero ya no ejecuta órdenes.
 - La app publicada solo pide precios de lo que tienes. Para evaluar lo que nunca compraste, la interfaz debe pedir también lo de `precisa`; sin esos precios la evaluación de ese plazo no existirá.
 - Con 2 años de precios diarios, 10 inversiones y 100 recomendaciones, `actualiza` tarda unos 0.2 s y `norte()` unos 0.5 s en este equipo. En el iPhone falta medirlo.

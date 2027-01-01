@@ -102,6 +102,8 @@ De las pruebas de la app en esa rama, 48 de 50 pasan. Las otras dos dependen del
 
 Son dos etapas distintas.
 
+**Actualización:** en la rama `historial-precios` ya existen el registro permanente, el archivo del recolector y el contrato entre los dos. Ver `docs/historial-precios.md`. Faltan el enganche en `app.js` y el recolector real.
+
 ### Etapa A: los precios que tú escribes. No necesita proveedores
 El código ya existe. Falta:
 1. Publicar los cambios de sincronización que entienden estos registros, junto con `precios.js`.

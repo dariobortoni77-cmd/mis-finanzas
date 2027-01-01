@@ -16,6 +16,8 @@ test('Una falla al registrar nunca impide guardar', () => { const s = mk('3001-0
 test('Corregir conserva lo anterior y no reescribe cuándo se supo', () => {
   const s = mk('3001-03-05'); escribe(s, 10); reloj('3001-03-25'); assert.deepEqual(P.corrige(s, 'AAA', { date: '3001-03-05', price: 12, cur: 'MXN', motivo: 'Estado de cuenta' }).errs, []); const l = G.filas(s); assert.deepEqual(l.map(r => [r.p, r.k, r.m || 0]), [[10, '3001-03-05', 0], [12, '3001-03-25', 1]]); assert.equal(l[1].co, 'Estado de cuenta');
   assert.equal(dia(s, 'AAA', '3001-03-05').p, 12); assert.equal(P.comoSeSabia(P.historial(s), '3001-03-10').precios.AAA[0].p, 10, 'ese día se sabía 10'); guarda(s, () => {}); assert.equal(dia(s, 'AAA', '3001-03-05').p, 12, 'volver a guardar no deshace la corrección'); assert.equal(G.filas(s).length, 2);
+  // Confirmar a mano el mismo precio también queda
+  P.corrige(s, 'AAA', { date: '3001-03-05', price: 12, cur: 'MXN', motivo: 'Lo revisé otra vez' }); assert.deepEqual(G.filas(s).map(r => r.co || null), [null, 'Estado de cuenta', 'Lo revisé otra vez']);
 });
 test('Con el reloj atrasado, un precio viejo no pasa por recién publicado', () => {
   const s = mk('3001-04-20'); N.inicia(s, 'd1'); escribe(s, 10); const r = N.recomienda(s, 'd1', { accion: 'compra', ticker: 'AAA', cur: 'MXN', qty: 1, vigencia: '3001-05-20', tesis: 'x' }); assert.deepEqual(r.errs, []); reloj('3001-05-10'); guarda(s, () => {}); const real = Date.now();
@@ -27,7 +29,7 @@ test('Una fila cambiada a mano no cuenta, ni ensucia al unir', () => {
   for (const m of [merge(cp(s), cp(bien)), merge(cp(bien), cp(s))]) assert.deepEqual(ofi(m, 'AAA'), [['3001-06-05', 10, '3001-06-28']]);
 });
 test('Adelantar la fecha conocida en los demás lugares donde hay precios tampoco sirve', () => {
-  const s = mk('3001-07-01'); reloj('3001-07-28'); escribe(s, 10, '3001-07-05'); for (const [k, x] of Object.entries(s.wealth.cfg)) { if (k.startsWith('px:')) x.v.k = '3001-07-05'; if (k.startsWith('pxr:')) for (const r of x.v.l) r[4] = '3001-07-05'; } s.stamps['prices/AAA'] = Date.parse('3001-07-05T18:00:00Z'); assert.deepEqual(ofi(s, 'AAA'), [['3001-07-05', 10, '3001-07-28']]);
+  const s = mk('3001-07-01'); reloj('3001-07-28'); escribe(s, 10, '3001-07-05'); for (const [k, x] of Object.entries(s.wealth.cfg)) { if (k.startsWith('px:')) x.v.k = '3001-07-05'; if (k.startsWith('pxr:')) for (const r of x.v.l) r[4] = '3001-07-05'; } s.stamps['prices/AAA'] = Date.parse('3001-07-05T18:00:00Z'); assert.deepEqual(ofi(s, 'AAA'), [['3001-07-05', 10, '3001-07-28']]); assert.equal(dia(s, 'AAA', '3001-07-05').v, undefined, 'ni aparece como otra versión');
   for (const k of Object.keys(s.wealth.cfg)) if (k.startsWith('reg:')) delete s.wealth.cfg[k]; assert.deepEqual(ofi(s, 'AAA'), []); assert.equal(dia(s, 'AAA', '3001-07-05').p, 10, 'el precio se sigue viendo');
 });
 test('Respaldo cifrado: crear, abrir y restaurar conserva cada recepción; lo registrado después del respaldo tampoco se pierde', async () => {
