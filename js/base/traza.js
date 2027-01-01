@@ -34,29 +34,50 @@ export function claseDeCampo(k) {
 }
 // Busca por su cuenta dónde está cada dato en la respuesta original, sin creerle al adaptador: el renglón con esa fecha, y en él un campo que se llame como un precio o valor.
 // Una clave de serie propia de la fuente ("SF00000") no dice que sea otra cosa: queda sin confirmar hasta declararla en simbolos.
-const ES = { fecha: /^(d|t|date|day|time|timestamp|datetime|fecha|dia|period_end)$/i, entidad: /^(id|t|s|symbol|ticker|code|key|clave|serie|series|idserie|series_id|emisora)$/i, unidad: /^(cur|currency|currency_name|moneda|unidad|unit)$/i, que: /^(field|campo|metric|measure|concept|concepto|type|tipo|price_type|name|nombre)$/i, ajuste: /^(adjusted|is_adjusted|ajustado|split_adjusted)$/i };
+const ES = { fecha: /^(d|t|date|day|time|timestamp|datetime|fecha|dia|period_end)$/i, entidad: /^(id|t|s|symbol|ticker|code|key|clave|serie|series|idserie|series_id|emisora)$/i, unidad: /^(cur|currency|currency_name|moneda|unidad|unit)$/i, que: /^(field|campo|metric|measure|concept|concepto|type|tipo|price_type|name|nombre)$/i };
+// ---------- ¿Está ajustado? ----------
+// Una respuesta puede decirlo en cualquier parte: { adjusted: 1, rows }, { meta: { adjusted: true }, rows }, { adjustment: 'splits' }, { adjustments: { splits: true } } o en una nota. → true ajustado · false sin ajustar · 'duda' habla de ajustes y no se entiende · null no dice nada
+const SOBRE = /(^|_)(un)?(adj|adjust\w*|ajust\w*)(_|$)/, SINAJ = /(^|_)(un(adj|adjust\w*)|raw|sin_ajust\w*|no_ajust\w*|not_adjust\w*)(_|$)/, CRUDO = /(^|_)(unadjusted|unadj|raw)(_|$)/;
+const siNo = v => (v === true || v === 1 || (typeof v === 'string' && /^\s*(true|yes|y|si|sí|1)\s*$/i.test(v)) ? true : v === false || v === 0 || (typeof v === 'string' && /^\s*(false|no|n|0|none|null|raw|unadjusted|ninguno|sin ajustar)?\s*$/i.test(v)) ? false : null);
+const TEXTO = /adjust|ajust/i, NIEGA = /unadjust|(not|non|no|sin|without|never)[\s_-]+(been\s+|split[\s_-]+|están?\s+)?(adjust|ajust)|(adjust|ajust)\w*["']?\s*[=:]\s*["']?(false|0|no|none)\b/i;
+function aviso(k, v) {
+  const n = NOMBRE(k); if (v == null || /factor|ratio|coef|razon/.test(n)) return null;
+  if (SOBRE.test(n) || SINAJ.test(n)) {
+    const al = x => (x === null || x === 'duda' ? x : SINAJ.test(n) ? !x : x); if (claseDeCampo(k) && Number.isFinite(aNumero(v)) && !(/^(adj|adjusted|split_adjusted|ajustado)$/.test(n) && siNo(v) !== null)) return null; // ese campo es un precio
+    if (Array.isArray(v)) return v.length ? 'duda' : null; if (typeof v === 'object') { const q = Object.values(v).map(siNo); return q.includes(true) ? al(true) : q.length && q.every(x => x === false) ? al(false) : q.length && !claseDeCampo(k) ? 'duda' : null; }
+    const q = siNo(v); return q !== null ? al(q) : typeof v === 'string' ? (/^\s*(all|both|splits?|dividends?|splits?\W+(and\W+)?dividends?|adj(usted)?|ajustado|total[ _]return)\s*$/i.test(v) ? al(true) : 'duda') : 'duda';
+  }
+  return typeof v === 'string' && TEXTO.test(v) && !claseDeCampo(k) ? (ES.que.test(k) || /(^|_)(series|price|value|data)_(type|kind)$/.test(n) ? { ajustado: true, cierre: false }[claseDeCampo(v)] ?? (NIEGA.test(v) ? false : 'duda') : NIEGA.test(v) ? false : 'duda') : null;
+}
 function renglones(crudo) {
-  const por = new Map(), ve = (x, ruta, sobre) => { if (!x || typeof x !== 'object') return; const yo = { ...sobre };
+  const por = new Map(), todos = [], avisos = [], ve = (x, ruta, sobre) => { if (!x || typeof x !== 'object') return; const yo = { ...sobre };
     if (!Array.isArray(x)) {
-      for (const [k, v] of Object.entries(x)) { if (k.includes('/')) continue; if (ES.ajuste.test(k) && (typeof v === 'boolean' || v === 'true' || v === 'false')) yo.ajuste = String(v) === 'true'; if (typeof v !== 'string') continue; const p = [...ruta, k].join('/'); if (ES.unidad.test(k)) yo.unidad = { p, v: v.toUpperCase(), r: v }; else if (ES.entidad.test(k) && !diasDe(v).length) yo.entidad = { p, v, cierta: /^(symbol|ticker|emisora)$/i.test(k) }; if (ES.que.test(k) && claseDeCampo(v)) yo.clase = claseDeCampo(v); }
-      const valores = Object.entries(x).filter(([k, v]) => !k.includes('/') && Number.isFinite(aNumero(v))).map(([k, v]) => ({ p: [...ruta, k].join('/'), v: aNumero(v), c: claseDeCampo(k) })).filter(z => z.c && z.c !== 'otro').map(z => ({ ...z, c: ['generico', 'ultimo'].includes(z.c) && yo.clase ? yo.clase : z.c === 'cierre' && yo.clase === 'ajustado' ? 'ajustado' : z.c })).map(z => ({ ...z, c: z.c === 'cierre' && yo.ajuste === true ? 'ajustado' : z.c })).filter(z => z.c !== 'otro' && yo.clase !== 'otro');
-      if (valores.length) for (const [k, v] of Object.entries(x)) if (ES.fecha.test(k)) for (const d of diasDe(v)) { if (!por.has(d)) por.set(d, []); por.get(d).push({ fecha: [...ruta, k].join('/'), valores, ...yo }); }
+      for (const [k, v] of Object.entries(x)) { if (k.includes('/')) continue; if (typeof v !== 'string') continue; const p = [...ruta, k].join('/'); if (ES.unidad.test(k)) yo.unidad = { p, v: v.toUpperCase(), r: v }; else if (ES.entidad.test(k) && !diasDe(v).length) yo.entidad = { p, v, cierta: /^(symbol|ticker|emisora)$/i.test(k) }; if (ES.que.test(k) && claseDeCampo(v)) yo.clase = claseDeCampo(v); }
+      for (const [k, v] of Object.entries(x)) { const q = aviso(k, v); if (q !== null) avisos.push({ en: ruta, q, de: yo.entidad?.cierta ? yo.entidad.v : null }); }
+      const valores = Object.entries(x).filter(([k, v]) => !k.includes('/') && Number.isFinite(aNumero(v)) && aviso(k, v) === null).map(([k, v]) => ({ p: [...ruta, k].join('/'), v: aNumero(v), c: claseDeCampo(k), crudo: CRUDO.test(NOMBRE(k)) })).filter(z => z.c && z.c !== 'otro').map(z => ({ ...z, c: ['generico', 'ultimo'].includes(z.c) && yo.clase ? yo.clase : z.c === 'cierre' && yo.clase === 'ajustado' ? 'ajustado' : z.c })).filter(z => z.c !== 'otro' && yo.clase !== 'otro');
+      if (valores.length) for (const [k, v] of Object.entries(x)) if (ES.fecha.test(k)) for (const d of diasDe(v)) { const z = { fecha: [...ruta, k].join('/'), en: ruta, valores, ...yo }; if (!por.has(d)) por.set(d, []); por.get(d).push(z); todos.push(z); }
     }
     for (const [k, v] of Object.entries(x)) if (!k.includes('/')) { const c = Array.isArray(x) ? null : claseDeCampo(k); ve(v, [...ruta, k], c && v && typeof v === 'object' ? { ...yo, clase: c } : yo); } };
-  ve(crudo, [], {}); return por;
+  ve(crudo, [], {});
+  // Un aviso vale para los renglones que están dentro del objeto más cercano que tenga alguno: el de "meta" vale para toda la respuesta; el de una empresa, para la suya
+  const dentro = (z, en) => en.every((k, i) => z.en[i] === k), conFilas = en => { let q = en; while (q.length && !todos.some(z => dentro(z, q))) q = q.slice(0, -1); return q; }; for (const a of avisos) a.en = conFilas(a.en);
+  const dicen = z => { const l = avisos.filter(a => dentro(z, a.en)), suya = z.entidad?.v; return [...new Set(l.filter(a => !(a.de && suya && a.de !== suya && l.some(b => b.de === suya))).map(a => a.q))]; };
+  for (const z of todos) { const q = dicen(z), si = q.length === 1 && q[0] === true, no = q.length === 1 && q[0] === false, hayAj = z.valores.some(v => v.c === 'ajustado'); z.valores = z.valores.map(v => (v.c === 'ajustado' ? { ...v, duda: no } : !q.length || no || v.crudo ? v : si && !hayAj ? { ...v, c: 'ajustado' } : { ...v, duda: true })); }
+  por.avisa = avisos.some(a => a.q !== false); return por;
 }
 const cabe = (z, u) => !z.unidad || !/^[A-Z]{3}$/.test(z.unidad.v) || z.unidad.v === u;
 // De los renglones que hablan de eso ese día, las cifras de la clase pedida. Si el renglón dice "close", su "price" no cuenta como cierre. Sin clase pedida (un tipo de cambio, una tasa), cualquiera menos la ajustada
 function candidatas(l, concepto) {
   const de = c => l.flatMap(z => z.valores.filter(v => c.includes(v.c)).map(v => ({ ...z, valor: v }))); if (concepto === 'ajustado') return de(['ajustado']); const c = de(['cierre']); if (c.length) return c; const g = de(['generico']); return g.length ? g : de(['ultimo']);
 }
+// duda: no queda claro si está ajustado (la respuesta se contradice o lo menciona sin que se entienda). Nadie debe tratarlo como cierre
 // → f => { rutas } si está · { mal } si la respuesta dice otra cosa · { ambiguo: [cifras] } si da varias para lo mismo: no se escoge ninguna · null si no se encontró (queda sin confirmar)
 // f: { id, fecha, valor, unidad, concepto? }. nombres: cómo puede llamarse esa entidad en la respuesta
 export function ubica(crudo) {
   const por = renglones(crudo); return (f, simbolo = f.id) => {
-    const todos = por.get(f.fecha) || [], l = todos.filter(z => !z.entidad || z.entidad.v === simbolo); if (!l.length) return todos.length && todos.every(z => z.entidad.cierta) ? { mal: 'entidad' } : null;
+    const nada = por.avisa && f.concepto ? { duda: true } : null, todos = por.get(f.fecha) || [], l = todos.filter(z => !z.entidad || z.entidad.v === simbolo); if (!l.length) return todos.length && todos.every(z => z.entidad.cierta) ? { mal: 'entidad' } : nada;
     const u = l.filter(z => cabe(z, f.unidad)); if (!u.length) return { mal: 'unidad' }; const q = candidatas(u, f.concepto || null); if (!q.length) return { mal: 'concepto' }; const n = [...new Set(q.map(z => z.valor.v))]; if (!n.includes(f.valor)) return { mal: u.some(z => z.valores.some(v => v.v === f.valor)) ? 'concepto' : 'valor' }; if (n.length > 1) return { ambiguo: n.sort((a, b) => a - b) };
-    const z = q.find(z => z.valor.v === f.valor); return { rutas: { valor: z.valor.p, fecha: z.fecha, ...(z.entidad ? { entidad: z.entidad.p } : {}), ...(z.unidad?.r === f.unidad ? { unidad: z.unidad.p } : {}) }, ...(f.concepto && z.valor.c !== f.concepto ? { supuesto: true } : {}) };
+    const z = q.find(z => z.valor.v === f.valor); return { rutas: { valor: z.valor.p, fecha: z.fecha, ...(z.entidad ? { entidad: z.entidad.p } : {}), ...(z.unidad?.r === f.unidad ? { unidad: z.unidad.p } : {}) }, ...(f.concepto && z.valor.c !== f.concepto ? { supuesto: true } : {}), ...(f.concepto && q.some(z => z.valor.duda) ? { duda: true } : {}) };
   };
 }
 // Las cifras distintas que da un original para lo mismo que dice un dato
@@ -64,7 +85,7 @@ function varias(x, c) { if (!c || typeof c !== 'object') return false; const l =
 // Compara un dato con el contenido de su original. Si contradice, no entra. Devuelve lo que no se pudo comprobar
 export function compara(x, c) {
   const falta = []; if (x.tipo === 'dato') {
-    const v = enRuta(c, x.rutas.valor), campo = claseDeCampo(x.rutas.valor.split('/').at(-1)); alto(aNumero(v) === x.valor, 'La cifra no es la que está en el original.'); if (x.concepto) alto(campo !== 'otro' && !(campo === 'ajustado' && x.concepto === 'cierre') && !(campo === 'cierre' && x.concepto === 'ajustado' && !renglones(c).get(x.fecha)?.some(z => z.valores.some(q => q.p === x.rutas.valor && q.c === 'ajustado'))), 'Ese campo es otra clase de precio.');
+    const v = enRuta(c, x.rutas.valor), campo = claseDeCampo(x.rutas.valor.split('/').at(-1)); alto(aNumero(v) === x.valor, 'La cifra no es la que está en el original.'); if (x.concepto) { const por = c && typeof c === 'object' ? renglones(c) : new Map(), q = (por.get(x.fecha) || []).flatMap(z => z.valores).find(z => z.p === x.rutas.valor), es = q ? q.c : campo; alto(es !== 'otro' && !(CONCEPTOS.includes(es) && es !== x.concepto), 'Ese campo es otra clase de precio.'); if (q ? q.duda : por.avisa) falta.push('si el precio está ajustado'); }
     for (const k of ['unidad', 'fecha', 'entidad', ...(x.periodo ? ['periodo'] : [])]) { if (!x.rutas[k]) { falta.push(k); continue; } const q = enRuta(c, x.rutas[k]); alto(k === 'fecha' ? diasDe(q).includes(x.fecha) : q === (k === 'entidad' ? x.alias ?? x.entidad : x[k]), `La ${k} no es la que está en el original.`); }
     // Los cuatro del mismo renglón: juntar el precio de una fila con la fecha de otra también es un error
     const padre = r => r.split('/').slice(0, -1).join('/'), base = padre(x.rutas.valor); for (const k of ['unidad', 'fecha', 'entidad', 'periodo']) if (x.rutas[k]) { const p = padre(x.rutas[k]); alto(p === base || p === '' || base.startsWith(p + '/'), `La ${k} es de otro renglón.`); }
