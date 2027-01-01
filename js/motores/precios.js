@@ -7,6 +7,7 @@
 //   px:$:AAAA-MM          lo mismo para el dólar, en pesos
 //   pxr:CLAVE             los últimos 12 días con precio               { l: [[día, precio, moneda, origen, conocido]] }
 //   pxd:CLAVE:AAAA-MM     todos los días de lo que Norte recomendó, lo tengas o no: sin eso no se puede saber si acertó
+//   pxf:CLAVE             el último precio que llegó con fecha futura   { d, p }. Cuando llegue ese día no se dará por bueno
 //   pxc:CLAVE:AAAA-MM-DD  la corrección de un día. Va aparte: nunca ocupa el lugar del cierre ni borra lo que decía antes
 // Lo que nadie anotó no se inventa: sin un precio de esos días, la respuesta es null y se dice qué falta.
 import * as C from '../core.js';
@@ -22,12 +23,15 @@ const esEfectivo = (s, tk) => tk === C.CASH_USD || s.assets[tk]?.cls === 'efecti
 export const SEGUIR = 380; // días que se conserva el detalle diario desde que vence una recomendación: alcanza para evaluarla a un año
 // Lo que Norte recomendó hace poco. Si es en dólares, también el dólar
 export function seguidas(s, asOf = todayStr()) { const o = new Set(); for (const e of s.wealth?.journal || []) if (e.type === 'norte_recomendacion' && e.ticker && e.date <= asOf && diffDays(e.vigencia || e.date, asOf) <= SEGUIR) { o.add(e.ticker); if (e.cur === 'USD') o.add(DOLAR); } return o; }
+const adelantado = (s, k, d, p) => { const f = R.cfg(s, 'pxf:' + k); return f?.d === d && f.p === p; };
 // Anota los precios vigentes: lo que tienes, lo que vendiste y lo que solo se recomendó. No se llama sola: la futura interfaz la llamará al guardar un precio. Devuelve lo que cambió.
 // Un mes ya cerrado no cambia en silencio: si llega un precio más cercano al fin de ese mes, el anterior queda en was.
 export function anota(s, asOf = todayStr()) {
-  const out = [], sigue = seguidas(s, asOf), uno = (k, o) => { if (o && o.d <= asOf && guarda(s, k, o, asOf, sigue)) out.push(k); };
-  for (const [tk, x] of Object.entries(s.prices || {})) if (x && !esEfectivo(s, tk)) uno(tk, { p: x.price, c: x.cur || 'USD', d: x.date, s: 'cierre' });
-  const f = s.fx?.USD; if (f) uno(DOLAR, { p: f.rate, c: 'MXN', d: f.date, s: 'cierre' }); return out;
+  // Un precio escrito antes de su propia fecha no es evidencia, aunque ese día ya haya llegado
+  const aTiempoDe = (d, hora) => d >= todayStr() || !(hora > 1e12) || C.ymd(new Date(hora)) >= d;
+  const out = [], sigue = seguidas(s, asOf), uno = (k, o) => { if (o?.d > todayStr() && o.p > 0) { R.setCfg(s, 'pxf:' + k, { d: o.d, p: o.p }, o.d); return; } if (o && o.d <= asOf && !adelantado(s, k, o.d, o.p) && guarda(s, k, o, asOf, sigue)) out.push(k); };
+  for (const [tk, x] of Object.entries(s.prices || {})) if (x && !esEfectivo(s, tk) && aTiempoDe(x.date, s.stamps?.['prices/' + tk])) uno(tk, { p: x.price, c: x.cur || 'USD', d: x.date, s: 'cierre' });
+  const f = s.fx?.USD; if (f && aTiempoDe(f.date, s.stamps?.['fx/USD'])) uno(DOLAR, { p: f.rate, c: 'MXN', d: f.date, s: 'cierre' }); return out;
 }
 // Un solo precio que llega de otra parte, sin tocar los de la app
 export function observa(s, k, { date, price, cur = k === DOLAR ? 'MXN' : 'USD' }) { const T = todayStr(); return date <= T && guarda(s, k, { p: price, c: cur, d: date, s: 'cierre' }, T, seguidas(s, T)); }
@@ -74,7 +78,7 @@ export function historial(s, { operaciones = true, conocido = null } = {}) {
     }
   }
   // El precio de la app no dice cuándo se escribió: lo dice la hora del último cambio de esa clave. Sin ella, se sabe desde hoy
-  const actual = (k, d, p, c, hora) => { if (!(m[k]?.get(d) || []).some(x => x.p === p && x.c === c)) pon(k, d, p, c, 'actual', hora > 1e12 ? C.ymd(new Date(hora)) : todayStr()); };
+  const actual = (k, d, p, c, hora) => { if (!adelantado(s, k, d, p) && !(m[k]?.get(d) || []).some(x => x.p === p && x.c === c)) pon(k, d, p, c, 'actual', hora > 1e12 ? C.ymd(new Date(hora)) : todayStr()); };
   for (const [tk, x] of Object.entries(s.prices || {})) actual(tk, x?.date, x?.price, x?.cur || 'USD', s.stamps?.['prices/' + tk]); if (s.fx?.USD) actual(DOLAR, s.fx.USD.date, s.fx.USD.rate, 'MXN', s.stamps?.['fx/USD']);
   if (operaciones) for (const t of C.liveTx(s)) {
     const at = t.upd || t.ts, kn = at > 1e12 ? C.ymd(new Date(at)) : t.date; // cuándo se registró o se cambió

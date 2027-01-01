@@ -145,8 +145,8 @@ const cierraCfg = (k, o) => {
   return l.length ? l.map(([, v]) => v).sort((a, b) => String(a.date || a.at || '').localeCompare(String(b.date || b.at || '')) || (canon(a) < canon(b) ? -1 : 1)) : null;
 };
 // Ruido: fotos, borradores y registros internos. Se unen igual que siempre, sin anotar choques
-const CALLA = /^(choque:|px:|px[rcd]:|sello:|campos$|cierre:|fijo:|riskDraft$|simRate$|refsBefore$|wiped$|moneySeen$|hallazgos$|revisionLuego$|pasoLuego$|ajustesVistos$|saldos:|estado:|meta:|aviso:|calendario$)/;
-export const CON_HORA = k => !/^(choque:|px:|px[rcd]:|sello:|campos$|cierre:|refsBefore$|wiped$)/.test(k);
+const CALLA = /^(choque:|px:|px[rcdf]:|sello:|campos$|cierre:|fijo:|riskDraft$|simRate$|refsBefore$|wiped$|moneySeen$|hallazgos$|revisionLuego$|pasoLuego$|ajustesVistos$|saldos:|estado:|meta:|aviso:|calendario$)/;
+export const CON_HORA = k => !/^(choque:|px:|px[rcdf]:|sello:|campos$|cierre:|refsBefore$|wiped$)/.test(k);
 // Precios guardados (motores/precios.js). No gana lo último que se escribió, sino el cierre más cercano a fin de mes; los recientes se juntan por día.
 // Si queda un valor distinto al del más nuevo, sube la hora: así una versión anterior lo acepta y no se lo regresan sin fin
 export const RECIENTES = 12;
