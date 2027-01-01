@@ -86,19 +86,23 @@ Siempre `d ≤ pub ≤ disp ≤ k`. Si no consta cuándo se conoció, queda marc
 
 ## Saltos de precio: ¿caída o división?
 
-Un cambio de 100 a 50 puede ser una pérdida o una división 2 a 1. El precio solo no lo dice y Norte no adivina. `P.casos` clasifica:
+Un cambio de 100 a 50 puede ser una pérdida o una división 2 a 1. De 100 a 52 también: la misma división con 4 % de subida. El precio solo no lo dice y Norte no adivina. `P.casos` compara cada precio con el siguiente y clasifica:
 
 | Estado | Cuándo | Qué pasa |
 |---|---|---|
-| `porConfirmar` | tiene forma de división (±3 %), hasta 35 días entre los dos precios, y nadie lo ha aclarado | no se suma ni se congela; queda a la vista, contado, con `siReal`: cuánto sería si fue real |
+| `porConfirmar` | cambió 1.4 veces o más (100 a 71, o al revés) con hasta 35 días entre los dos precios; o tiene forma casi exacta (±2 %) de 4 a 3 o 5 a 4, o su inversa, en hasta 7 días; o se confirmó una división que no cuadra con los precios | no se suma ni se congela; queda a la vista, contado, con `siReal`: cuánto sería si fue real |
 | `mercado` | lo confirmaste, o no tiene esa forma | cuenta completo, gane o pierda. Si fue muy fuerte y nadie lo confirmó, lleva `revisar` |
-| `division` | la confirmaste | no es ganancia ni pérdida. Norte aún no ajusta títulos, así que ese tramo no se mide |
+| `division` | la confirmaste y cuadra con los precios | no es ganancia ni pérdida. `movimiento` dice cuánto cambió de verdad el precio, sin la división. Norte aún no ajusta títulos, así que ese tramo no se suma |
 
 - `aclara(s, dev, { ticker, fecha, tipo, razon, fuente, motivo })` registra la confirmación en el diario. Exige la fuente. Solo vale para ese salto, y cambiar de opinión agrega otro registro. Ningún proveedor lo llama.
 - `balance(s).fuera` dice cuántas operaciones no entraron, cuáles, por qué (`saltoPorConfirmar`, `division`, `sinPrecio`) y cuánto suman las pendientes si fueron reales. Cada grupo y cada plazo lleva también `excluidas`.
 - `carteras`: con un salto pendiente la comparación es `provisional`; con una división confirmada no es comparable. Ninguna de las dos se congela.
 - Si se confirma una división después de congelar, `plazos` y `cortes` dejan de usar esa evaluación y muestran la original.
-- ±3 %, 35 días y el cambio «fuerte» (1.6 veces) son criterios técnicos para avisar, no reglas de inversión. Una división junto con un movimiento de más de 3 % no tiene la forma exacta: cuenta como real y se señala en `porRevisar`.
+- Subidas y caídas se tratan igual: dejar pendientes solo las caídas haría ver mejor a Norte.
+- Entran 3 a 2, 5 a 2, inversas (1 a 10) y cualquier razón con movimiento propio. Una confirmación acepta «3 a 2» o «3:2». Con dos divisiones entre los mismos precios se multiplican. Si el precio casi no cambió pese a una división grande confirmada, la serie ya venía ajustada y se mide normal.
+- **Límites.** De 6 a 5 para abajo, o un 5 a 4 con más de 2 % de movimiento, el precio no da pista: solo se sabe si se registra el aviso de la emisora. Un 4 a 3 o 5 a 4 con más de 7 días entre precios cuenta y se señala en `porRevisar`; también un cambio fuerte con más de 35 días. En una división confirmada muy pequeña no se distingue si la serie ya venía ajustada: se deja fuera.
+- El costo: una caída real de 30 % entre dos precios queda pendiente hasta confirmarla. Se ve, con su monto, pero no suma.
+- 1.4 veces, 35 y 7 días y ±2 % son criterios técnicos para preguntar, no reglas de inversión.
 
 ## Portafolio Norte
 
@@ -216,5 +220,5 @@ node tests/mezcla-motores.test.mjs CARPETA_DE_UNA_VERSION_ANTERIOR
 - 1,500 historias al azar contra una contabilidad independiente, 300 de ellas dañadas a propósito.
 - 120 años de Portafolio Norte contra otra cuenta; resolver día por día o al final da lo mismo.
 - 240 historias entre dispositivos por cada versión: 2.3, 2.4, 2.5 y esta, ahora con correcciones, cambios de decisión y evaluaciones.
-- `motores-saltos`: 22 pruebas de caídas, divisiones y fechas de conocimiento.
+- `motores-saltos`: 26 pruebas de caídas, divisiones y fechas de conocimiento.
 - 50 historias al azar que intentan colar precios viejos, tardíos o con fecha futura. Otra semilla: `SEMILLA=7`.
