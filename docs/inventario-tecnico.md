@@ -45,7 +45,7 @@
 Comprobación al publicar: 73 archivos de pruebas, 17 de navegador y una revisión independiente. **Sin comprobar:** el tiempo real de registro (meta de menos de 5 segundos) y Safari de forma automática.
 
 ### Motor listo (sin publicar)
-Son 1,019 líneas en `js/motores/`, auditadas por Infraestructura. Hoy pasan los 85 archivos de prueba y 240 historias mezcladas con cada versión: 2.3, 2.4 y 2.5. El último ajuste (`6a75bfb`) aún no lo revisa Infraestructura.
+Son 1,019 líneas en `js/motores/`, auditadas por Infraestructura. Hoy pasan los 85 archivos de prueba y 240 historias mezcladas con cada versión: 2.3, 2.4 y 2.5. Infraestructura también revisó el último ajuste (`6a75bfb`), sin encontrar fallas.
 
 | Motor | Qué responde |
 |---|---|
