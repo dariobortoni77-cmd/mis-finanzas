@@ -1,5 +1,5 @@
 // De los archivos del recolector a los motores. Dos funciones separadas a propósito: la oficial nunca lee un archivo histórico, y lo que sale de la del laboratorio lleva simulacion: true, que Portafolio Norte rechaza.
-import { DOLAR as USDMXN, diaMx, huellaDe } from './lote.js';
+import { DOLAR as USDMXN, diaMx, cadena } from './lote.js';
 import { DOLAR } from '../motores/precios.js';
 // claves: { 'ID-PUBLICO': 'TU-CLAVE' } cuando no se llaman igual. fuentes: el orden de preferencia; las que no estén van después, por nombre
 const nombre = (claves, id) => (id === USDMXN ? DOLAR : claves[id] || id), porOrden = fuentes => (a, b) => { const i = f => { const n = fuentes.indexOf(f); return n < 0 ? 1e6 : n; }; return i(a) - i(b) || (a < b ? -1 : a > b ? 1 : 0); };
@@ -14,11 +14,13 @@ function versiones(sobres, claves, acepta) {
 // Historial oficial. Cada inversión usa UN proveedor; los demás solo sirven para contrastar. Si difieren más de tol, ese día no se usa hasta aclararlo
 // est de cada precio: oficial | confirmado | una_fuente. Se calcula aquí porque la otra fuente puede llegar después
 export async function oficial(archivo, { claves = {}, fuentes = [], tol = .01 } = {}) {
-  if (archivo.tipo !== 'diario') throw new Error('Portafolio Norte solo usa el archivo diario. El histórico es del laboratorio.'); const { sobres, avisos } = await archivo.lee(), limpios = sobres.filter(s => s.lote.tipo === 'diario' && huellaDe(s.lote) === s.lote.huella), m = versiones(limpios, claves, (x, f) => f.cl === 'cierre'), px = {}, de = {}, alDia = {}, conflictos = [];
-  const fin = {}; for (const { lote: x } of limpios) { const d = diaMx(x.cerrado); if (!(fin[x.f] >= d)) fin[x.f] = d; }
-  for (const a of avisos) fin[a.cadena.split('/')[2]] = '0000-01-01'; // le faltan lotes: Norte espera a que se reparen, en vez de ejecutar con lo que quedó
+  if (archivo.tipo !== 'diario') throw new Error('Portafolio Norte solo usa el archivo diario. El histórico es del laboratorio.'); const { sobres, avisos } = await archivo.lee(), limpios = sobres.filter(s => s.lote.tipo === 'diario'), m = versiones(limpios, claves, (x, f) => f.cl === 'cierre'), px = {}, de = {}, alDia = {}, conflictos = [];
+  // Hasta dónde se leyó cada inversión: solo cuentan las cadenas que la cubren (la traen, o dicen por qué no). Otro recolector del mismo proveedor que no la sigue no demuestra nada
+  const fin = {}, cubre = {}, rotos = new Set(avisos.map(a => a.cadena.split('/')[2])); for (const { lote: x } of limpios) { const c = cadena(x), d = diaMx(x.cerrado); if (!(fin[c] >= d)) fin[c] = d; for (const { id } of [...x.filas, ...x.sin]) if (id !== '*') ((cubre[x.f] ||= {})[nombre(claves, id)] ||= new Set()).add(c); }
+  // Con lotes dañados o un reloj por aclarar, Norte espera en vez de ejecutar o dar por vencido con lo que quedó
+  const leido = (f, k) => (rotos.has(f) ? '0000-01-01' : [...cubre[f][k]].map(c => fin[c]).sort().at(-1)); // le faltan lotes: Norte espera a que se reparen, en vez de ejecutar con lo que quedó
   for (const [k, g] of m) {
-    const l = [...g.keys()].sort(porOrden(fuentes)), f = l[0]; de[k] = f; alDia[k] = fin[f]; px[k] = [];
+    const l = [...g.keys()].sort(porOrden(fuentes)), f = l[0]; de[k] = f; alDia[k] = leido(f, k); px[k] = [];
     for (const [d, v] of g.get(f)) { const otros = l.slice(1).flatMap(q => g.get(q).get(d)?.slice(0, 1) || []), mal = otros.filter(o => o.c !== v[0].c || Math.abs(o.p / v[0].p - 1) > tol); if (mal.length) { conflictos.push({ clave: k, d, valores: [v[0], ...mal].map(({ f, p, c }) => ({ f, p, c })) }); continue; } const est = v[0].q === 'oficial' ? 'oficial' : otros.length ? 'confirmado' : 'una_fuente', w = v.map(r => ({ ...r, est })); px[k].push(w.length > 1 ? { ...w[0], v: w } : w[0]); } px[k].sort((a, b) => (a.d < b.d ? -1 : 1));
   } return { h: arma(px, { alDia }), fuentes: de, conflictos, avisos };
 }

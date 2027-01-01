@@ -69,3 +69,33 @@ test('El estado de la app no recibe nada del archivo', async () => { const s = b
 test('Lo rechazado se conserva y se mide igual que lo aceptado, con su precio, costo y decisiones', async () => {
   const s = base(), id = N.recomendaciones(s)[0].id; N.decide(s, 'd1', id, 'rechazada', 'No me convence'); const h = await con(s, CAD, en('2026-12-12')); N.procesa(s, 'd1', { h }); N.decide(s, 'd1', id, 'aceptada', 'Cambié de opinión'); const [r] = N.recomendaciones(s), e = N.evalua(s, r, { h }); assert.deepEqual([r.decision, r.decisionActual, r.cambios.length, r.tesis, r.qty, r.ejecucion.estado], ['rechazada', 'aceptada', 1, 'x', 2, 'ejecutada']); assert.ok(e.ok); cerca(e.resultado, 2 * (14 * 19 - 11 * 18.5)); assert.equal(N.balance(s, { h }).rechazadas.total, 1); assert.ok('comision' in r.ejecucion);
 });
+// Hallazgos de Infraestructura: proveedor que corrige, reloj adelantado y dos recolectores
+test('Para ejecutar vale la primera versión conocida; para valuar, la última', async () => {
+  const c = cadena([[D[0], { AAA: 100 }], [D[2], { AAA: 103 }, D[0]]]), { a } = nuevo(hora('2026-12-10')); await a.importa(c); const [x] = (await oficial(a)).h.precios.AAA; assert.equal(x.p, 103); assert.equal(P.aTiempo(x).p, 100); assert.equal(P.aTiempo(x, { despues: D[0] }).p, 103, 'después de la primera, solo queda la otra');
+  const mano = { d: D[0], p: 99, c: 'MXN', s: 'cierre', k: D[0], rec: 1 }; assert.equal(P.aTiempo({ v: [...x.v, mano] }).p, 100, 'el cierre del recolector va antes que lo escrito');
+});
+test('Reloj adelantado una vez: lo nuevo queda en duda, Norte espera y dos días de lotes recientes lo aclaran', async () => {
+  const E2 = Array.from({ length: 6 }, (_, i) => `2026-12-0${i + 1}`), c = cadena(E2.map((d, i) => [d, { AAA: 10 + i }])), { a, r } = nuevo(hora(E2[0]) + 60 * DIA); await a.importa(c.slice(0, 1));
+  r.t = hora(E2[1]) + H; let q = await a.importa(c.slice(0, 2)); assert.equal(q.tarde, 1); assert.ok(q.avisos.some(x => x.por === 'relojAtrasado')); let o = await oficial(a); assert.equal(o.h.alDia.AAA, '0000-01-01'); assert.ok(o.h.precios.AAA[1].k > '2027-01-01', 'en la duda, tardío');
+  r.t += 3 * H; await a.importa(c.slice(0, 2)); assert.equal((await oficial(a)).h.alDia.AAA, '0000-01-01', 'el mismo día no prueba nada');
+  r.t = hora(E2[2]) + H; q = await a.importa(c.slice(0, 3)); assert.ok(q.avisos.some(x => x.por === 'relojAclarado')); o = await oficial(a); assert.deepEqual(o.h.precios.AAA.map(x => x.k), E2.slice(0, 3)); assert.equal(o.h.alDia.AAA, E2[2]); assert.deepEqual(o.avisos, []);
+});
+test('Reloj atrasado: un lote viejo que aparece de golpe no pasa por conocido, ni cuando el reloj vuelve a estar bien', async () => {
+  const E2 = Array.from({ length: 9 }, (_, i) => `2026-12-0${i + 1}`), c = cadena(E2.map((d, i) => [d, { AAA: 10 + i }])), { a, r } = nuevo(hora(E2[3]) + H); await a.importa(c.slice(0, 4)); r.t = hora(E2[7]) + H; await a.importa(c.slice(0, 4)); // el día 8 no había nada nuevo
+  r.t = hora(E2[5]); await a.importa(c); r.t = hora(E2[8]) + H; await a.importa(c); const { h, avisos } = await oficial(a); assert.deepEqual(avisos, []); for (const x of h.precios.AAA) if (x.d > E2[3] && x.d < E2[7]) assert.ok(x.k >= E2[7], x.d + ' ' + x.k);
+});
+test('Otro recolector del mismo proveedor solo cuenta si cubre esa inversión', async () => {
+  const uno = cadena([[D[0], { AAA: 10 }]]), otro = px => { const t = hora(D[3]); return L.arma({ recolector: 'rc2', tipo: 'diario', f: 'uno', cabeza: null, cerrado: iso(t + 1e4), filas: [{ id: px, d: D[3], p: 7, c: 'MXN', cl: 'cierre', fc: 'secundaria', rec: iso(t) }] }); };
+  for (const [id, hasta] of [['BBB', D[0]], ['AAA', D[3]]]) { const { a } = nuevo(hora('2026-12-10')); await a.importa([...uno, otro(id)]); assert.equal((await oficial(a)).h.alDia.AAA, hasta); }
+});
+test('Una orden en porcentaje de la cartera se calcula con lo que se sabía, no con una corrección posterior', () => {
+  reloj('3291-01-05'); const mk2 = () => { const s = C.emptyState(); s.setupDone = true; s.created = '3291-01-05'; s.accounts.push({ id: 'b', name: 'B', type: 'inversion', block: 'patrimonio', upd: 1 }); C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'b', amt: 1000, date: '3291-01-05' }); C.addTx(s, { kind: 'posicion', acc: 'b', ticker: 'BBB', qty: 10, cost: 1000, valIni: 1000, amt: 0, date: '3291-01-05' }); return s; };
+  const s = mk2(), g = (d, x) => { reloj(d); for (const [k, p] of Object.entries(x)) s.prices[k] = { price: p, cur: 'MXN', date: d }; P.alGuardar(s, 'd1'); }; g('3291-01-05', { AAA: 10, BBB: 100 }); N.inicia(s, 'd1'); assert.deepEqual(N.recomienda(s, 'd1', { accion: 'compra', ticker: 'AAA', cur: 'MXN', pctCartera: 10, vigencia: '3291-02-01', tesis: 'x' }).errs, []); g('3291-01-06', { AAA: 10, BBB: 100 });
+  const antes = cp(s), [e1] = N.procesa(antes, 'd1'); reloj('3291-01-08'); P.corrige(s, 'BBB', { date: '3291-01-06', price: 130, cur: 'MXN', motivo: 'x' }); const [e2] = N.procesa(s, 'd2'); assert.equal(e1.estado, 'ejecutada'); assert.deepEqual([e2.estado, e2.qty, e2.total], [e1.estado, e1.qty, e1.total]);
+});
+test('Lo que NO aclara un reloj dudoso: dos lotes el mismo día, lotes viejos, o un día de prueba de otra ocasión', async () => {
+  const E2 = Array.from({ length: 20 }, (_, i) => `2026-12-${String(i + 1).padStart(2, '0')}`), c = cadena(E2.map((d, i) => [d, { AAA: 10 + i }])), duda = async a => (await oficial(a)).h.alDia.AAA === '0000-01-01', lee = async (z, t, n) => { z.r.t = t; await z.a.importa(c.slice(0, n)); return duda(z.a); }, lejos = 60 * DIA;
+  let z = nuevo(hora(E2[0]) + lejos); await lee(z, hora(E2[0]) + lejos, 1); assert.ok(await lee(z, hora(E2[2]) + H, 2)); assert.ok(await lee(z, hora(E2[2]) + 2 * H, 3), 'mismo día');
+  z = nuevo(0); await lee(z, hora(E2[0]) + lejos, 1); assert.ok(await lee(z, hora(E2[8]), 3)); assert.ok(await lee(z, hora(E2[9]), 4), 'lotes de hace días');
+  z = nuevo(0); await lee(z, hora(E2[0]) + 5 * DIA, 1); assert.ok(await lee(z, hora(E2[1]) + H, 2)); assert.ok(!await lee(z, hora(E2[7]) + H, 8), 'la hora real alcanzó a la adelantada'); await lee(z, hora(E2[7]) + lejos, 8); assert.ok(await lee(z, hora(E2[9]) + H, 10), 'la prueba anterior ya no cuenta'); assert.ok(!await lee(z, hora(E2[10]) + H, 11));
+});

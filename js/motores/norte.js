@@ -144,7 +144,8 @@ function cambio(h, d, tol) { for (let i = h.dolar.length - 1; i >= 0; i--) { con
 const ejecutadas = l => l.filter(r => r.estado === 'ejecutada').map(r => r.ejecucion).sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : a.at - b.at));
 function ejecuta(s, ini, l, r, x, h, extra) {
   const H = fija(s, ini, h), v = arma(s, ini, ejecutadas(l), { h: H, asOf: x.fecha, extra }), o = { fecha: x.fecha, ticker: r.ticker, precio: x.precio, cur: x.cur, fx: x.fx }; if (r.qty != null) o.qty = r.qty; else if (r.monto != null) o.monto = r.monto; else if (r.pctPosicion != null) o.fraccion = r.pctPosicion / 100;
-  else { const t = V.vale(v, H, x.fecha); if (t == null) return { ...x, estado: 'imposible', motivo: 'sinValor' }; o.monto = t * r.pctCartera / 100; }
+  // El tamaño también se calcula con lo que se sabía al conocer el precio, no con correcciones posteriores
+  else { const t = V.vale(v, fija(s, ini, P.comoSeSabia(h, x.conocido || x.fecha)), x.fecha) ?? V.vale(v, H, x.fecha); if (t == null) return { ...x, estado: 'imposible', motivo: 'sinValor' }; o.monto = t * r.pctCartera / 100; }
   const q = (r.accion === 'venta' ? V.vende : V.compra)(v, o); if (!q.ok) return { ...x, estado: 'imposible', motivo: q.motivo, falta: q.falta ?? null, hay: q.hay ?? null }; const e = { ...x, estado: 'ejecutada', qty: q.qty, comision: q.comision, total: q.total }, ya = ejecutadas(l);
   // Si el precio llegó tarde, no puede usar dinero que otra operación ya ejecutada gastó después
   if (ya.some(y => y.fecha > x.fecha)) { const malas = ops => arma(s, ini, ops, { h: H, asOf: todayStr(), extra }).avisos.filter(a => a.tipo === 'descuadre').length; if (malas([...ya, { ...e, of: r.id, accion: r.accion, ticker: r.ticker }]) > malas(ya)) return { ...x, estado: 'imposible', motivo: 'comprometido' }; }

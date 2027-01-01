@@ -108,7 +108,9 @@ export function historial(s, { operaciones = true, conocido = null } = {}) {
 // Lo que sirve para ejecutar una orden: un precio conocido a más tardar unos días después de su fecha y DESPUÉS de dar la orden.
 // Un precio escrito semanas más tarde puede ser cierto, pero ya se sabía cómo terminó la historia
 export const TARDE = 7;
-export const aTiempo = (x, { despues = null, cur = null, sin = [] } = {}) => (x.v || [x]).filter(r => (!cur || r.c === cur) && (!r.k || ((!despues || r.k > despues) && diffDays(r.d, r.k) <= TARDE)) && !sin.some(y => y.d === r.d && y.p === r.p))[0] || null;
+// Si hubo varias versiones, vale la PRIMERA conocida: es la que habría visto quien miró ese día. Con la última, dos aparatos que abren en días distintos ejecutarían a precios distintos. Para valuar sí manda la última
+const primero = (a, b) => !!b.rc - !!a.rc || (a.k < b.k ? -1 : a.k > b.k ? 1 : (a.rec || 0) - (b.rec || 0));
+export const aTiempo = (x, { despues = null, cur = null, sin = [] } = {}) => (x.v || [x]).filter(r => (!cur || r.c === cur) && (!r.k || ((!despues || r.k > despues) && diffDays(r.d, r.k) <= TARDE)) && !sin.some(y => y.d === r.d && y.p === r.p)).sort(primero)[0] || null;
 // El estado de la app como estaba ese día: sin movimientos posteriores y con los precios de entonces. Una copia; no cambia el original
 export function enFecha(s, d, h = historial(s)) {
   const prices = {}, f = dolar(h, d, 7); for (const [k, x] of Object.entries(s.prices || {})) if (esEfectivo(s, k)) prices[k] = x; for (const k of Object.keys(h.precios)) { const x = precio(h, k, d, 7); if (x) prices[k] = { price: x.p, cur: x.c, date: x.d }; }

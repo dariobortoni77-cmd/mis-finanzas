@@ -50,6 +50,7 @@ El día en que se supo (`k`) es el de la recepción en hora de México. En UTC, 
 - **Restaurar.** El registro no retrocede, igual que el diario. Un precio que solo venía en un respaldo de una versión anterior consta desde que se restaura. Un borrado total sí lo elimina.
 - **Leer tarde al recolector.** Conserva la hora del recolector. Pero si aparece un lote que dice ser anterior a la última vez que se miró (más una hora), cuenta desde que llegó.
 - **Cadena reescrita, recortada o dañada.** No se importa, o no se usa, y se dice cuál.
+- **Primera versión.** Si un precio se corrigió, la orden se ejecuta con la primera versión conocida después de darla; para valuar se usa la última. Así da igual qué día se abra la app.
 - **Cadena a medias.** Norte no ejecuta ni da por vencida una orden hasta haber leído al recolector más allá de ese día. Así dos aparatos llegan al mismo resultado.
 
 ## Enganche en la app (preparado, no aplicado)
@@ -93,7 +94,10 @@ Falta decidir, cuando haya estrategias: guardar también qué estrategia y qué 
 
 - Las huellas detectan daños y cambios a mano. **No son una firma**: quien tenga tus datos abiertos y este código puede recalcularlas.
 - Un aparato que lee una cadena por primera vez no tiene con qué compararla. Acepta lo que sea coherente.
-- Si el reloj de un aparato se adelantó por error, los precios siguientes quedan dudosos hasta que la hora real lo alcance. No se pierde nada, pero Norte no ejecuta con ellos.
+- Si el reloj de un aparato se adelantó por error, los precios que escribas después quedan dudosos hasta que la hora real lo alcance, y Norte no ejecuta con ellos.
+- En el archivo del recolector, ese mismo error deja lo nuevo como tardío y Norte espera. Se aclara solo cuando, en dos días distintos, se leen lotes recién cerrados; entonces recupera sus fechas. Si la app se abre muy poco y la hora real alcanza antes a la adelantada, esos lotes quedan tardíos.
+- Mientras el reloj está adelantado, una orden sin recolector que la cubra puede quedar vencida.
+- Si un proveedor corrige un precio y por eso contradice a otro, un aparato que abra después no ejecuta ese día y uno que abrió antes sí. Al sincronizar queda una sola ejecución: la primera guardada.
 - Si un recolector deja de funcionar, las órdenes de sus inversiones esperan hasta que vuelva o se borre ese proveedor.
 - El sistema operativo puede borrar IndexedDB. Se vuelve a leer del depósito; las correcciones y ejecuciones no dependen de él.
 - Si corriges a mano un precio y eso crea un salto, la recomendación queda pendiente y sale del total, como cualquier salto sin confirmar. Norte dice que el precio lo corregiste tú, cuánto decía antes y cuál sería el resultado. La evaluación original no se borra, y deshacer la corrección la devuelve al total.
@@ -103,7 +107,7 @@ Falta decidir, cuando haya estrategias: guardar también qué estrategia y qué 
 ## Medidas (equipo de desarrollo)
 
 - Diez inversiones escritas cada semana: 59 KB al año sin cifrar, además de los resúmenes que ya usaban los motores.
-- Recolector, 200 inversiones durante un año: 7.2 MB; importar 2.1 s y leer 2.1 s en Chromium. En un teléfono será más lento: antes de conectarlo a una pantalla conviene leer solo lo nuevo y guardar el resultado.
+- Recolector, 200 inversiones durante un año: 7.2 MB; importar 2.1 s y leer 2.1 s en Chromium, medido antes de quitar una comprobación repetida. En un teléfono será más lento: antes de conectarlo a una pantalla conviene leer solo lo nuevo y guardar el resultado.
 
 ## Pruebas
 

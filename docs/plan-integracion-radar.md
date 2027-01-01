@@ -1,6 +1,6 @@
 # Plan para integrar la rama antigua (Radar, conectores y avisos)
 
-Rama `integracion-crecimiento`, commit `219842a`. Sale de la 2.2.1: no tiene 95 commits de la base publicada y agrega 61 propios. Este documento es un plan; no se integró nada.
+Rama `integracion-crecimiento`, commit `219842a`. Sale de la 2.2.1: no tiene 95 commits de la base publicada y agrega 57 propios (36 sin contar uniones). Este documento es un plan; no se integró nada.
 
 ## Conclusión
 
@@ -39,7 +39,8 @@ Se copiaron solo las carpetas nuevas sobre la base actual, en una copia temporal
 
 | Parte | Cambio |
 |---|---|
-| `servicio/src/servicio.js` | La tabla `dias` no guarda cuándo se recibió cada precio y se puede sobrescribir. Debe producir lotes `norte-precios` (`js/base/lote.js`) |
+| `servicio/src/servicio.js` | Ya no recolecta: la tabla `dias` no guarda cuándo llegó cada precio, una corrección del proveedor nunca entra y se borra lo viejo. Queda solo para avisos y reportes, leyendo los lotes del recolector nuevo. Sus defensas suponen todo el mercado (mínimo de 8,000 emisoras, más de 50 coincidencias, amplitud de mercado): hay que rehacerlas para un catálogo de 50 a 500 |
+| `js/diario.js` | La rama solo exporta `append`; la base ya lo tiene |
 | `js/mercado/consultas.js` | Su almacén reemplaza precios y no guarda la recepción. Queda para decidir qué pedir; lo recibido va al archivo |
 | `js/lab/datos.js` (la vista a una fecha) | Leer de `laboratorio()` en `historiales.js`, nunca del archivo oficial |
 | `js/lab/registro.js` | Su fecha de registro la pone un reloj que se puede cambiar. Para ideas reales, usar el diario y `motores/norte.js` |
@@ -58,6 +59,8 @@ Se copiaron solo las carpetas nuevas sobre la base actual, en una copia temporal
 | Sus versiones de `app.js`, `core.js`, `sync.js`, `vault.js`, `compacto.js`, `crecimiento-ui.js`, `sw.js` | Anteriores a las correcciones de 2.3, 2.4 y 2.5. Traerlas devolvería fallas ya resueltas |
 | `conciliacion`, `confianza`, `detector`, `estado-cuenta`, `impacto`, `lector-pdf`, `preferencias` de `js/` | Ya están en la base, iguales o más nuevos |
 | `inversiones-ui.js`, `norte-ui.js`, `centro-ui.js`, `lab/pantalla.js`, `avanzado-ui.js`, `laboratorio.html` | La interfaz se está rediseñando aparte. Sirven como referencia de contenido |
+| `css/lab.css` | Estilos de las pantallas que se descartan |
+| `tools/lab-calibracion.mjs`, `lab-orden.mjs` | Herramientas de calibración. Traerlas con el paso 5 solo si se vuelve a calibrar |
 | `prueba-iphone/` | Herramienta temporal. Solo si se retoma la prueba de avisos |
 
 ## Orden
@@ -66,10 +69,10 @@ Cada paso es una rama corta, con sus pruebas, y se puede detener sin dejar nada 
 
 1. **Registro de precios en la app.** Aplicar el enganche de `docs/historial-precios.md`. No depende de la rama y es lo único urgente: cada semana sin registro es historia que no vuelve.
 2. **Mercado.** Traer `js/mercado` y sus pruebas. Adaptar `consultas.js`.
-3. **Recolector.** Servicio sin avisos, escribiendo lotes. Lo valida Infraestructura con el recolector simulado.
+3. **Recolector.** El nuevo de Infraestructura (`recolector/`, hoy simulado), que ya produce lotes con `js/base/lote.js`. No se adapta el servicio antiguo: habría dos recolectores.
 4. **Divisiones de títulos.** Una sola fuente, el diario. Toca saldos de títulos: necesita su propia revisión y comparación contra la 2.5.
 5. **Laboratorio y Radar.** Traer `js/lab` sin pantallas, leyendo del archivo histórico. Sigue experimental.
-6. **Avisos.** Estado, unión en `sync.js`, centro y servicio de avisos.
+6. **Avisos.** Servicio antiguo sin recolección, estado, unión en `sync.js`, centro y servicio de avisos.
 7. **Pantallas.** Cuando termine el rediseño.
 8. **Proveedores reales.** Con autorización aparte, condiciones leídas y costo comprobado.
 
