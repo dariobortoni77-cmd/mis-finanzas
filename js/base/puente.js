@@ -13,9 +13,9 @@ export function aHistorial(entradas, { dolar = 'USDMXN', historico = false } = {
 }
 // Proveedor con el contrato de js/mercado/proveedores.js (path y parse) → adaptador del puerto de datos.
 // envia(ruta, pedido): quien llama decide cómo, y ahí vive la clave, nunca aquí. instrumentos: { id: { symbol, market, key } }. unidades: { id: 'USD' }. tarifa y fuente: las declara quien leyó sus condiciones; sin tarifa no se llama
-export function deProveedor(p, { envia, instrumentos = {}, macro = {}, unidades = {}, condiciones, tarifa = null, fuente = null, permisos = {}, limites = {}, ventana = 10, reloj = Date.now }) {
+export function deProveedor(p, { envia, instrumentos = {}, macro = {}, unidades = {}, simbolos = {}, condiciones, tarifa = null, fuente = null, permisos = {}, limites = {}, ventana = 10, reloj = Date.now }) {
   const atras = (d, n) => new Date(Date.parse(d) - n * 864e5).toISOString().slice(0, 10);
-  return { id: p.id, condiciones, tarifa, fuente, permisos, limites: { ...(p.perDay != null ? { porDia: p.perDay } : {}), ...limites }, async trae({ que, id, dia, desde }) {
+  return { id: p.id, simbolos: { ...Object.fromEntries(Object.entries(instrumentos).map(([k, i]) => [k, i.symbol])), ...simbolos }, condiciones, tarifa, fuente, permisos, limites: { ...(p.perDay != null ? { porDia: p.perDay } : {}), ...limites }, async trae({ que, id, dia, desde }) {
     const i = instrumentos[id], m = macro[id], u = unidades[id]; if (!u || (!i && !m)) return []; const ped = i ? { prov: p.id, op: 'series', ...i, from: desde || atras(dia, ventana), to: dia } : { prov: p.id, op: 'macro', ids: [m], from: desde || atras(dia, ventana), to: dia }; if (!p.ops.includes(ped.op) || (que === 'cierre') !== !!i) return [];
     const crudo = await envia(p.path(ped), ped), r = p.parse(ped, crudo), recibido = new Date(reloj()).toISOString(); if (r.next) throw Object.assign(new Error('incompleto'), { tipo: 'formato' }); const filas = i ? (r.px || []).filter(x => x.key === i.key && x.date <= dia).map(x => ({ id, fecha: x.date, valor: x.close, unidad: u, recibido, origen: p.id })) : (r.macro || []).filter(x => x.id === m && x.date <= dia).map(x => ({ id, fecha: x.date, valor: x.value, unidad: u, recibido, origen: p.id })); return { filas, crudo };
   } };

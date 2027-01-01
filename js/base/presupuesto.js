@@ -36,9 +36,10 @@ export function control({ libro: L, tope = 0, reloj = Date.now }) {
     // Cupo del proveedor: se cuenta al enviar, aunque después falle. Un límite mal escrito no abre la puerta
     async cupo(a) { if (!limitesValidos(a.limites)) return false; const t = reloj(), l = a.limites || {}; for (const [k, v] of [[`${a.id}|d|${diaDe(t)}`, l.porDia], [`${a.id}|m|${mesDe(t)}`, l.porMes]]) if (v != null && !(await L.usa(k, v))) return false; return true; },
     // maximo: { consultas, ent, sal }, lo más que podría usar esta petición
-    async aparta(a, maximo) {
-      const t = reloj(), f = a.tarifa, edad = f?.revisada ? (Date.parse(diaDe(t)) - Date.parse(f.revisada)) / 864e5 : NaN; if (!tarifaValida(f) || !(edad >= 0)) return { ok: false, por: 'sinTarifa' }; if (edad > TARIFA_DIAS) return { ok: false, por: 'tarifaVieja' };
-      const u = { consultas: 1, ...maximo }; if (!maximo || !entero(u.consultas) || u.consultas < 1 || (porUso(f) && !(valido(u.ent) && valido(u.sal)))) return { ok: false, por: 'sinMaximo' };
+    // piso: lo menos que puede gastar. Un máximo menor no es un máximo
+    async aparta(a, maximo, piso = { ent: 1, sal: 1 }) {
+      const t = reloj(), f = a.tarifa, edad = f?.revisada ? (Date.parse(diaDe(t)) - Date.parse(f.revisada)) / 864e5 : NaN; if (!tarifaValida(f) || !(edad >= 0)) return { ok: false, por: 'sinTarifa' }; if (edad > TARIFA_DIAS) return { ok: false, por: 'tarifaVieja' }; const paga = f.consulta > 0 || f.ent > 0 || f.sal > 0; if (paga && lim === 0) return { ok: false, por: 'tope' }; // con tope cero, nada que tenga precio: no importa qué máximo diga
+      const u = { consultas: 1, ...maximo }; if (!maximo || !entero(u.consultas) || u.consultas < 1 || (porUso(f) && !(valido(u.ent) && valido(u.sal)))) return { ok: false, por: 'sinMaximo' }; if ((f.ent > 0 && !(u.ent >= Math.max(1, piso.ent))) || (f.sal > 0 && !(u.sal >= Math.max(1, piso.sal)))) return { ok: false, por: 'sinMaximo' };
       const max = costo(f, u); if (!valido(max)) return { ok: false, por: 'sinMaximo' }; if (max === 0 && f.excedente !== 'bloquea') return { ok: false, por: 'facturable' };
       const id = `${a.id}-${t}-${++n}-${Math.random().toString(36).slice(2, 8)}`; return (await L.aparta({ id, mes: mesDe(t), max }, lim)) ? { ok: true, id, max, tarifa: { ...f }, consultas: u.consultas } : { ok: false, por: 'tope' };
     },

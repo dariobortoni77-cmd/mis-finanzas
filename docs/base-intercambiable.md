@@ -19,6 +19,7 @@ Hay **una sola salida** hacia cualquier proveedor, sea del puerto que sea, inclu
 
 - Cada adaptador declara `tarifa: { consulta, ent, sal, excedente, revisada }`. Sin tarifa, con un cargo que no se reconoce o revisada hace más de 30 días, no se llama.
 - **Precio cero no basta.** Solo pasa con `excedente: 'bloquea'`: al acabarse lo gratuito, el proveedor deja de responder en lugar de cobrar.
+- Con tope 0, nada que tenga precio sale, diga lo que diga su máximo. Con tope mayor, un máximo de cero o menor que lo posible (una unidad por cada 20 letras) cuenta como desconocido.
 - Tope 0 por omisión. Se aparta el máximo antes de enviar; una respuesta perdida o con un consumo increíble se cobra completa. Si no se puede anotar el gasto, no se envía.
 - Un tope mayor que cero exige un libro duradero. Para varios aparatos hay una versión SQL de una sola instrucción.
 
@@ -26,11 +27,12 @@ La tarifa la declara quien leyó las condiciones del proveedor. El código no pu
 
 ## Privacidad (`privacidad.js`)
 - Las peticiones se arman con listas cerradas: tipo de dato, identificador de mercado, fecha y tarea. No viaja texto libre.
-- Un documento solo llega a una IA si está marcado como público, si su proveedor tiene el permiso `enviarIA` y si no contiene correos, teléfonos, cuentas, tarjetas, RFC o CURP, frases como "mi saldo", ni lo que entregue `privado()`. `deEstado(s)` saca de la app los nombres, notas y cifras que no deben salir.
+- Un documento solo llega a una IA si está marcado como público, si su proveedor tiene el permiso `enviarIA` y si no contiene correos, teléfonos, cuentas, tarjetas, RFC o CURP, frases como "mi saldo", ni lo que entregue `privado()`. **Sin `privado()` no se envía nada.** `deEstado(s)` saca de la app los nombres, las notas, las razones del diario y las cifras.
+- Las cifras se reconocen con o sin centavos, redondeadas al peso, con los dígitos separados o con caracteres invisibles. De una nota larga bastan cinco palabras seguidas.
 - Lo bloqueado solo pasa con una autorización para **ese contenido exacto, ese proveedor y hasta una fecha**: `autorizaciones: [{ proveedor, huella, hasta }]`. `ia.revisaEnvio` da la huella y el motivo, sin repetir el dato.
 - Lo que calcula Norte no se guarda en un almacén externo.
 
-La revisión de texto es una segunda barrera y no reconoce todo. Un nombre de una sola palabra o una cifra redonda no se detectan, porque también aparecen en noticias. Preguntar por una clave de mercado revela que te interesa.
+La revisión de texto es una segunda barrera y no reconoce todo: un nombre de una sola palabra, una cifra con menos de cuatro dígitos significativos, una paráfrasis o un número escrito con letras pasan. Al revés, un número público de diez dígitos se toma por teléfono y se bloquea. Preguntar por una clave de mercado revela que te interesa.
 
 ## Fuentes y contradicciones
 - `fuente.clase`: `oficial`, `secundaria` o `no_verificada`, que es lo que vale si no se dice nada. Oficial exige autoridad y una lista de qué: un banco central lo es de su tipo de cambio, no del precio de una acción.
@@ -44,10 +46,12 @@ Comparar gasta una consulta por proveedor. Con una sola fuente se avisa que nadi
 Original → dato → cálculo → estimación. Se pasa a `monta` con `traza` y cada dato queda unido a su original.
 
 - Un dato se **compara con su original** al registrarlo: cifra, unidad, fecha, entidad y periodo, todos del mismo renglón. Si contradice, no entra. Lo que no se pudo comparar queda en `sin` y se hereda.
+- **No se le cree al adaptador.** Entrega `{ filas, crudo }` y `ubica(crudo)` busca por su cuenta el renglón con esa fecha y un campo que se llame como un precio. Si dice otra cifra, moneda o inversión, se rechaza todo. Si no se encuentra, o no hay `crudo`, queda sin confirmar. Si la fuente usa otro nombre, se declara en `simbolos`.
+- Un dato viejo, incompleto, provisional o que solo dice una fuente lleva esa reserva en la traza. Una fuente oficial se basta sola, pero solo en lo suyo.
 - Una cifra leída de un texto nunca queda confirmada sola, aunque la cita exista.
 - No se acepta nada publicado ni recibido después del corte, ni recibido antes de publicarse.
 - Al abrir una traza guardada se repiten cálculos y huellas. Si falta un original, no se abre. Sin los contenidos se abre y `sinContenido` dice qué no se pudo comparar.
-- **`sustenta(ids)` es la puerta de toda decisión.** Con una sola evidencia sin confirmar, en conflicto o de fuente no verificada, responde que no.
+- **`sustenta(ids)` es la puerta de toda decisión.** Con una sola evidencia sin confirmar, en conflicto o de fuente no verificada, responde que no. **Una interpretación nunca basta, ni confirmada**: va en `lecturas` para que la revise una persona.
 
 ## Ficha de interpretación (`ficha.js`)
 La IA señala una cita y la clasifica; no redacta ni da cifras. El criterio es positivo: **lo que no se puede comprobar no se confirma**.
@@ -58,8 +62,9 @@ La IA señala una cita y la clasifica; no redacta ni da cifras. El criterio es p
 | `no_confirmada` | Es literal, pero algo no se pudo comprobar. Se lee con aviso y no sirve para decidir |
 | `confirmada` | Cada campo tiene su prueba en la oración |
 
+- **`otros` impide confirmar.** Ahí cabe quién lo afirma, que sea falso o que sea un supuesto, y la ficha no dice cuál.
 - **Causa:** exige un conector explícito, del lado correcto y pegado a ella. "Por", "tras" o "reflecting" solos no bastan.
-- **Hecho o proyección:** un futuro es plan, no hecho. Un hecho necesita un verbo reconocido de algo ocurrido.
+- **Hecho o proyección:** un futuro es plan, no hecho. Un hecho necesita un verbo reconocido de algo ocurrido, sin nada antes que lo cambie ("casi cayó") y sin depender de un "si".
 - **Condición y tiempo:** con su marca y completos. **Importancia relativa:** las palabras de grado se muestran en `matices`.
 - **Tema:** completo y junto a la acción. Si otro sujeto hizo la acción, queda sin confirmar.
 
@@ -67,7 +72,7 @@ Medición con las alteraciones de cada frase:
 
 | Conjunto | Correctas confirmadas | Sin confirmar | Rechazadas | Alteradas que se confirman |
 | --- | --- | --- | --- | --- |
-| Auditoría (60) | 34 | 25 | 1 | 0 de 1,242 |
+| Auditoría (60) | 21 | 38 | 1 | 0 de 1,239 |
 | Propias (17) | 14 | 3 | 0 | 0 de 280 |
 | Engañosas (21) | — | — | — | 0 |
 
@@ -76,19 +81,20 @@ La rechazada es "We expect capital expenditures to increase": la acción no est�
 ## Uniones (`puente.js`)
 - `aHistorial`: respuestas del puerto → historial para `js/motores/`. Cada precio lleva su origen, el día en que se supo, su estado, su clase y su evidencia. No escribe en la app.
 - Una serie descargada hoy **se supo hoy**, así que no sirve para simular el pasado. `historico: true` lo permite con un aviso, porque podría traer correcciones posteriores.
-- `deProveedor`: envuelve un proveedor con el contrato de `js/mercado/proveedores.js`. Comprueba que cada valor esté en la respuesta original.
+- `deProveedor`: envuelve un proveedor con el contrato de `js/mercado/proveedores.js`. Entrega la respuesta original para que el puerto busque ahí cada dato.
 
 ## Pruebas
 ```bash
 node --test tests/base.test.mjs tests/base-auditoria.test.mjs tests/ficha.test.mjs
 ```
 
-`tests/base-auditoria.test.mjs` tiene una prueba por hallazgo (X1–X3, Y1–Y8, Z1–Z5). `tests/datos/fichas-auditoria.txt` conserva los 60 casos de la auditoría.
+`tests/base-auditoria.test.mjs` tiene una prueba por hallazgo (X1–X3, Y1–Y8, Z1–Z5 y, de la segunda verificación, P1–P5). `tests/datos/fichas-auditoria.txt` conserva los 60 casos de la auditoría.
 
 ## Límites conocidos
 - Confirmada quiere decir que la cita lo dice, no que sea verdad. Una ironía, o un párrafo anterior que cambie el sentido, no se detecta.
-- La ficha cubre español e inglés y prefiere dudar: cerca de 4 de cada 10 correctas quedan sin confirmar.
+- La ficha cubre español e inglés y prefiere dudar: cerca de 2 de cada 3 correctas de la auditoría quedan sin confirmar.
 - Las noticias sueltas no se registran en la traza; los documentos que lee la IA sí, si traen fecha y cuándo se recibieron.
+- `ubica` entiende renglones con fecha y precio. Una respuesta por columnas (`{ t: [], c: [] }`), fechas mes/día/año o una hora que cae en días distintos según la zona quedan sin confirmar. Si hay cierre y cierre ajustado, acepta cualquiera de los dos.
 - Las pausas y detenciones viven en memoria. Los cupos y el gasto dependen del libro.
 - Ningún proveedor, modelo ni almacén real se ha probado.
 - Ninguna pantalla ni recomendación llama todavía a `sustenta`. Al conectar la base, toda recomendación debe pasar por ahí.
