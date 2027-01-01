@@ -36,11 +36,12 @@ Se espera: títulos al cerrar el día anterior a la fecha ex × monto por títul
 
 - En dólares se compara en dólares. Si te pagaron en pesos, con el dólar de esos días, con 4 % de margen.
 - `neto` dice cuánto faltó respecto al bruto. No afirma que haya sido impuesto.
-- Dos fuentes que se contradicen, un salto sin aclarar o una división sin confirmar dan `sinDato`.
+- Dos fuentes que se contradicen, un salto sin aclarar o una división sin confirmar dan `sinDato`. También una división el mismo día que la fecha ex: no consta en qué títulos viene el monto.
+- Si una fuente cambia la clase o mueve la fecha sin retirar el aviso anterior, no se suman: se juntan si son claramente el mismo y, si no, dan `sinDato`. El recolector debe anular la fila anterior en el mismo lote.
 
 ## Mercados y monedas
 
-El mismo título en dos mercados son dos instrumentos: `VOO` en dólares y `VOO.SIC` en pesos. Si se intenta unirlos en una inversión, se rechaza.
+El mismo título en dos mercados son dos instrumentos: `VOO` en dólares y `VOO.SIC` en pesos. Si se intenta unirlos en una inversión, se rechaza. Si tu `VOO` es `VOO.SIC`, los precios y avisos del `VOO` de Estados Unidos no se usan (`dueno` en `origenes.js`).
 
 ## Orígenes y permisos
 
