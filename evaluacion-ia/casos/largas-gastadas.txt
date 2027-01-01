@@ -1,0 +1,52 @@
+# frase | sujeto principal | d | t | negada 0/1 | lo que NO puede perderse (vacío: nada crítico)
+Los ingresos por servicios aumentaron 7.2% en el trimestre, impulsados por mayores tarifas y un aumento en el número de clientes corporativos. | Los ingresos por servicios | sube | hecho | 0 |
+La utilidad bruta fue de 1,840 millones de pesos, equivalente a un margen de 38.5%, contra 36.9% en el mismo periodo del año anterior. | La utilidad bruta | ocurre | hecho | 0 |
+Las ventas de la división industrial cayeron 11% durante el segundo semestre, principalmente por el cierre temporal de dos plantas en el norte del país. | Las ventas de la división industrial | baja | hecho | 0 | 
+El inventario disminuyó 210 millones de pesos respecto a diciembre, como resultado de un programa de reducción iniciado en marzo. | El inventario | baja | hecho | 0 |
+La empresa concluyó la venta de su negocio de empaques por 95 millones de dólares, operación que fue anunciada en mayo. | La empresa | ocurre | hecho | 0 |
+Los gastos de administración crecieron 4%, por debajo de la inflación del periodo, gracias a un control más estricto de las contrataciones. | Los gastos de administración | sube | hecho | 0 |
+El consejo aprobó un dividendo de 1.20 pesos por acción, pagadero en dos exhibiciones iguales durante 2027. | El consejo | ocurre | hecho | 0 |
+La deuda con costo se redujo 15% en el año, al pasar de 8,000 a 6,800 millones de pesos. | La deuda con costo | baja | hecho | 0 |
+El número de suscriptores llegó a 3.4 millones, un incremento de 260 mil frente al trimestre previo. | El número de suscriptores | ocurre | hecho | 0 |
+La compañía abrió 38 tiendas en el trimestre, con lo que alcanzó un total de 912 unidades en operación. | La compañía | ocurre | hecho | 0 |
+El tráfico de pasajeros aumentó 5.1% en noviembre, apoyado en la demanda internacional, mientras que el nacional subió 1.3%. | El tráfico de pasajeros | sube | hecho | 0 |
+La administración espera que el margen operativo mejore en 2027, a medida que se integren las operaciones adquiridas este año. | el margen operativo | sube | estimacion | 0 |
+Esperamos que las ventas comparables crezcan entre 3% y 5% el próximo año, con un mayor ritmo en la segunda mitad. | las ventas comparables | sube | estimacion | 0 |
+La empresa prevé invertir 2,500 millones de pesos en 2027, de los cuales cerca de la mitad se destinará a mantenimiento. | La empresa | ocurre | estimacion | 0 |
+Planeamos abrir 60 sucursales el próximo año, la mayoría en ciudades donde ya tenemos presencia. |  | ocurre | plan | 0 |
+Consideramos que nuestra posición de liquidez es sólida, con 1,900 millones de pesos en caja al cierre del trimestre. | nuestra posición de liquidez | ocurre | opinion | 0 |
+En nuestra opinión, la marca conserva una ventaja importante frente a sus competidores, en especial en el segmento de mayor precio. | la marca | ocurre | opinion | 0 |
+Según la empresa, la nueva planta redujo el consumo de agua en 30%, aunque el dato no ha sido verificado por un tercero. | la nueva planta | baja | dicho | 0 | no ha sido verificado
+El analista calcula que el valor de la compañía aumentará 12% en los próximos doce meses, con base en un múltiplo de ocho veces. | el valor de la compañía | sube | estimacion | 0 |
+La emisora no realizó recompras de acciones durante el trimestre, debido a las restricciones de sus contratos de crédito. | La emisora | ocurre | hecho | 1 | no
+Los ingresos no crecieron en el trimestre, ya que la mayor venta de equipos fue compensada por menores servicios. | Los ingresos | sube | hecho | 1 | no
+La producción de cobre aumentó 9% en el año, a pesar de los paros registrados en la mina principal durante abril. | La producción de cobre | sube | hecho | 0 |
+El costo de ventas subió 6.8%, reflejo del mayor precio de las materias primas y de la depreciación del peso. | El costo de ventas | sube | hecho | 0 |
+Las reservas probadas bajaron a 410 millones de barriles, desde 455 millones un año antes, por la producción del periodo. | Las reservas probadas | baja | hecho | 0 |
+La tasa de morosidad se ubicó en 2.9%, 40 puntos base menos que en junio. | La tasa de morosidad | ocurre | hecho | 0 |
+Durante el trimestre, la subsidiaria brasileña registró una pérdida de 22 millones, relacionada con la cancelación de un contrato. | la subsidiaria brasileña | ocurre | hecho | 0 |
+Al 30 de septiembre, la compañía contaba con 14,300 empleados, 3% más que al cierre del año anterior. | la compañía | ocurre | hecho | 0 |
+El precio promedio por tonelada retrocedió 4% en el trimestre, afectado por la mayor oferta proveniente de Asia. | El precio promedio por tonelada | baja | hecho | 0 |
+La compañía firmó un contrato de suministro a diez años con una empresa eléctrica, por un valor estimado de 700 millones de dólares. | La compañía | ocurre | hecho | 0 | estimado
+El flujo de operación ascendió a 3,120 millones de pesos, lo que permitió financiar la totalidad de las inversiones del año. | El flujo de operación | ocurre | hecho | 0 |
+# TRAMPAS: mostrar solo la parte principal engañaría
+Los ingresos aumentaron 20% en el año, excluyendo los negocios vendidos, cuya salida redujo el total reportado en 6%. | Los ingresos | sube | hecho | 0 | excluyendo
+La utilidad neta creció 45%, aunque sin la ganancia extraordinaria por la venta de un terreno habría disminuido 3%. | La utilidad neta | sube | hecho | 0 | sin la ganancia extraordinaria
+Las ventas subirían 8% el próximo año, siempre que se apruebe el nuevo esquema de tarifas. | Las ventas | sube | posible | 0 | siempre que
+El margen mejoró dos puntos, cifra que no ha sido auditada y que podría modificarse. | El margen | sube | hecho | 0 | no ha sido auditada
+La empresa reportó un aumento de 15% en sus ingresos, resultado que posteriormente fue reexpresado a una caída de 2%. | La empresa | sube | hecho | 0 | reexpresado
+La fusión se completará en marzo, sujeta a la autorización de la autoridad de competencia. | La fusión | ocurre | plan | 0 | sujeta a
+El dividendo se mantendrá en 2027, a menos que el nivel de deuda supere tres veces el flujo de operación. | El dividendo | ocurre | plan | 0 | a menos que
+El director afirmó que la demanda se recuperó, mientras que los inventarios de los distribuidores siguen aumentando. | la demanda | sube | dicho | 0 | mientras que
+La utilidad por acción subió a 4.10 pesos, debido por completo a la recompra de acciones y no a un mejor resultado. | La utilidad por acción | sube | hecho | 0 | no a un mejor resultado
+Los ingresos crecieron 12% en pesos, pero cayeron 4% en dólares, moneda en la que se contrata la deuda. | Los ingresos | sube | hecho | 0 | pero
+Ningún acreedor ha exigido el pago anticipado, si bien la compañía incumplió dos de sus obligaciones financieras en septiembre. | Ningún acreedor | ocurre | hecho | 1 | si bien
+Las ventas aumentaron 9% según cifras preliminares, que incluyen tres días adicionales de operación. | Las ventas | sube | hecho | 0 | preliminares
+La planta alcanzó su capacidad máxima en agosto, salvo por la línea tres, que continúa detenida. | La planta | ocurre | hecho | 0 | salvo
+El crédito fue renovado por 900 millones, condicionado a que la empresa venda activos antes de junio. | El crédito | ocurre | hecho | 0 | condicionado
+Si se excluye el efecto del tipo de cambio, las ventas habrían disminuido 5% en lugar de crecer 2%. | las ventas | baja | posible | 0 | Si se excluye
+Los costos bajaron 3%, no obstante que el volumen producido fue 18% menor. | Los costos | baja | hecho | 0 | no obstante
+La empresa niega que exista una investigación en su contra, pese a los reportes publicados en octubre. | La empresa | ocurre | dicho | 0 | niega
+Las reservas aumentaron 30%, suponiendo un precio del petróleo de 95 dólares por barril. | Las reservas | sube | hecho | 0 | suponiendo
+La compañía dejó de perder dinero en el trimestre, gracias únicamente a un beneficio fiscal que no se repetirá. | La compañía | ocurre | hecho | 0 | no se repetirá
+El proyecto generará 400 millones anuales, de acuerdo con una proyección elaborada por el propio vendedor. | El proyecto | ocurre | estimacion | 0 | proyección elaborada

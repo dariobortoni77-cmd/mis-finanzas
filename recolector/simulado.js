@@ -1,0 +1,13 @@
+// Proveedor y mercado inventados. Ningún precio ni empresa es real. Sin red.
+import * as D from './calendario.js';
+export const azar = a => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+// La verdad: lo que de verdad pasó en el mercado inventado. Sirve para comparar al final
+export function mercado({ ids, desde, hasta, semilla = 1, cerrados = [], pais = 'EU' }) { const r = azar(semilla), t = new Map(); for (const id of ids) { let p = 20 + r() * 300; for (const d of D.rango(desde, hasta)) { if (!D.abre(pais, d) || cerrados.includes(d)) { continue; } p *= 1 + (r() - .495) * .03; t.set(`${id}|${d}`, Math.round(p * 1e4) / 1e4); } } return t; }
+// hace(fecha, ahora) → lo que el proveedor contesta ese momento por ese día. Cambiarla es la forma de provocar fallas
+export const normal = (verdad, ids, { unidad = 'USD', campo = 'close' } = {}) => fecha => ({ date: fecha, adjusted: false, currency: unidad, rows: ids.filter(i => verdad.has(`${i}|${fecha}`)).map(i => ({ symbol: i, date: fecha, [campo]: verdad.get(`${i}|${fecha}`) })) });
+// Une el proveedor con la puerta de la base: una consulta trae todo el mercado de un día y el puerto la revisa instrumento por instrumento, siempre con los avisos generales de la respuesta
+export function proveedor({ id, responde, reloj, que = 'cierre', unidad = 'USD', campo = 'close', fuente = { clase: 'secundaria' }, permisos = { guardar: true, sincronizar: true }, limites = {}, revisada = null }) {
+  let dia = null, por = new Map(), general = {}, llamadas = 0; const prepara = async fecha => { llamadas++; dia = null; const crudo = await responde(fecha, reloj()); const { rows = [], ...g } = crudo; por = new Map(); for (const x of rows) { if (!por.has(x.symbol)) por.set(x.symbol, []); por.get(x.symbol).push(x); } general = g; dia = fecha; return { crudo, hora: crudo.hora ?? null }; };
+  const adaptador = { id, condiciones: 'leídas', permisos, limites, get tarifa() { return { consulta: 0, excedente: 'bloquea', revisada: revisada || new Date(reloj()).toISOString().slice(0, 10) }; }, precio: 'cierre', fuente, async trae({ que: q, id: i, dia: d }) { const l = q === que && d === dia ? por.get(i) || [] : []; return l.length ? { crudo: { ...general, rows: l }, filas: l.map(x => ({ id: i, fecha: x.date, valor: x[campo], unidad: x.currency || general.currency || unidad, origen: id, ...(x.provisional ? { provisional: true } : {}), ...(x.pub ? { publicado: x.pub } : {}), ...(x.disp ? { disponible: x.disp } : {}) })) } : []; } };
+  return { adaptador, fuente: { prepara }, get llamadas() { return llamadas; } };
+}
