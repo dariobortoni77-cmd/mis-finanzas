@@ -1,0 +1,1384 @@
+{
+ "nota": "Datos inventados. ahora: el reloj de quien lee",
+ "ahora": "2026-12-10T00:00:00.000Z",
+ "validos": [
+  [
+   {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 1,
+    "previo": null,
+    "cerrado": "2026-12-02T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": "2026-12-01T21:05:00.000Z",
+      "disp": "2026-12-01T22:00:00.000Z",
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 10.5,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-02T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "USDMXN",
+      "d": "2026-12-01",
+      "p": 18.25,
+      "c": "MXN",
+      "cl": "cierre",
+      "fc": "oficial",
+      "rec": "2026-12-02T00:31:05.000Z"
+     }
+    ],
+    "sin": [
+     {
+      "id": "BBB",
+      "d": "2026-12-01",
+      "por": "hueco"
+     }
+    ],
+    "huella": "11bff7dd21838e3595ff33321f140fe677429645ff8bf8c7c128c01cb7ef0814"
+   },
+   {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 2,
+    "previo": "11bff7dd21838e3595ff33321f140fe677429645ff8bf8c7c128c01cb7ef0814",
+    "cerrado": "2026-12-03T00:31:10.000Z",
+    "crudo": null,
+    "filas": [],
+    "sin": [
+     {
+      "id": "*",
+      "d": "2026-12-02",
+      "por": "cerrado"
+     }
+    ],
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1"
+   },
+   {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 10.7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "e7abd78d619ca86352bc30c33e43d5cc85540a2033cca694f5268fa3bcd31583"
+   }
+  ],
+  [
+   {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "historico",
+    "f": "inventado",
+    "n": 1,
+    "previo": null,
+    "cerrado": "2026-12-05T00:00:00.000Z",
+    "crudo": null,
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-06-01",
+      "p": 9,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T23:59:00.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-06-01",
+      "p": 4.5,
+      "c": "USD",
+      "cl": "ajustado",
+      "fc": "secundaria",
+      "rec": "2026-12-04T23:59:00.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "1ffbc6616cc106c3dbe1883369fc9162925679c02ac76b123f34ee1bda3066a5"
+   }
+  ]
+ ],
+ "invalidos": [
+  {
+   "caso": "precio cambiado después",
+   "por": "huella",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 99,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "e7abd78d619ca86352bc30c33e43d5cc85540a2033cca694f5268fa3bcd31583"
+   }
+  },
+  {
+   "caso": "campo de más",
+   "por": "campos",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 10.7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "bd3089a3d7b6da2ead43792e14b857dce10d93b915dc1077b8891954fdec13ee",
+    "nota": "x"
+   }
+  },
+  {
+   "caso": "versión desconocida",
+   "por": "formato",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 2,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 10.7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "42919e78f6796e9a22811c181e655137a1f65dd87cf860036ec32074087cd0a0"
+   }
+  },
+  {
+   "caso": "fila con cantidad",
+   "por": "fila",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 10.7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z",
+      "cantidad": 5
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "f3cbd647953455b0efe0718f1b512163c44463d1bc9dbd0624780f49c1b8d035"
+   }
+  },
+  {
+   "caso": "precio negativo",
+   "por": "fila",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": -1,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "bc1a072b35d15abe6f58a28f5f10e9f42c55119f53a1783b6f122c51f1caa39e"
+   }
+  },
+  {
+   "caso": "precio como texto",
+   "por": "fila",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": "10",
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "87eec410671b0c44e851f41bf197b1758e953a5904d8d82c018943e5d62f3ee7"
+   }
+  },
+  {
+   "caso": "día inexistente",
+   "por": "fila",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-02-30",
+      "p": 10.7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "c80ce307170bff7bea41b1bbf51082b5a601d0e026bbe2c5c2b9c68e4f659f1f"
+   }
+  },
+  {
+   "caso": "dólar en dólares",
+   "por": "fila",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "USDMXN",
+      "d": "2026-12-01",
+      "p": 10.7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "b22b58253b1a3d60324c602104994da6dda53b98137d1d8a6736ffb9b2bb018c"
+   }
+  },
+  {
+   "caso": "ajustado en un lote diario",
+   "por": "clase",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 10.7,
+      "c": "USD",
+      "cl": "ajustado",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "1382239a95fe95a197ee68d5c81c4dbf1c63415d1b414df1824dc42c2174b266"
+   }
+  },
+  {
+   "caso": "dos veces el mismo día",
+   "por": "repetida",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 10.7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "43948296f072ecee77bec85ac889a53d5bdb5255f735b9c72943e1af4401ac0d"
+   }
+  },
+  {
+   "caso": "recibido antes del lote anterior",
+   "por": "recepcion",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 10.7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-02T12:00:00.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "9def1284a2c9b74862844f0aa0b30ae6ee344a42fc9207005fc3724498f1d62b"
+   }
+  },
+  {
+   "caso": "recibido después de cerrar",
+   "por": "recepcion",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 10.7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T01:00:00.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "63d337a6401510f8d2ac78e1adbf077a8b45e8c85d9c7dcebbdc845629dc6ab3"
+   }
+  },
+  {
+   "caso": "recibido antes de su propio día",
+   "por": "fechas",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 10.7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-04",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "da4ec064a6a1d728ee50a4240f98e4de64b5d0f67cf93b1a7c3483b948a09d63"
+   }
+  },
+  {
+   "caso": "publicado después de recibido",
+   "por": "fechas",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": "2026-12-04T00:40:00.000Z",
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 10.7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "cfc48f67fbe57cde23b890902d87cd1a812d2ad4e25c4f943a94b3b0eb80d67b"
+   }
+  },
+  {
+   "caso": "disponible antes de publicado",
+   "por": "fechas",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": "2026-12-03T20:00:00.000Z",
+      "disp": "2026-12-03T19:00:00.000Z",
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 10.7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "58bc09e3577dd33809ad3a85ff57ab9454653acdd6a90f816961c1b96132ed94"
+   }
+  },
+  {
+   "caso": "hora sin milisegundos",
+   "por": "fechas",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 10.7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "bbb65bc8cd418a4282fadb81e397f7fa2269cbf6816c7709cf96bb1007c0f118"
+   }
+  },
+  {
+   "caso": "falta un lote en medio",
+   "por": "orden",
+   "cabeza": {
+    "n": 1,
+    "huella": "11bff7dd21838e3595ff33321f140fe677429645ff8bf8c7c128c01cb7ef0814",
+    "cerrado": "2026-12-02T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 10.7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "e7abd78d619ca86352bc30c33e43d5cc85540a2033cca694f5268fa3bcd31583"
+   }
+  },
+  {
+   "caso": "sigue a otro lote",
+   "por": "orden",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 10.7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "d4588346aea731e03e1684c00505aec6e61059ea993a1d0d2ff422a341684aca"
+   }
+  },
+  {
+   "caso": "primero que no es el 1",
+   "por": "orden",
+   "cabeza": null,
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 10.7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "e7abd78d619ca86352bc30c33e43d5cc85540a2033cca694f5268fa3bcd31583"
+   }
+  },
+  {
+   "caso": "reloj que retrocede",
+   "por": "reloj",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:00:00.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [],
+    "sin": [],
+    "huella": "fad0bca6354f6e5e1a2880075a72f78cc75caba55414a98e4b35784d14307743"
+   }
+  },
+  {
+   "caso": "motivo desconocido",
+   "por": "sin",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-04T00:31:10.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 10.7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [
+     {
+      "id": "AAA",
+      "d": "2026-12-03",
+      "por": "quién sabe"
+     }
+    ],
+    "huella": "f999b9e33e733b865d4af93d55bdfe321611612e8d19f179db5db65103bd1d83"
+   }
+  },
+  {
+   "caso": "cerrado en el futuro",
+   "por": "futuro",
+   "cabeza": {
+    "n": 2,
+    "huella": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2026-12-03T00:31:10.000Z"
+   },
+   "lote": {
+    "formato": "norte-precios",
+    "version": 1,
+    "recolector": "rc1",
+    "tipo": "diario",
+    "f": "inventado",
+    "n": 3,
+    "previo": "0a97b049bd5f9879a056d2c1617b7256270b66f3f165ddd7367058890be063b1",
+    "cerrado": "2027-06-01T00:00:00.000Z",
+    "crudo": "abababababababababababababababababababababababababababababababab",
+    "filas": [
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-01",
+      "p": 10.7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "AAA",
+      "d": "2026-12-03",
+      "p": 11,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     },
+     {
+      "pub": null,
+      "disp": null,
+      "id": "BBB",
+      "d": "2026-12-01",
+      "p": 7,
+      "c": "USD",
+      "cl": "cierre",
+      "fc": "secundaria",
+      "rec": "2026-12-04T00:31:04.000Z"
+     }
+    ],
+    "sin": [],
+    "huella": "f52700226f6cd3c3fba1950d798dac886f675c8c8df3b485a04719b45df00d3d"
+   }
+  }
+ ]
+}
