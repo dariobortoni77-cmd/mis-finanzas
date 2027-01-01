@@ -1,6 +1,7 @@
 import * as H from './choques.js';
 import * as OB from './obligaciones.js';
 import * as C from './core.js';
+import { anotaEscritos } from './precios-escritos.js';
 import * as F from './fijos.js';
 import { parse, learn } from './parser.js';
 import * as Sync from './sync.js';
@@ -23,7 +24,7 @@ import { fmt, spendingInsights, budgetStatus, canIBuy, answer } from './insights
 const { todayStr, monthOf, parseD, r2, uid, BLOCKS, ACC_TYPES, TRANSFER_SUBS, KIND_LABEL, INCOME_CATS } = C;
 
 // ================= Almacenamiento =================
-export const VERSION = '2.5';
+export const VERSION = '2.6';
 // Datos SIN cifrar de versiones anteriores: solo se leen una vez para migrarlos
 const KEY = 'mf-state-v1', SNAP = 'mf-snaps-v1', SKEY = 'mf-sync-v1';
 // Bóveda: metadatos (llaves envueltas, sin datos) y bloques cifrados con AES-GCM
@@ -140,6 +141,8 @@ function migrate(s) {
   return out;
 }
 let saveT;
+// Nombre al azar de este dispositivo: no dice cuál es ni de quién
+function miDispositivo() { let d = localStorage.getItem('mf-dev-v1'); if (!d) { d = C.uid(); localStorage.setItem('mf-dev-v1', d); } return d; }
 function save(fromSync = false) {
   if (!S || !DEK) return;
   // Datos que mueven tus límites (inflación, clasificación, seguros): cada cambio queda en el historial
@@ -147,7 +150,7 @@ function save(fromSync = false) {
   if (eased.length) setTimeout(() => toast(eased.every(w => w.key === 'protect') ? 'Ese cambio aplica en 7 días' : 'Ese cambio permite más riesgo: aplica en 7 días'), 400);
   // Lo que mostraba la hoja abierta, con lo que acabas de cambiar: es el punto de partida si vuelves a cambiarlo sin cerrarla
   const mostraba = alAbrir && !fromSync ? JSON.stringify(S) : null;
-  if (!fromSync) { try { C.stampChanges(prevJSON ? JSON.parse(prevJSON) : null, S, alAbrir && JSON.parse(alAbrir)); } catch (e) { /* sin versión previa */ } S.savedAt = Date.now(); }
+  if (!fromSync) { try { C.stampChanges(prevJSON ? JSON.parse(prevJSON) : null, S, alAbrir && JSON.parse(alAbrir)); } catch (e) { /* sin versión previa */ } anotaEscritos(prevJSON, S, miDispositivo()); S.savedAt = Date.now(); }
   if (mostraba) alAbrir = mostraba;
   prevJSON = JSON.stringify(S);
   persistState();
@@ -1524,7 +1527,7 @@ function abreAviso(ir) {
   ({ bandeja: REG.bandeja, choques: choquesSheet, dobles: AX.dobles, cierre: () => CX.open('cierre'), atajo: REG.trae, calendario: AX.calendario })[ir]?.();
 }
 const AX = avisosUI({ S: () => S, $, $$, esc, M, openSheet, closeSheet, rerender, save, toast, fecha: dShort, abre: abreAviso, comparte: shareFile, paso: () => CX.hoy() });
-const CX = growthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, fecha: dShort, abre: corrige, dev: () => { let d = localStorage.getItem('mf-dev-v1'); if (!d) { d = C.uid(); localStorage.setItem('mf-dev-v1', d); } return d; } });
+const CX = growthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, fecha: dShort, abre: corrige, dev: miDispositivo });
 // Lleva al lugar donde se corrige un dato
 function corrige(f = {}) {
   const a = f.acc && acc(f.acc); if (a && ['saldo', 'conciliar', 'tasa', 'tarjeta'].includes(f.type)) return accSheet(a);

@@ -145,10 +145,16 @@ const cierraCfg = (k, o) => {
   return l.length ? l.map(([, v]) => v).sort((a, b) => String(a.date || a.at || '').localeCompare(String(b.date || b.at || '')) || (canon(a) < canon(b) ? -1 : 1)) : null;
 };
 // Ruido: fotos, borradores y registros internos. Se unen igual que siempre, sin anotar choques
-const CALLA = /^(choque:|campos$|cierre:|fijo:|riskDraft$|simRate$|refsBefore$|wiped$|moneySeen$|hallazgos$|revisionLuego$|pasoLuego$|ajustesVistos$|saldos:|estado:|meta:|aviso:|calendario$)/;
-export const CON_HORA = k => !/^(choque:|campos$|cierre:|refsBefore$|wiped$)/.test(k);
+const CALLA = /^(choque:|reg:|campos$|cierre:|fijo:|riskDraft$|simRate$|refsBefore$|wiped$|moneySeen$|hallazgos$|revisionLuego$|pasoLuego$|ajustesVistos$|saldos:|estado:|meta:|aviso:|calendario$)/;
+export const CON_HORA = k => !/^(choque:|reg:|campos$|cierre:|refsBefore$|wiped$)/.test(k);
+// Registro permanente (motores/registro.js): se juntan todas las filas de los dos lados, también después de restaurar. Una fila nunca reemplaza a otra, así que nadie puede adelantar cuándo se supo algo al unir
+export const ordenRegistro = (a, b) => ((a?.d || '') !== (b?.d || '') ? ((a?.d || '') < (b?.d || '') ? -1 : 1) : (a?.r || 0) - (b?.r || 0) || (canon(a) < canon(b) ? -1 : canon(a) > canon(b) ? 1 : 0));
+function uneRegistro(x, y) {
+  const l = z => (Array.isArray(z.v?.l) ? z.v.l : []), nuevo = (x.upd || 0) === (y.upd || 0) ? (canon(x) > canon(y) ? x : y) : (x.upd || 0) > (y.upd || 0) ? x : y, v = { l: [...new Map([...l(x), ...l(y)].map(r => [canon(r), r])).values()].sort(ordenRegistro) }, upd = Math.max(x.upd || 0, y.upd || 0);
+  return { ...nuevo, v, upd: canon(v) === canon(nuevo.v) ? upd : upd + 1 };
+}
 export function uneCfg(k, x, y, { antes, piso = 0, fin = piso + 5000, anota = null }) {
-  if (canon(x) === canon(y)) return x; if (!CON_HORA(k) || (!x.fu && !y.fu) || (piso && !y.fu)) return antes(x, y);
+  if (canon(x) === canon(y)) return x; if (k.startsWith('reg:')) return uneRegistro(x, y); if (!CON_HORA(k) || (!x.fu && !y.fu) || (piso && !y.fu)) return antes(x, y);
   const a = abreCfg(k, x), b = abreCfg(k, y); if (('=' in a) !== ('=' in b)) return antes(x, y);
   const u = une('cfg', a, b, { antes: (p, q) => (antes(x, y) === x ? p : q), piso, fin, anota: !anota || CALLA.test(k) || (k === 'infl' && x.v?.pct === y.v?.pct) ? null : (g, gana, pierde, at, clave) => anota(g, gana, pierde, at, clave, { fecha: g === '=' ? (canon(pierde ?? null) === canon(x.v ?? null) ? x : y).date || null : null }) }), m = antes(x, y);
   const date = [x, y].filter(z => (z.date || '') > '').map(z => z.date).sort(), igual = canon(x.v ?? null) === canon(y.v ?? null);

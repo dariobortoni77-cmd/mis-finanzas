@@ -117,7 +117,10 @@ const born = s => { const t = Date.parse((s.created || '') + 'T00:00:00'); retur
 export const claveChoque = (tipo, id, campo, clave) => `choque:${tipo}:${id}:${campo}:${clave}`;
 export const choque = (tipo, id, campo, gano, perdio, at, x = null) => ({ v: { tipo, id, campo, nombre: x?.name || null, gano: gano ?? null, perdio: perdio ?? null, at, ...(x?.fecha ? { fecha: x.fecha } : {}) }, date: null, upd: at });
 const apunta = () => { const l = {}; return { anota: (tipo, id, campo, gano, perdio, at, clave, x = null) => { l[claveChoque(tipo, id, campo, clave)] = choque(tipo, id, campo, gano, perdio, at, x); }, pon: s => { const k = Object.keys(l).filter(k => !s.wealth?.cfg?.[k]).sort(); return k.length ? { ...s, wealth: { ...s.wealth, cfg: { ...s.wealth?.cfg, ...Object.fromEntries(k.map(i => [i, l[i]])) } } } : s; } }; };
-const history = (win, w) => { const W = win.setupDone ? Math.max(win.wealth?.cfg?.wiped?.v || 0, born(win)) : win.resetAt || 0, keep = l => (l || []).filter(x => (x.at || 0) > W); return { limits: keep(w?.limits), journal: keep(w?.journal) }; };
+const desdeCuando = win => (win.setupDone ? Math.max(win.wealth?.cfg?.wiped?.v || 0, born(win)) : win.resetAt || 0);
+// El registro de precios recibidos tampoco retrocede al restaurar un respaldo
+const registros = (win, w) => { const W = desdeCuando(win), o = {}; for (const [k, x] of Object.entries(w?.cfg || {})) if (k.startsWith('reg:') && Array.isArray(x?.v?.l)) { const l = x.v.l.filter(r => (r?.r || 0) > W); if (l.length) o[k] = l.length === x.v.l.length ? x : { ...x, v: { l } }; } return o; };
+const history = (win, w) => { const W = desdeCuando(win), keep = l => (l || []).filter(x => (x.at || 0) > W); return { limits: keep(w?.limits), journal: keep(w?.journal) }; };
 // Las referencias que contaban antes de restaurar (la vigente y las que seguían en espera) cuentan 7 días más:
 // un respaldo tampoco libera dinero de golpe
 const refsBefore = (next, prev) => {
@@ -125,7 +128,7 @@ const refsBefore = (next, prev) => {
   const out = (prev.wealth.cfg?.refsBefore?.v || []).concat(l.map((r, i) => ({ at: l[i + 1]?.at ?? t, ref: r }))).filter(x => !x.ref.off && x.ref.id !== now && x.at + 7 * 864e5 > t);
   return out.length ? { refsBefore: { v: out, date: null, upd: t } } : {};
 };
-export const keepHistory = (next, prev) => (prev?.wealth && next.setupDone ? { ...next, wealth: mergeWealth(next.wealth, { refs: [], reserves: [], products: [], cfg: refsBefore(next, prev), ...history(next, prev.wealth) }) } : next);
+export const keepHistory = (next, prev) => (prev?.wealth && next.setupDone ? { ...next, wealth: mergeWealth(next.wealth, { refs: [], reserves: [], products: [], cfg: { ...registros(next, prev.wealth), ...refsBefore(next, prev) }, ...history(next, prev.wealth) }) } : next);
 function adopt(win, lose) {
   const R = win.resetAt || 0, fin = finDe(win), { anota, pon } = apunta();
   const ids = new Set((win.tx || []).map(t => t.id));
@@ -151,7 +154,7 @@ function adopt(win, lose) {
   const extra = (lose.tx || []).filter(t => (t.ts || 0) > R && !ids.has(t.id) && accs.has(t.acc) && (!t.to || accs.has(t.to)));
   const w = lose.wealth, late = w && {
     refs: (w.refs || []).filter(x => (x.at || 0) > R), reserves: (w.reserves || []).filter(x => (x.at || 0) > R), products: (w.products || []).filter(x => (x.upd || 0) > R),
-    cfg: Object.fromEntries(Object.entries(w.cfg || {}).filter(([k, x]) => k !== 'campos' && (x?.upd || 0) > R)),
+    cfg: { ...Object.fromEntries(Object.entries(w.cfg || {}).filter(([k, x]) => k !== 'campos' && !k.startsWith('reg:') && (x?.upd || 0) > R)), ...registros(win, w) },
     ...Object.fromEntries(['plans', 'cards', 'insts'].map(k => [k, (w[k] || []).filter(x => (x.upd || 0) > R)])), ...history(win, w)
   };
   const more = late && (late.refs.length || late.reserves.length || late.products.length || late.plans.length || late.cards.length || late.insts.length || late.limits.length || late.journal.length || Object.keys(late.cfg).length);
