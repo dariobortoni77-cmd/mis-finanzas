@@ -11,7 +11,7 @@ const historia = (y, precios, x = {}) => { const s = mk(`${y}-01-02`, 50000); px
 // ---------- Saltos ----------
 test('Una caída a la mitad sin confirmar no se esconde: queda pendiente, con su motivo y cuánto sería', () => {
   for (const [y, p, razon, real] of [[2401, 50, '2 a 1', -500], [2402, 33.4, '3 a 1', -666], [2403, 200, '1 a 2', 1000], [2404, 10, '10 a 1', -900]]) {
-    const { s, id, r } = historia(y, [p]), e = N.evalua(s, r()); assert.equal(e.ok, false); assert.equal(e.excluida, 'saltoPorConfirmar'); assert.equal(e.salto.razon, razon); assert.equal(e.siReal.resultado, real); assert.match(e.por, /Pudo ser un movimiento real o una división/);
+    const { s, id, r } = historia(y, [p]), e = N.evalua(s, r()); assert.equal(e.ok, false); assert.equal(e.excluida, 'saltoPorConfirmar'); assert.equal(e.salto.razon, razon); assert.equal(e.siReal.resultado, real); assert.match(e.por, /Pudo ser un movimiento real, una división/);
     const b = N.balance(s); assert.deepEqual([b.todas.total, b.todas.medidas, b.todas.excluidas, b.todas.resultado], [1, 0, 1, null]); assert.deepEqual([b.fuera.total, b.fuera.porMotivo, b.fuera.siReales], [1, { saltoPorConfirmar: 1, division: 0, sinPrecio: 0 }, real]); assert.equal(b.fuera.lista[0].id, id); assert.match(b.avisos.join(' '), /quedó pendiente por un salto de precio sin confirmar/);
     const k = N.carteras(s); assert.equal(k.comparacion.provisional, true); assert.ok(k.avisos.some(a => a.tipo === 'saltos')); assert.ok(k.comparacion.sesgos.includes('saltos')); assert.ok(Q.abre(s).norte().avisos.some(t => /quedó pendiente/.test(t)));
   }
@@ -21,11 +21,6 @@ test('Confirmada como movimiento real, la pérdida cuenta completa; confirmada c
   const d = historia(2406, [50]); assert.deepEqual(N.aclara(d.s, 'x', { ...x, fecha: '2406-01-06', tipo: 'division', razon: '2 a 1' }).errs, []); b = N.balance(d.s); assert.deepEqual([b.todas.medidas, b.fuera.porMotivo.division, b.fuera.siReales], [0, 1, null]); assert.equal(N.evalua(d.s, d.r()).siReal, null); const k = N.carteras(d.s); assert.equal(k.comparacion.comparable, false); assert.match(k.comparacion.por, /división de títulos \(2 a 1\), según Comunicado/);
   // Cambiar de opinión: vale lo último y lo primero se conserva
   const c = N.aclara(d.s, 'x', { ...x, fecha: '2406-01-06', tipo: 'mercado' }); assert.equal(c.cambio, true); assert.equal(N.balance(d.s).todas.resultado, -500); assert.equal(d.s.wealth.journal.filter(e => e.type === 'norte_evento').length, 2); assert.ok(N.integridad(d.s).ok);
-});
-test('Lo que no tiene forma de división siempre cuenta; si fue muy fuerte, además se señala', () => {
-  for (const [y, p, real, fuerte] of [[2407, 62, -380, true], [2408, 55, -450, true], [2409, 75, -250, false], [2410, 45, -550, true], [2411, 180, 800, true]]) { const { s, r } = historia(y, [p]), b = N.balance(s); assert.equal(b.todas.resultado, real, String(p)); assert.equal(b.fuera.total, 0); assert.equal(b.porRevisar.length, fuerte ? 1 : 0, String(p)); assert.equal(N.evalua(s, r()).ok, true); }
-  // Una caída repartida en varios días no es un salto
-  const { s } = historia(2412, [90, 80, 70, 60, 50]); assert.equal(N.balance(s).todas.resultado, -500); assert.equal(N.balance(s).porRevisar.length, 0);
 });
 test('Con semanas sin precio sigue siendo ambiguo; con más de un cierre mensual de por medio cuenta y se señala', () => {
   const caso = (y, n) => { const { s } = historia(y, []); px(s, 'AAA', 50, mas(`${y}-01-05`, n)); return N.balance(s); }; for (const [y, n] of [[2413, 11], [2414, 35]]) assert.equal(caso(y, n).fuera.porMotivo.saltoPorConfirmar, 1, String(n)); const b = caso(2415, 36); assert.equal(b.todas.resultado, -500); assert.equal(b.porRevisar.length, 1);
@@ -76,3 +71,32 @@ test('Lo que no tiene un precio posterior también se cuenta como excluido', () 
 test('El precio de una operación tuya no crea un salto', () => { const s = mk('2458-01-02', 5000); px(s, 'AAA', 100); reloj('2458-01-05'); C.addTx(s, { kind: 'compra', acc: 'b', ticker: 'AAA', qty: 2, amt: 100, date: '2458-01-05' }); px(s, 'AAA', 101, '2458-01-06'); const h = P.historial(s); assert.equal(h.precios.AAA.find(x => x.d === '2458-01-05').p, 50); assert.deepEqual(P.casos(h, 'AAA'), []); });
 test('Aclarar un salto cambia los datos de un experimento: la corrida anterior no se da por repetida', () => { reloj('2459-06-30'); const l = L.nuevo(), e = L.crea(l, { nombre: 'a', hipotesis: 'b', regla: 'ejemplo-mantener@1', params: { tickers: ['AAA'] }, capital: 1000, universo: ['AAA'], desde: '2459-01-02' }).experimento, h = serie({ '2459-01-02': 100, '2459-01-03': 50 }), con = { ...h, eventos: { AAA: [{ d: '2459-01-03', tipo: 'mercado', razon: null, fuente: 'f' }] } }, a = L.corre(l, e.id, { h, hasta: '2459-01-03' }), b = L.corre(l, e.id, { h: con, hasta: '2459-01-03' }); assert.deepEqual([a.estado, b.estado], ['sin_datos', 'terminado']); assert.notEqual(a.datos, b.datos); });
 test('Corregir un precio conserva cuándo se publicó el anterior', () => { const s = mk('2460-01-10'); P.observa(s, 'AAA', { date: '2460-01-08', price: 10, cur: 'MXN', publicado: '2460-01-09' }); P.corrige(s, 'AAA', { date: '2460-01-08', price: 11, cur: 'MXN', motivo: 'x' }); assert.equal(s.wealth.cfg['pxc:AAA:2460-01-08'].v.was[0].pub, '2460-01-09'); });
+// ---------- Divisiones con movimiento propio, pequeñas e inversas ----------
+test('Una división con un movimiento propio el mismo día tampoco se adivina: 2 a 1, 3 a 2, 4 a 3, 5 a 4 e inversas', () => {
+  for (const [y, p, razon] of [[2507, 52, '2 a 1'], [2508, 48.5, '2 a 1'], [2509, 55, '2 a 1'], [2510, 45, '2 a 1'], [2511, 62, '3 a 2'], [2525, 66.67, '3 a 2'], [2526, 70, '3 a 2'], [2527, 75, '4 a 3'], [2528, 80, '5 a 4'], [2529, 180, '1 a 2'], [2530, 150, '2 a 3'], [2531, 1080, '1 a 10'], [2532, 9.2, '10 a 1'], [2533, 2.1, '50 a 1'], [2534, 125, '4 a 5']]) {
+    const { s, r } = historia(y, [p]), b = N.balance(s), e = N.evalua(s, r()), real = C.r2((p - 100) * 10); assert.equal(e.excluida, 'saltoPorConfirmar', String(p)); assert.equal(e.salto.razon, razon, String(p)); assert.deepEqual([b.todas.medidas, b.fuera.total, b.fuera.siReales], [0, 1, real], String(p));
+    N.aclara(s, 'x', { ticker: 'AAA', fecha: `${y}-01-06`, tipo: 'mercado', fuente: 'f' }); const c = N.balance(s); assert.deepEqual([c.todas.medidas, c.todas.resultado, c.fuera.total, c.porRevisar.length], [1, real, 0, 0], String(p));
+  }
+});
+test('Los movimientos normales cuentan sin preguntar, y una caída repartida no es un salto', () => {
+  for (const [y, p] of [[2535, 90], [2536, 84], [2537, 110], [2538, 118], [2539, 72.5]]) { const b = N.balance(historia(y, [p]).s); assert.deepEqual([b.todas.resultado, b.fuera.total, b.porRevisar.length], [C.r2((p - 100) * 10), 0, 0], String(p)); }
+  const { s } = historia(2540, [90, 81, 73, 66, 59, 53, 50]); assert.equal(N.balance(s).todas.resultado, -500); assert.equal(N.balance(s).porRevisar.length, 0);
+  // Una pequeña con semanas de por medio cuenta, pero se señala
+  const t = historia(2541, []).s; px(t, 'AAA', 80, '2541-01-25'); const b = N.balance(t); assert.deepEqual([b.todas.resultado, b.fuera.total, b.porRevisar.length], [-200, 0, 1]);
+});
+test('Con la división confirmada se separa lo que de verdad se movió el precio, aunque la división sea pequeña o inversa', () => {
+  for (const [y, p, razon, mov] of [[2542, 52, '2 a 1', .04], [2543, 48.5, '2:1', -.03], [2544, 70, '3 a 2', .05], [2544, 60, '3 a 2', -.1], [2545, 92, '5 a 4', .15], [2546, 100, '5 a 4', .25], [2547, 91, '11 a 10', .001], [2548, 950, '1 a 10', -.05], [2549, 40, '2 a 1', -.2], [2550, 190, '1 a 2', -.05]]) {
+    const { s, r } = historia(y, [p]); assert.deepEqual(N.aclara(s, 'x', { ticker: 'AAA', fecha: `${y}-01-06`, tipo: 'division', razon, fuente: 'Comunicado' }).errs, []); const e = N.evalua(s, r()); assert.equal(e.excluida, 'division', `${p} ${razon}`); cerca(e.salto.movimiento, mov, `${p} ${razon}`, 1e-9); assert.match(e.por, /Sin ella, el precio cambió/); assert.equal(N.balance(s).fuera.porMotivo.division, 1); assert.equal(N.carteras(s).comparacion.comparable, false);
+  }
+  // Dos divisiones entre los mismos dos precios se multiplican
+  const e = (d, razon) => ({ d, tipo: 'division', razon, fuente: 'f' }), h = { ...P.tabla({ X: { px: { '2026-01-01': 100, '2026-01-20': 17.5 } } }), eventos: { X: [e('2026-01-05', '2 a 1'), e('2026-01-15', '3 a 1')] } }, [q] = P.casos(h, 'X'); assert.equal(q.razon, '2 a 1 y 3 a 1'); cerca(q.movimiento, .05, '', 1e-9);
+});
+test('Una división confirmada que no cuadra con los precios deja el tramo pendiente; si la serie ya venía ajustada, se mide normal', () => {
+  for (const [y, p, razon] of [[2551, 50, '1 a 2'], [2552, 50, '10 a 1'], [2553, 75, '1 a 4'], [2554, 200, '2 a 1']]) { const { s, r } = historia(y, [p]); N.aclara(s, 'x', { ticker: 'AAA', fecha: `${y}-01-06`, tipo: 'division', razon, fuente: 'f' }); const e = N.evalua(s, r()); assert.equal(e.excluida, 'saltoPorConfirmar', `${p} ${razon}`); assert.match(e.por, /no cuadra/); }
+  const { s } = historia(2555, [102]); N.aclara(s, 'x', { ticker: 'AAA', fecha: '2555-01-06', tipo: 'division', razon: '2 a 1', fuente: 'f' }); assert.equal(N.balance(s).todas.resultado, 20, 'de 100 a 102 con 2 a 1: los precios ya estaban ajustados');
+});
+test('Casos sueltos: razón que explica solo una parte, confirmación a la vista y formas pequeñas muy separadas', () => {
+  const de = (p, d, ev = []) => P.casos({ ...P.tabla({ X: { px: { '2026-01-01': 100, [d]: p } } }), eventos: { X: ev } }, 'X'), e = (tipo, razon = null) => ({ d: '2026-01-02', tipo, razon, fuente: 'f' });
+  assert.deepEqual(de(25, '2026-01-02', [e('division', '2 a 1')]).map(x => [x.estado, x.movimiento]), [['division', -.5]]); assert.deepEqual(de(50, '2026-01-02', [e('mercado')]).map(x => [x.estado, x.fuente, x.revisar]), [['mercado', 'f', undefined]]); assert.deepEqual(de(98, '2026-01-02', [e('mercado')]), []);
+  assert.deepEqual([de(80, '2026-01-08'), de(80, '2026-01-09'), de(80, '2026-02-05'), de(80, '2026-02-06')].map(l => l.map(x => x.estado + (x.revisar ? '?' : ''))), [['porConfirmar'], ['mercado?'], ['mercado?'], []]);
+});
