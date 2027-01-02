@@ -46,3 +46,18 @@ test('Registrar, confirmar o decir "no hubo movimientos" reinicia la cuenta; rec
   const v = () => con(Date.now() - 5 * 864e5), t = s => RE.toca(s, { ahora: Date.now() + 1000, pref: { hora: 0 } }).toca; let s = v(); assert.equal(t(s), true); B.recibe(s, cap()); assert.equal(t(s), true); ok(Q.registra(s, 'A', { acc: U, saldo: 1000 }, si)); assert.equal(t(s), false);
   s = v(); const b = C.balances(s, H), r = ok(RE.sinMovimientos(s, 'A', { desde: d(4), hasta: d(1) }, si)); assert.equal(t(s), false); assert.deepEqual(C.balances(s, H), b); assert.equal(s.accounts[0].reported, undefined, 'no confirma saldos'); ok(N.confirma(s, 'A', { origen: 'formulario', ref: 'q', campos: { tipo: 'gasto', monto: 5, fecha: d(2), cuenta: U, categoria: 'Otros gastos' } }, si)); assert.equal(RE.diasSinMovimientos(s)[0].despues, 1); assert.ok(RE.sinMovimientos(s, 'A', { desde: d(3), hasta: d(1) }, si).errs.length); ok(deshace(s, 'A', r.id)); assert.equal(RE.diasSinMovimientos(s).length, 0); assert.ok(RE.sinMovimientos(s, 'A', { desde: H, hasta: d(1) }, si).errs.length);
 });
+test('Mismo día con una diferencia abierta: se dice que se toma como parte de lo que faltaba; con hora no se supone', () => {
+  const s = base(); ok(Q.registra(s, 'A', { acc: U, saldo: 700, fecha: d(1), fuente: 'x' }, si)); const e = (x = {}) => ({ origen: 'formulario', ref: 'f1', campos: { tipo: 'gasto', monto: 300, cuenta: U, categoria: 'Otros gastos', fecha: d(1), ...x } });
+  assert.match(N.normaliza(s, e()).supuestos.join(), /parte de lo que faltaba/); assert.match(N.normaliza(s, e({ monto: 200 })).supuestos.join(), /parte de lo que faltaba/); assert.doesNotMatch(N.normaliza(s, e({ fecha: d(2) })).supuestos.join(), /faltaba/);
+});
+test('Un atajo puede decir que fue un ingreso o una devolución; un tipo desconocido no entra como gasto', () => {
+  const s = base(), pide = t => JSON.stringify({ ...JSON.parse(cap({ id: 't' + t, origen: 'atajo', monto: '5000', comercio: '', tarjeta: '', cuenta: U, categoria: t === 'ingreso' ? 'Sueldo' : '' })), tipo: t });
+  B.recibe(s, pide('ingreso')); const p = uno(s); assert.equal(p.entrada.campos.tipo, 'ingreso'); assert.equal(p.entrada.campos.categoria, 'Sueldo'); ok(B.confirma(s, 'A', p.id, si)); assert.equal(bal(s), 6000); B.recibe(s, pide('reembolso')); assert.equal(uno(s).entrada.campos.tipo, 'reembolso');
+  const z = base(), r = B.recibe(z, pide('regalo')); assert.equal(B.pendientes(z).length, 0); assert.equal(r.malas.length, 1);
+});
+test('"No hubo movimientos" espera si hay registros de esos días por confirmar', () => { const s = base(); B.recibe(s, cap()); const r = RE.sinMovimientos(s, 'A', { desde: d(2), hasta: d(0) }, si); assert.match(r.errs.join(), /por confirmar/); assert.equal(RE.diasSinMovimientos(s).length, 0); ok(B.cancela(s, 'A', uno(s).id)); ok(RE.sinMovimientos(s, 'A', { desde: d(2), hasta: d(0) }, si)); });
+test('Si una tarjeta llegó con MX$, "$" solo se pregunta; en las demás se toma como pesos', () => {
+  const s = base(); B.recibe(s, cap({ monto: 'MX$85.00' })); assert.equal(uno(s).preguntas.filter(q => q.campo === 'moneda').length, 0); B.recibe(s, cap({ id: 'x9', monto: '$12.00' })); const p = B.pendientes(s).find(q => q.id === 'cap-x9'); assert.ok(p.preguntas.some(q => q.campo === 'moneda'));
+  const v = ok(B.confirma(s, 'A', p.id, { ...si, respuestas: { campos: { moneda: 'MXN', categoria: 'Otros gastos' } } })); assert.ok(v); const o = base(); B.recibe(o, cap()); assert.ok(!uno(o).preguntas.some(q => q.campo === 'moneda'));
+});
+test('Un reloj adelantado no calla el recordatorio', () => { const s = con(M('2026-03-02', '12:00')); s.tx.push({ ...s.tx[0], id: 'fut', ts: M('2026-05-01', '12:00') }); assert.equal(RE.toca(s, { ahora: M('2026-03-04', '18:00') }).toca, true); });

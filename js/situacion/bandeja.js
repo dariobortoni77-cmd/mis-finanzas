@@ -14,10 +14,12 @@ const AVISO = ['aviso', 'correo', 'sms'], KIND = { transfer: 'transferencia' }, 
 export function deCaptura(s, r) {
   const c = r.cap, x = Cap.entiende(s, { id: r.id, ...c }), t = { ...x.tx, ...r.edit }, sup = [], claro = /mxn|mx\$|pesos/i.test(`${c.monto || ''} ${c.texto || ''}`);
   if (x.cur === 'MXN' && !claro && t.amt > 0) sup.push('Se toma como pesos: no venía la moneda.'); if (x.sug?.por === 'costumbre') sup.push(`Categoría: la que usas en ${t.merch || 'ese comercio'}.`); else if (x.sug && x.sug.por !== 'elegida') sup.push('La categoría es una sugerencia.');
+  // En un iPhone con región de Estados Unidos los pesos llegan como MX$ y los dólares como $: si esa tarjeta ya llegó con MX$, "$" solo no basta
+  const tj = norma(c.tarjeta), raro = x.cur === 'MXN' && !claro && /\$/.test(c.monto || '') && !r.corr?.moneda && tj && (s.review || []).some(q => q.id !== r.id && norma(q.cap?.tarjeta) === tj && /mx\$/i.test(q.cap.monto || '')); if (raro) sup.push('Esa tarjeta suele llegar como MX$: aquí "$" podría ser dólares.');
   const campos = { tipo: KIND[t.kind] || t.kind, monto: x.orig != null ? Math.abs(x.orig) : t.amt ?? null, moneda: x.cur, fecha: t.date, hora: t.hora || null, cuenta: t.acc || null, destino: t.to || null, categoria: t.cat || null, desc: t.desc || null, comercio: t.merch || null }; if (t.ticker) Object.assign(campos, { ticker: t.ticker, titulos: t.qty ?? null }); if (campos.hora && !/^([01]\d|2[0-3]):[0-5]\d$/.test(campos.hora)) campos.hora = null;
   // Solo la hora de Apple Pay se acerca a la de la compra. La del atajo, el dictado o un correo es la de cuando llegó
   const estadoPago = c.origen === 'applepay' ? 'desconocido' : !AVISO.includes(c.origen) ? null : x.estado === 'rechazada' ? 'rechazada' : x.estado === 'cancelada' ? 'cancelada' : x.estado === 'duda' ? 'desconocido' : t.kind === 'reembolso' ? 'devuelta' : 'autorizada';
-  return { origen: c.origen, ref: r.id, campos: { ...campos, ...r.corr }, dudosos: [], supuestos: sup, texto: r.text, horaDe: c.origen === 'applepay' || r.corr?.hora ? 'compra' : 'registro', ...(estadoPago ? { estadoPago } : {}) };
+  return { origen: c.origen, ref: r.id, campos: { ...campos, ...r.corr }, dudosos: raro ? ['moneda'] : [], supuestos: sup, texto: r.text, horaDe: c.origen === 'applepay' || r.corr?.hora ? 'compra' : 'registro', ...(estadoPago ? { estadoPago } : {}) };
 }
 const deItem = (s, r) => (r.entrada ? { ...r.entrada, campos: { ...r.entrada.campos, ...r.corr } } : r.cap ? deCaptura(s, r) : { ...N.deTexto(s, r.text || '', { ref: r.id, base: r.date }), horaDe: 'registro' });
 // Las capturas nuevas entran a esperar. Ningún saldo cambia

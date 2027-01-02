@@ -119,7 +119,9 @@ function confirmo(t, a, k, pregunta) {
 }
 function cortes(s, c, out, pregunta) {
   for (const t of out.txs) for (const id of [...new Set([t.acc, t.to].filter(Boolean))]) {
-    const a = cuenta(s, id); const k = confirmada(a); if (!a.corte) { confirmo(t, a, k, pregunta); continue; } let d = dentro(t, id, a.corte); if (d == null) { const r = pregunta('corte:' + id, `Confirmaste ${a.name} ese mismo día${a.corte.hora ? ' a las ' + a.corte.hora : ''}. ¿Ese saldo ya incluía este movimiento?`, ['si', 'no']); if (!r) continue; d = r === 'si'; t.enCorte = { ...t.enCorte, [id]: d }; }
+    const a = cuenta(s, id), k = confirmada(a), rep = a.reported;
+    if (!k && rep?.at && rep.ok === false && t.date === rep.date && !(HORA.test(t.hora || '') && HORA.test(rep.visto?.hora || ''))) out.supuestos.push(`Se toma como parte de lo que faltaba en el saldo que confirmaste de ${a.name} ese día. Si pasó después, agrega la hora.`);
+    if (!a.corte) { confirmo(t, a, k, pregunta); continue; } let d = dentro(t, id, a.corte); if (d == null) { const r = pregunta('corte:' + id, `Confirmaste ${a.name} ese mismo día${a.corte.hora ? ' a las ' + a.corte.hora : ''}. ¿Ese saldo ya incluía este movimiento?`, ['si', 'no']); if (!r) continue; d = r === 'si'; t.enCorte = { ...t.enCorte, [id]: d }; }
     if (!d) confirmo(t, a, k, pregunta); if (!d) continue; const dls = C.usdDelta(t)?.acc === id;
     if (t.kind === 'transfer' && dls) { delete t.usd; delete t.usdAt; out.avisos.push(`Esos dólares ya estaban en tu saldo inicial de ${a.name}: solo se registra de dónde salieron.`); } else if (dls || ['compra', 'venta'].includes(t.kind)) out.errs.push(contado(a));
   }

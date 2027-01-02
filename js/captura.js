@@ -11,7 +11,7 @@ const { todayStr, addDays, ymd } = C, norm = t => C.normTxt(t || '').replace(/\s
 export const ORIGEN = { applepay: 'Apple Pay', atajo: 'Tu atajo', voz: 'Lo dictaste', aviso: 'Aviso del banco', correo: 'Correo del banco', sms: 'SMS del banco' };
 export const MAX = { texto: 1e6, capturas: 1000, campo: 300 }, GUARDA = 120; // días que se recuerda una captura ya resuelta
 export const VERSION = 1;
-const CAMPOS = ['id', 'origen', 'fecha', 'monto', 'comercio', 'tarjeta', 'cuenta', 'categoria', 'texto', 'lista'];
+const CAMPOS = ['id', 'origen', 'fecha', 'monto', 'comercio', 'tarjeta', 'cuenta', 'categoria', 'texto', 'lista', 'tipo'], TIPO = ['gasto', 'ingreso', 'reembolso'];
 
 // ---------- Leer lo que dejó el atajo ----------
 // Un renglón por captura, en JSON. Si uno quedó a medias por un corte, se avisa y los demás sí entran
@@ -42,6 +42,7 @@ function minimo(c) {
 }
 function limpia(o) {
   const c = {}; for (const k of CAMPOS) { const v = o[k]; if (v != null && typeof v !== 'object') { const t = String(v).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, MAX.campo); if (t) c[k] = t; } }
+  if (c.tipo && !TIPO.includes(c.tipo = norm(c.tipo))) return null; // un tipo desconocido no se supone gasto
   if (!ORIGEN[c.origen] || !(c.monto || c.texto || c.comercio)) return null; const at = Date.parse(c.fecha || ''); if (!isFinite(at)) return null;
   c.id = 'cap-' + (c.id ? c.id.replace(/[^\w-]/g, '').slice(0, 48) : huella(JSON.stringify(c))); if (BANCO.includes(c.origen) && !minimo(c)) return AJENO; return c;
 }
@@ -79,6 +80,7 @@ export function entiende(s, c, usual = costumbre(s)) {
   const libreAtajo = libre && !aviso && !c.monto, p = libreAtajo ? parse(s, libre, date) : null, crudo = c.monto || (aviso ? montoEn(libre) : ''), cur = moneda(crudo || (libreAtajo ? libre : '')), lugar = c.comercio || (aviso ? lugarEn(libre) : ''), n = p ? p.amt : cifra(crudo);
   const tx = { kind: 'gasto', amt: n == null ? null : Math.abs(n) || null, date: p?.date || date, desc: (lugar || (libreAtajo ? libre : '')).slice(0, 80), cat: c.categoria ? clave(s, c.categoria) : null, merch: lugar.slice(0, 80) || null, hora: c.fecha.match(/T(\d\d:\d\d)/)?.[1] || null, acc: cuentaDe(s, c) };
   if (p) { if (p.kind !== 'gasto' && p.kind !== 'reembolso') { for (const k of ['kind', 'cat', 'acc', 'to', 'sub', 'recur', 'ticker', 'qty']) if (p[k] != null) tx[k] = p[k]; } else { tx.kind = p.kind; tx.cat ||= p.confidence === 'baja' ? null : p.cat; tx.acc ||= nombrada(s, libre) || null; if (p.recur) tx.recur = p.recur; } }
+  if (c.tipo && c.tipo !== tx.kind) { tx.kind = c.tipo; for (const k of ['to', 'sub', 'ticker', 'qty']) delete tx[k]; } if (c.tipo === 'ingreso') tx.cat = C.INCOME_CATS.find(k => norm(k) === norm(c.categoria || tx.cat)) || null;
   const todo = `${libre} ${c.comercio || ''}`; let estado = 'ok';
   if (aviso && RE.fallo.test(todo)) estado = 'rechazada'; else if (aviso && RE.cancel.test(todo)) estado = 'cancelada'; else if ((aviso && RE.dev.test(todo)) || (n < 0 && c.origen === 'applepay')) tx.kind = 'reembolso';
   if (aviso && c.texto === DUDA) { estado = 'duda'; notas.push('No quedó claro si fue una compra.'); }
