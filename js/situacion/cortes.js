@@ -5,7 +5,7 @@
 // Lo mismo con un ajuste provisional: su monto siempre es "lo que faltaba" menos lo que ya se explicó.
 //
 // Todo se recalcula a partir de los movimientos (alinea), así que da igual el orden, el dispositivo o si borras algo con la app de siempre.
-// Datos que usa: cuenta.corte = { fecha, hora, base, cap, fuente, at }; en un movimiento: enCorte { cuenta: sí/no }, prov (lo que faltaba), sust (qué ajuste explica), auto (lo último que puso Norte).
+// Datos que usa: cuenta.corte = { fecha, hora, base, cap, fuente, at }; en un movimiento: enCorte { cuenta: sí/no }, prov (lo que faltaba), sust (qué ajuste explica), corr:<mov> (lo que una corrección ya explicó), auto (lo último que puso Norte).
 import * as C from '../core.js';
 const { r2 } = C, sum = (l, f) => r2(l.reduce((a, x) => a + f(x), 0));
 export const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -46,7 +46,7 @@ export function alinea(s) {
     pon(s, idInicial(a.id), { kind: 'ajuste', sub: 'inicial', acc: a.id, date: c.fecha, desc: sabe ? 'Saldo inicial (capital)' : 'Saldo inicial' }, a.del ? 0 : (sabe ? c.cap : c.base) - sum(ya.filter(x => !sabe || !gana(x)), x => x.v), out, porque);
     pon(s, idRend(a.id), { kind: 'ajuste', sub: 'inicial_rend', acc: a.id, date: c.fecha, desc: 'Rendimientos acumulados antes de usar la app' }, a.del || !sabe ? 0 : c.base - c.cap - sum(ya.filter(gana), x => x.v), out, porque);
   }
-  for (const p of s.tx.filter(t => t.prov != null)) { const l = partes(s, p); pon(s, p.id, p, p.prov - sum(l, x => x.v), out, l.length ? `Ya se explicaron ${l.length}` : 'Falta por explicar'); }
+  for (const p of s.tx.filter(t => t.prov != null)) { const l = partes(s, p), k = Object.keys(p).filter(k => k.startsWith('corr:')); pon(s, p.id, p, p.prov - sum(l, x => x.v) - sum(k, i => p[i]), out, l.length + k.length ? `Ya se explicaron ${l.length + k.length}` : 'Falta por explicar'); }
   return out;
 }
 // Los movimientos reales que ya explican un ajuste provisional

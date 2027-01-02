@@ -15,7 +15,7 @@ import { HORA, alinea, saldoAl, cuenta, dobles, idInicial, idRend } from './cort
 const { r2, todayStr } = C, num = v => (v === '' || v == null || !isFinite(+v) ? null : +v), pos = v => num(v) > 0, norma = x => C.normTxt(x).replace(/\s+/g, ' ').trim(), sum = (l, f) => r2(l.reduce((a, x) => a + (f(x) || 0), 0));
 const DIA = d => /^\d{4}-\d\d-\d\d$/.test(d || '') && C.ymd(C.parseD(d)) === d, clave = (p, x) => p + hash(norma(x)) + hash2(norma(x));
 export const TIPOS = {
-  banco: { type: 'debito', block: 'cotidiano' }, efectivo: { type: 'efectivo', block: 'cotidiano' }, cajita: { type: 'ahorro', block: 'ahorro' }, tarjeta: { type: 'credito', block: 'cotidiano' },
+  banco: { type: 'debito', block: 'cotidiano' }, efectivo: { type: 'efectivo', block: 'cotidiano' }, apartado: { type: 'ahorro', block: 'ahorro' }, tarjeta: { type: 'credito', block: 'cotidiano' },
   prestamo: { type: 'credito', block: 'cotidiano' }, casa: { type: 'inversion', block: 'patrimonio' }, dolares: { type: 'inversion', block: 'ahorro' }, otro: { type: 'otro', block: 'patrimonio' }, negocio: { type: 'negocio', block: 'negocio' }
 };
 export const idCuenta = x => x.cuenta || clave('cta-', x.clave || ''), idPosicion = (acc, tk) => `pos-${acc}-${tk}`;

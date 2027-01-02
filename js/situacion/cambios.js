@@ -38,8 +38,9 @@ export function deshace(s, dev, id) {
     if (c.op === 'mapa') { const m = MAPAS[c.l](q); if (!igual(dato(c.l, m[c.id]), c.despues)) continue; /* un precio o tipo de cambio más nuevo se queda */ if (c.l === 'cfg') R.setCfg(q, c.id, structuredClone(c.antes?.v ?? null), c.antes?.date ?? undefined); else if (c.antes == null) delete m[c.id]; else m[c.id] = structuredClone(c.antes); continue; }
     const x = LISTAS[c.l](q).find(y => y.id === c.id); if (!x) { errs.push('Parte de ese cambio ya no está: quizá restauraste una copia.'); continue; }
     if (c.op === 'alta') {
+      if (c.l === 'tx' && x.prov != null && (C.liveTx(q).some(t => t.sust === x.id) || Object.entries(x).some(([k, v]) => k.startsWith('corr:') && v))) { errs.push('Ese ajuste ya tiene movimientos que lo explican. Deshaz primero esos.'); continue; }
       if (x.del) continue;
-      if (c.l === 'tx') { if (C.liveTx(q).some(t => t.sust === x.id)) errs.push('Ese ajuste ya tiene movimientos que lo explican. Deshaz primero esos.'); C.deleteTx(q, x.id); } else { if (c.l === 'accounts' && ajenos(q, x, e).length) errs.push(`${x.name} ya tiene movimientos posteriores.`); x.del = C.now(); if (c.l === 'accounts') x.archived = true; if (c.l === 'recurring') x.active = false; x.upd = C.now(); }
+      if (c.l === 'tx') C.deleteTx(q, x.id); else { if (c.l === 'accounts' && ajenos(q, x, e).length) errs.push(`${x.name} ya tiene movimientos posteriores.`); x.del = C.now(); if (c.l === 'accounts') x.archived = true; if (c.l === 'recurring') x.active = false; x.upd = C.now(); }
       continue;
     }
     if (Object.keys(c.despues).some(k => (k === 'del' ? !!x.del !== !!c.despues.del : !igual(x[k] ?? null, c.despues[k] ?? null)))) { errs.push('Eso cambió después. Corrígelo directamente para no perder lo nuevo.'); continue; }

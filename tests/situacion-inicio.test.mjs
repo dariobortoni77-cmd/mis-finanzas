@@ -12,7 +12,7 @@ const H = C.todayStr(), d = n => C.addDays(H, -n), ok = r => { assert.deepEqual(
 const plan = () => ({ fecha: d(3), tipoCambio: 18, cuentas: [
   { clave: 'ban', nombre: 'Banco Uno', tipo: 'banco', fecha: d(5), hora: '09:30', saldo: 12500.5, fuente: 'Captura' },
   { clave: 'efe', nombre: 'Cartera', tipo: 'efectivo', fecha: d(2), saldo: 800 },
-  { clave: 'caj', nombre: 'Cajita', tipo: 'cajita', fecha: d(4), hora: '20:00', saldo: 30000, capital: 29000, tasa: 8 },
+  { clave: 'caj', nombre: 'Cajita', tipo: 'apartado', fecha: d(4), hora: '20:00', saldo: 30000, capital: 29000, tasa: 8 },
   { clave: 'tar', nombre: 'Tarjeta Uno', tipo: 'tarjeta', fecha: d(3), saldo: 9000, diaCorte: 10, diaPago: 28, meses: [{ nombre: 'Bicicleta', mensualidad: 500, faltan: 6 }] },
   { clave: 'pre', nombre: 'Préstamo', tipo: 'prestamo', saldo: 20000, diaCorte: 5, diaPago: 20, restan: 10, pago: 2300 },
   { clave: 'cas', nombre: 'Casa Norte', tipo: 'casa', fecha: d(2), hora: '15:00', saldo: 150.25, dolares: { monto: 400 }, posiciones: [
