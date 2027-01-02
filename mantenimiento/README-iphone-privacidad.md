@@ -23,6 +23,10 @@ Solo datos inventados. Nada de esto programa avisos, usa red ni toca un teléfon
 | `BASE=… node privacidad/sesion-azar.mjs 1 60 [restaura]` | Dos dispositivos con dos pestañas cifradas y nube ficticia, golpes al azar. No es del todo repetible: depende de tiempos |
 | `BASE=… node privacidad/sesion-fijas.mjs` | Casos fijos de la sesión. En e5c8637 fallan 4 comprobaciones: reaparece lo rechazado (2), restaurar sin aviso en el otro teléfono y guardar mientras se desbloquea |
 | `BASE=… node privacidad/plan-ataques.mjs` | Compromisos pagados dos veces, en dos teléfonos y por Apple Pay; negocio aparte |
+| `ANTES=… BASE=… node vida/motores.mjs 3 5 normal` | Los mismos datos por dos versiones del motor: saldos, tarjetas, fijos, rangos e historial deben coincidir |
+| `ATACA=1 BASE=… node vida/vida.mjs 2 3 normal v` | Congela el diario compartido y compara lo recordado con un cálculo nuevo |
+
+En 5f2460a, `sesion-fijas.mjs` falla solo en tres casos de la copia previa a una restauración (6, 7 y 8).
 
 Hasta 593c59d el recordatorio revisa el historial completo por cada renglón; un año simulado avisando a diario no termina en diez minutos. Usa `AVISO_CADA=90` o una versión corregida.
 
