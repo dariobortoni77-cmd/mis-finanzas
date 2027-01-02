@@ -33,4 +33,4 @@ Comprueba que la ficha esté completa y sea coherente, no que la idea sea buena.
 
 ## Varias fichas a la vez
 
-Las compras aceptadas y vigentes que todavía no has hecho cuentan como dinero destinado (`comprometido`). Una ficha nueva, o `revisa` sobre las anteriores, avisa si juntas pasan de lo que puedes invertir, y de tu límite cuando son de la misma inversión. Al ligar la operación real, ese dinero deja de estar comprometido. Los límites totales (pérdida total, empresa, sector) se calculan con lo que ya tienes, sin sumar otras fichas aceptadas.
+Las compras aceptadas y vigentes que todavía no has hecho cuentan como dinero destinado (`comprometido`). Una ficha nueva, o `revisa` sobre las anteriores, avisa si juntas pasan de lo que puedes invertir, y de tu límite cuando son de la misma inversión. Al ligar la operación real, ese dinero deja de estar comprometido. Con las ventas pasa lo mismo: dos ventas aceptadas no pueden sumar más títulos de los que tienes. Los límites totales (pérdida total, empresa, sector) se calculan con lo que ya tienes, sin sumar otras fichas aceptadas.
