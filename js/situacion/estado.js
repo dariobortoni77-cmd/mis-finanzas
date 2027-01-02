@@ -13,7 +13,7 @@ import * as X from '../cierre-datos.js';
 import * as P from '../capas.js';
 import * as LQ from '../liquidez.js';
 import { abiertas, ajustes } from './conciliar.js';
-import { dobles, efecto } from './cortes.js';
+import { dobles, efecto, porAclarar } from './cortes.js';
 import { repetidos } from './repetidos.js';
 const { r2, todayStr, diffDays } = C, sum = (l, f) => r2(l.reduce((a, x) => a + (f(x) || 0), 0)), DIARIAS = ['debito', 'credito', 'efectivo'], SEMANA = 7, peor = ['confirmado', 'calculado', 'estimado', 'desactualizado', 'pendiente'];
 export const ESTADOS = { confirmado: 'Confirmado', calculado: 'Calculado', estimado: 'Estimado', pendiente: 'Pendiente', desactualizado: 'Desactualizado' };
@@ -27,13 +27,13 @@ function confirmacion(a, asOf) {
 }
 // Cada fila: { id, tipo, nombre, valor, moneda, actualizado, confirmado, fuente, efectiva, estado, motivo, diferencias, critico }
 export function estados(s, { asOf = todayStr() } = {}) {
-  const facts = K.facts(s, { asOf }), f = new Map(facts.map(x => [x.id, x])), cd = new Map(X.datos(s, { asOf }).cuentas.map(c => [c.acc, c])), dif = abiertas(s, { asOf }), aj = ajustes(s), dob = dobles(s), rep = repetidos(s), live = C.liveTx(s).filter(t => t.date <= asOf), bal = C.balances(s, asOf), filas = [];
+  const facts = K.facts(s, { asOf }), f = new Map(facts.map(x => [x.id, x])), cd = new Map(X.datos(s, { asOf }).cuentas.map(c => [c.acc, c])), dif = abiertas(s, { asOf }), aj = ajustes(s), dob = dobles(s), rep = repetidos(s), acl = porAclarar(s), live = C.liveTx(s).filter(t => t.date <= asOf), bal = C.balances(s, asOf), filas = [];
   for (const a of s.accounts.filter(a => !a.del && !a.archived)) {
     const c = cd.get(a.id), conf = confirmacion(a, asOf), mios = live.filter(t => t.acc === a.id || t.to === a.id), regs = mios.filter(t => !(t.kind === 'ajuste' && /^inicial/.test(t.sub || '')) && t.kind !== 'posicion' && t.auto == null), ult = regs.map(t => t.date).sort().at(-1) || null, at = Math.max(0, conf?.at || 0, ...mios.map(t => t.upd || t.ts || 0)), efectiva = [conf?.fecha, ult].filter(Boolean).sort().at(-1) || null, D = [], por = [];
     for (const x of dif.filter(x => x.acc === a.id)) D.push({ que: x.que, moneda: x.moneda, dif: x.dif, fecha: x.fecha, texto: `No cuadraba el ${x.fecha}.` }); for (const x of aj.filter(x => x.acc === a.id)) D.push({ que: 'ajuste', moneda: 'MXN', dif: x.resta, fecha: x.fecha, ajuste: x.id, texto: x.excedido ? 'Un ajuste quedó explicado de más: falta otro movimiento en sentido contrario, o hay un duplicado.' : 'Hay un ajuste provisional sin explicar.' });
     // Los ajustes que se hicieron con la app de siempre también tapan un movimiento perdido
     for (const x of (c?.ajustes || []).filter(x => !aj.some(y => y.id === x.tx))) { const t = s.tx.find(t => t.id === x.tx); if (t?.prov == null) D.push({ que: 'ajuste', moneda: 'MXN', dif: x.amt, fecha: x.date, ajuste: x.tx, texto: 'Un ajuste cuadró la cuenta sin explicar qué faltaba.' }); }
-    for (const x of dob.filter(x => x.acc === a.id)) D.push({ que: 'doble', dif: null, tx: x.tx, texto: x.porque }); for (const x of rep.filter(x => x.acc === a.id || x.to === a.id)) D.push({ que: 'repetido', moneda: 'MXN', dif: x.mxn[a.id] ? r2(-x.mxn[a.id]) : null, tx: x.id, con: x.con, texto: x.texto }); for (const x of a.porConfirmar || []) D.push({ que: 'falta', dif: null, texto: x.porque });
+    for (const x of dob.filter(x => x.acc === a.id)) D.push({ que: 'doble', dif: null, tx: x.tx, texto: x.porque }); for (const x of rep.filter(x => x.acc === a.id || x.to === a.id)) D.push({ que: 'repetido', moneda: 'MXN', dif: x.mxn[a.id] ? r2(-x.mxn[a.id]) : null, tx: x.id, con: x.con, texto: x.texto }); for (const x of acl.filter(x => x.acc === a.id)) D.push({ que: 'aclarar', moneda: 'MXN', dif: x.v || null, fecha: x.fecha, tx: x.tx, texto: x.texto }); for (const x of a.porConfirmar || []) D.push({ que: 'falta', dif: null, texto: x.porque });
     for (const r of (s.review || []).filter(r => !r.del && r.date <= asOf && (r.pre?.acc === a.id || r.pre?.to === a.id))) D.push({ que: 'por_revisar', moneda: 'MXN', dif: r.pre.amt > 0 ? r2(efecto(r.pre, a.id)) || null : null, fecha: r.date, pendiente: r.id, texto: `Por revisar: ${r.text}` });
     if (a.type !== 'credito' && (bal[a.id] || 0) < -.005) D.push({ que: 'negativo', dif: null, texto: 'Quedó en negativo: falta un ingreso o sobra un cargo.' });
     const quieta = conf ? diffDays(efectiva, asOf) : null, edad = conf ? diffDays(conf.fecha, asOf) : null, movio = conf && regs.some(t => t.date > conf.fecha), callada = c?.motivos.find(m => m.k === 'silencio'), ahorro = a.type === 'ahorro' ? C.savingsEstimate(s, a.id, asOf) : null; let estado;

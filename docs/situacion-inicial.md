@@ -32,6 +32,7 @@ conciliar.js  compara(s, { acc, saldo, fecha, hora, dolares, titulos, completo, 
               corrige(s, dev, movimiento, cambio, { confirmado, motivo, ajuste })
               quita(s, dev, movimiento, { confirmado, motivo, ajuste })
               ajustes(s)  abiertas(s)  sugiere(s)  deCuenta(s, cuenta)
+              porAclarar(s)  aclara(s, dev, { acc, tx }, 'incluido' | 'despues' | { hora }, { confirmado })
               noEra(s, dev, ajuste, movimiento, { confirmado })   «es aparte»: no se vuelve a preguntar
 repetidos.js  repetidos(s)  esElMismo(s, dev, pregunta, { confirmado })  sonDos(s, dev, pregunta, { confirmado })
 estado.js     estados(s)  puede(s, 'gastar' | 'invertir' | 'patrimonio' | 'rendimiento')  dinero(s)  ponerseAlDia(s)
@@ -75,6 +76,16 @@ Al registrar algo de antes de un ajuste, se pregunta si era parte de él, aunque
 Si dos dispositivos ajustan la misma cuenta sin verse, el ajuste posterior solo conserva lo que el anterior no tapó: la cuenta queda en el último saldo que confirmaste. Un ajuste que llegó a cero sigue preguntando por lo que aparezca de antes.
 
 Norte nunca elige una causa: cuando varias explican lo mismo, las muestra todas.
+
+## Mismo día que una confirmación y sin hora
+
+Si confirmaste un saldo y un movimiento es de ese mismo día, hacen falta las dos horas para saber cuál fue primero. Cuándo lo registraste no lo dice. Sin esas horas:
+
+- Al registrarlo se pregunta si el saldo ya lo incluía. Sin respuesta no se registra; puede quedar por revisar, sin tocar el saldo.
+- Si entró por otro camino (otro dispositivo, una importación, la app de siempre), `porAclarar` lo enumera, la cuenta queda **pendiente** y su monto se descuenta de lo que puedes usar con seguridad. El saldo no se corrige solo.
+- «Ya estaba incluido» deja ver la diferencia que haya; «pasó después» la resuelve. Las dos respuestas se pueden deshacer. Una confirmación más nueva que cuadre también lo resuelve.
+
+Un movimiento que ya conocías al confirmar (registrado antes) sigue contando como incluido, igual que en la versión publicada.
 
 ## Lo mismo registrado en dos dispositivos
 

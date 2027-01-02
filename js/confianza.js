@@ -5,6 +5,7 @@ import * as C from './core.js';
 import * as R from './rendimientos.js';
 import * as O from './optimizador.js';
 import * as T from './tarjetas.js';
+import { orden } from './situacion/cortes.js';
 const { r2, todayStr, addDays, diffDays } = C, YMD = /^\d{4}-\d\d-\d\d$/;
 
 export const STATES = { verificado: 'Verificado', calculado: 'Calculado', estimado: 'Estimado', pendiente: 'Pendiente de confirmar', desactualizado: 'Desactualizado', contradictorio: 'Contradictorio', desconocido: 'Desconocido' };
@@ -32,7 +33,7 @@ export const statements = (s, acc) => Object.entries(s.wealth?.cfg || {}).filter
 // Algo que agregas después con una fecha anterior sí cuenta: cambia lo que ya habías confirmado
 export function atCheck(s, acc, rep) {
   const v = C.balances(s, rep.date)[acc] || 0; if (!(rep.ok && rep.at)) return r2(v);
-  return r2(v - C.liveTx(s).filter(t => t.date === rep.date && (t.ts || 0) > rep.at && !t['sust:' + acc] /* explica un ajuste que ya estaba: no es nuevo */).reduce((x, t) => x + C.txEffects(t).filter(e => e[0] === acc).reduce((y, e) => y + e[1], 0), 0));
+  return r2(v - C.liveTx(s).filter(t => t.date === rep.date && orden(t, acc, { fecha: rep.date, hora: rep.visto?.hora || null, at: rep.at }) !== 'antes' /* lo que no se puede saber queda por aclarar (cortes.js) */).reduce((x, t) => x + C.txEffects(t).filter(e => e[0] === acc).reduce((y, e) => y + e[1], 0), 0));
 }
 
 // Ajustes que se hicieron para que el saldo cuadrara

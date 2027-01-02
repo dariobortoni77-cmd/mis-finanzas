@@ -20,6 +20,23 @@ export function dentro(t, acc, c) {
   if (t.date !== c.fecha) return t.date < c.fecha;
   return HORA.test(t.hora || '') && HORA.test(c.hora || '') && t.hora !== c.hora ? t.hora < c.hora : null;
 }
+// La última vez que confirmaste un saldo que cuadraba (o, en una casa de bolsa, lo último que escribiste)
+export const confirmada = a => (a?.type === 'inversion' ? (a.revisada ? { fecha: a.revisada.fecha, hora: a.revisada.hora || null, at: a.revisada.at } : null) : a?.reported?.ok && a.reported.at ? { fecha: a.reported.date, hora: a.reported.visto?.hora || null, at: a.reported.at } : null);
+// ¿Ese movimiento ya estaba en el saldo que confirmaste? 'antes' | 'despues' | null = mismo día y no se puede saber.
+// Haberlo registrado después no dice cuándo pasó: no se supone el orden
+export function orden(t, acc, k) {
+  if (t.date !== k.fecha) return t.date < k.fecha ? 'antes' : 'despues'; if ((t.ts ?? Infinity) <= k.at || t[claveSust(acc)] || t.enCorte?.[acc]) return 'antes';
+  const r = t.trasConf?.[acc]; if (r?.at === k.at) return r.v; return HORA.test(t.hora || '') && HORA.test(k.hora || '') && t.hora !== k.hora ? (t.hora < k.hora ? 'antes' : 'despues') : null;
+}
+const toca = (t, acc) => !!(efecto(t, acc) || C.usdDelta(t)?.acc === acc || ['compra', 'venta'].includes(t.kind) && t.acc === acc);
+// Lo que está esperando que digas si pasó antes o después
+export function porAclarar(s) {
+  const out = [], live = C.liveTx(s).filter(t => !propio(t) && t.kind !== 'posicion' && t.prov == null); for (const a of s.accounts) {
+    if (a.del || a.archived) continue; const k = confirmada(a), c = a.corte, nom = t => t.desc || t.cat || t.ticker || C.KIND_LABEL[t.kind]; if (!k && !c) continue;
+    for (const t of live) { const ini = c && t.date === c.fecha && !t[claveSust(a.id)] && dentro(t, a.id, c) == null, con = k && t.date === k.fecha && orden(t, a.id, k) == null; if (!ini && !con || !toca(t, a.id)) continue; const q = ini ? c : k; out.push({ acc: a.id, tx: t.id, que: ini ? 'inicio' : 'confirmacion', fecha: q.fecha, hora: q.hora || null, v: efecto(t, a.id), texto: `${nom(t)} es del mismo día en que ${ini ? 'empezaste a contar' : 'confirmaste'} ${a.name}${q.hora ? ' (a las ' + q.hora + ')' : ''} y no se sabe si ya estaba incluido.` }); }
+  }
+  return out;
+}
 // Lo que Norte espera en una cuenta a cierta hora. "dudas": movimientos de ese día sin hora, que se cuentan pero podrían ser posteriores
 export function saldoAl(s, acc, fecha, hora = null) {
   const hoy = C.liveTx(s).filter(t => t.date === fecha && !propio(t)).map(t => ({ t, v: efecto(t, acc) })).filter(x => x.v), h = HORA.test(hora || '');

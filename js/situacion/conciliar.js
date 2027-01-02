@@ -12,7 +12,7 @@ import * as T from '../tarjetas.js';
 import * as X from '../cierre-datos.js';
 import { hash, hash2 } from '../dobles.js';
 import { opera, historial } from './cambios.js';
-import { HORA, saldoAl, efecto, cuenta, dentro, partes, corregido, faltaba, claveSust, sirveDe } from './cortes.js';
+import { HORA, saldoAl, efecto, cuenta, dentro, partes, corregido, faltaba, claveSust, sirveDe, confirmada, orden, porAclarar } from './cortes.js';
 const { r2, todayStr, addDays, diffDays } = C, num = v => (v === '' || v == null || !isFinite(+v) ? null : +v), cents = v => Math.round(v * 100), sum = (l, f) => r2(l.reduce((a, x) => a + f(x), 0)), r8 = n => +n.toFixed(8);
 const DIA = d => /^\d{4}-\d\d-\d\d$/.test(d || '') && C.ymd(C.parseD(d)) === d, $ = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('es-MX', { maximumFractionDigits: 2 });
 export const CATEGORIAS = { faltante: 'Movimiento que falta', cargo_pendiente: 'Cargo que tu banco aún no aplica', transferencia: 'Transferencia entre tus cuentas', pago_tarjeta: 'Pago de tarjeta', interes: 'Intereses', comision: 'Comisión', dividendo: 'Dividendo', conversion: 'Cambio de moneda', corte: 'Diferencia de fecha u hora', duplicado: 'Posible duplicado', provisional: 'Ajuste provisional', error: 'Error al registrar' };
@@ -99,7 +99,7 @@ export function abiertas(s, { asOf = todayStr() } = {}) {
   const out = []; for (const a of s.accounts) {
     if (a.del || a.archived) continue;
     if (a.type !== 'inversion') { const u = X.confirmadas(s, a.id, asOf).at(-1); if (u?.dif) out.push({ acc: a.id, nombre: a.name, que: 'efectivo', moneda: 'MXN', fecha: u.date, dif: u.dif }); continue; }
-    const v = a.revisada; if (!v || v.fecha > asOf) continue; const r = compara(s, { ...v, acc: a.id, hora: v.hora }); for (const f of r.filas) if (f.dif) out.push({ acc: a.id, nombre: a.name, que: f.que, moneda: f.moneda, fecha: v.fecha, dif: f.dif });
+    const v = a.revisada; if (!v || v.fecha > asOf) continue; const k = confirmada(a), r = compara({ ...s, tx: s.tx.filter(t => t.date !== k.fecha || orden(t, a.id, k) === 'antes') }, { ...v, acc: a.id, hora: v.hora }); for (const f of r.filas) if (f.dif) out.push({ acc: a.id, nombre: a.name, que: f.que, moneda: f.moneda, fecha: v.fecha, dif: f.dif });
   }
   return out;
 }
@@ -150,13 +150,24 @@ export function noEra(s, dev, ajuste, tx, { confirmado = false } = {}) {
   return opera(s, dev, { accion: 'no_era', porque: `${name(t)} es aparte del ajuste`, datos: { ajuste, tx, acc: p.acc } }, q => { C.updateTx(q, tx, { noSust: [...new Set([...(t.noSust || []), ajuste])] }); return {}; });
 }
 
+// Dices si ya estaba en el saldo, si pasó después, o a qué hora fue. Si no lo sabes, se queda pendiente
+export { porAclarar };
+export function aclara(s, dev, { acc, tx }, r, { confirmado = false } = {}) {
+  if (!confirmado) return { errs: ['Falta tu confirmación.'] }; const l = porAclarar(s).filter(x => x.acc === acc && x.tx === tx), t = C.liveTx(s).find(t => t.id === tx), a = cuenta(s, acc); if (!l.length) return { errs: ['Ese movimiento ya no necesita aclararse.'] }; const hora = r?.hora; if (hora ? !HORA.test(hora) : !['incluido', 'despues'].includes(r)) return { errs: ['Elige si ya estaba incluido, si pasó después, o escribe la hora.'] };
+  return opera(s, dev, { accion: 'aclara', porque: hora ? `${name(t)} fue a las ${hora}` : `${name(t)} ${r === 'incluido' ? 'ya estaba en' : 'pasó después de'} lo que confirmaste de ${a.name}`, datos: { tx, acc, respuesta: r } }, q => {
+    const k = confirmada(a), ini = l.some(x => x.que === 'inicio'); let v = r; if (hora) { C.updateTx(q, tx, { hora }); const u = q.tx.find(t => t.id === tx), q2 = ini ? dentro(u, acc, a.corte) : orden(u, acc, k); if (q2 == null) return { errs: ['Con esa hora todavía no se sabe: el saldo no tiene hora, o es la misma.'] }; v = (ini ? q2 : q2 === 'antes') ? 'incluido' : 'despues'; }
+    if (ini && v === 'incluido' && (C.usdDelta(t)?.acc === acc || ['compra', 'venta'].includes(t.kind))) { C.deleteTx(q, tx); return { quitado: true }; } // esos títulos o dólares ya están en tu inicio: dos veces sobran
+    const x = {}; if (!hora && ini) x.enCorte = { ...t.enCorte, [acc]: v === 'incluido' }; if (!hora && k && t.date === k.fecha) x.trasConf = { ...t.trasConf, [acc]: { at: k.at, v: v === 'incluido' ? 'antes' : 'despues' } }; if (Object.keys(x).length) C.updateTx(q, tx, x); return {};
+  });
+}
+
 // ---------- Corregir y quitar ----------
 // ajuste: si esa corrección explica un ajuste provisional, el ajuste se reduce en lo mismo y el saldo no se mueve
 function arregla(s, dev, tx, accion, motivo, ajuste, f) {
   const t = C.liveTx(s).find(t => t.id === tx), p = ajuste ? vivo(s, ajuste) : null; if (!t) return { errs: ['Ese movimiento no existe.'] }; if (!String(motivo || '').trim()) return { errs: ['Escribe por qué lo cambias.'] }; if (ajuste && !p) return { errs: ['Ese ajuste ya no existe.'] }; if (t.auto != null) return { errs: ['Ese monto lo calcula Norte. Corrige el saldo inicial o explica el ajuste.'] }; if (p && t[claveSust(p.acc)]) return { errs: ['Ese movimiento ya explica un ajuste: corrígelo sin ligarlo otra vez.'] }; if (p) { const no = sirveDe(s, p, { ...t, acc: t.acc }); if (no && efecto(t, p.acc)) return { errs: [no] }; }
   return opera(s, dev, { accion, porque: motivo.trim(), datos: { tx, acc: t.acc, ajuste: ajuste || null } }, q => { const e = f(q, t); if (e?.length) return { errs: e }; if (p) { const n = C.liveTx(q).find(z => z.id === tx), d = r2((n ? efecto(n, p.acc) : 0) - efecto(t, p.acc)); if (!d) return { errs: ['Esa corrección no cambia la cuenta del ajuste.'] }; C.updateTx(q, p.id, { ['corr:' + tx]: r2((p['corr:' + tx] || 0) + d) }); } return {}; });
 }
-export const corrige = (s, dev, tx, cambio, { confirmado = false, motivo = '', ajuste = null } = {}) => (!confirmado ? { errs: ['Falta tu confirmación.'] } : arregla(s, dev, tx, 'corrige', motivo, ajuste, (q, t) => { const c = Object.fromEntries(Object.entries(cambio).filter(([k]) => !['id', 'ts', 'hist', 'prov', 'auto', 'sab', 'conoce', 'noSust'].includes(k) && !/^(sust|corr):/.test(k))), e = C.validateTx(q, { ...t, ...c }); if (e.length) return e; C.updateTx(q, tx, c); }));
+export const corrige = (s, dev, tx, cambio, { confirmado = false, motivo = '', ajuste = null } = {}) => (!confirmado ? { errs: ['Falta tu confirmación.'] } : arregla(s, dev, tx, 'corrige', motivo, ajuste, (q, t) => { const c = Object.fromEntries(Object.entries(cambio).filter(([k]) => !['id', 'ts', 'hist', 'prov', 'auto', 'sab', 'conoce', 'noSust', 'trasConf'].includes(k) && !/^(sust|corr):/.test(k))), e = C.validateTx(q, { ...t, ...c }); if (e.length) return e; C.updateTx(q, tx, c); }));
 export const quita = (s, dev, tx, { confirmado = false, motivo = '', ajuste = null } = {}) => (!confirmado ? { errs: ['Falta tu confirmación.'] } : arregla(s, dev, tx, 'quita', motivo, ajuste, q => { const e = C.alBorrar(q, tx); if (e.length) return e; C.deleteTx(q, tx); }));
 // Todo lo que pasó con una cuenta, en orden
 export const deCuenta = (s, acc) => historial(s).filter(e => e.datos?.acc === acc || e.cambios.some(c => c.l === 'tx' && s.tx.some(t => t.id === c.id && (t.acc === acc || t.to === acc))));

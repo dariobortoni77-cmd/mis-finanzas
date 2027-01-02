@@ -1,0 +1,31 @@
+// Un movimiento sin hora el mismo día en que confirmaste un saldo: no se supone el orden. Datos inventados.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as C from '../js/core.js';
+import * as I from '../js/situacion/inicio.js';
+import * as Q from '../js/situacion/conciliar.js';
+import * as N from '../js/situacion/entrada.js';
+import * as E from '../js/situacion/estado.js';
+import { porAclarar } from '../js/situacion/cortes.js';
+import { deshace } from '../js/situacion/cambios.js';
+import { Dispositivo, sincroniza, cp } from './apoyo/dispositivos.mjs';
+const H = C.todayStr(), d = n => C.addDays(H, -n), si = { confirmado: true }, ok = r => { assert.deepEqual(r.errs, []); return r; }, id = k => I.idCuenta({ clave: k }), B = id('uno'), bal = s => C.balances(s, H)[B]; let n = 0;
+const base = () => { const s = C.emptyState(); ok(I.aplica(s, 'A', { tipoCambio: 20, cuentas: [{ clave: 'uno', nombre: 'Banco Uno', tipo: 'banco', saldo: 1000, fecha: d(30), hora: '10:00' }, { clave: 'cas', nombre: 'Casa Norte', tipo: 'casa', saldo: 5000, fecha: d(30), hora: '10:00', posiciones: [{ ticker: 'AAA', titulos: 5, promedio: 10, precio: 10 }] }] }, si)); return s; };
+const conf = (hora = null, s = base()) => { ok(Q.registra(s, 'A', { acc: B, saldo: 1000, fecha: d(2), ...(hora ? { hora } : {}) }, si)); return s; }, g = (x = {}) => ({ origen: 'formulario', ref: 'a' + ++n, campos: { tipo: 'gasto', cuenta: B, monto: 100, fecha: d(2), categoria: 'Otros gastos', desc: 'Café', ...x } });
+const fila = s => E.estados(s).find(x => x.acc === B && x.tipo === 'cuenta');
+
+test('Al registrarlo se pregunta; sin respuesta no se registra ni cambia el saldo, y puede quedar por revisar', () => {
+  const s = conf(), e = g(), v = N.normaliza(s, e); assert.equal(v.estado, 'preguntas'); assert.match(v.preguntas[0].texto, /ya incluía/); const a = cp(s); assert.ok(N.confirma(s, 'A', e, si).errs.length); assert.deepEqual(cp(s), a); ok(N.guarda(s, 'A', e)); assert.equal(bal(s), 1000); assert.equal(fila(s).estado, 'pendiente'); assert.equal(N.enEspera(s).length, 1);
+  ok(N.confirma(s, 'A', e, { ...si, respuestas: { ['saldo:' + B]: 'no' } })); assert.equal(bal(s), 900); assert.equal(Q.abiertas(s).length, 0); assert.equal(porAclarar(s).length, 0); assert.equal(N.enEspera(s).length, 0);
+});
+test('Si ya estaba incluido, aparece que algo no cuadra; no se compensa solo', () => { const s = conf(); ok(N.confirma(s, 'A', g(), { ...si, respuestas: { ['saldo:' + B]: 'si' } })); assert.equal(bal(s), 900); assert.deepEqual(Q.abiertas(s).map(x => x.dif), [100]); });
+test('Con las dos horas no hace falta preguntar, aunque se registre después', () => { for (const [h, dif] of [['09:00', [100]], ['15:00', []]]) { const s = conf('12:00'); ok(N.confirma(s, 'A', g({ hora: h }), si)); assert.deepEqual(Q.abiertas(s).map(x => x.dif), dif); assert.equal(porAclarar(s).length, 0); } const s = conf('12:00'); assert.equal(N.normaliza(s, g({ hora: '12:00' })).estado, 'preguntas', 'a la misma hora tampoco se sabe'); });
+test('Si entró por otro camino, la cuenta queda pendiente hasta que lo aclares; la duda baja lo que puedes usar', () => {
+  const s = conf(), t = C.addTx(s, { kind: 'gasto', cat: 'Otros gastos', acc: B, amt: 100, date: d(2) }); const l = porAclarar(s); assert.deepEqual(l.map(x => [x.tx, x.que, x.v]), [[t.id, 'confirmacion', -100]]); assert.equal(fila(s).estado, 'pendiente'); assert.ok(fila(s).diferencias.some(x => x.que === 'aclarar')); assert.equal(E.puede(s, 'gastar').margen, 100); assert.ok(Q.aclara(s, 'A', l[0], 'despues').errs.length); assert.ok(Q.aclara(s, 'A', l[0], 'quizá', si).errs.length);
+  const r = ok(Q.aclara(s, 'A', l[0], 'despues', si)); assert.equal(porAclarar(s).length, 0); assert.equal(Q.abiertas(s).length, 0); assert.ok(Q.aclara(s, 'A', l[0], 'despues', si).errs.length); ok(deshace(s, 'A', r.id)); assert.equal(porAclarar(s).length, 1); ok(Q.aclara(s, 'A', l[0], 'incluido', si)); assert.deepEqual(Q.abiertas(s).map(x => x.dif), [100]);
+  const z = conf('12:00'), u = C.addTx(z, { kind: 'gasto', cat: 'Otros gastos', acc: B, amt: 100, date: d(2) }); assert.ok(Q.aclara(z, 'A', { acc: B, tx: u.id }, { hora: '12:00' }, si).errs.length); assert.equal(z.tx.find(t => t.id === u.id).hora, undefined); ok(Q.aclara(z, 'A', { acc: B, tx: u.id }, { hora: '13:00' }, si)); assert.equal(porAclarar(z).length, 0);
+  ok(Q.registra(s, 'A', { acc: B, saldo: 900, fecha: d(1) }, si)); assert.equal(porAclarar(s).length, 0, 'una confirmación más nueva que cuadra lo resuelve');
+});
+test('Lo mismo con el saldo con que empezaste', () => { const s = base(), t = C.addTx(s, { kind: 'gasto', cat: 'Otros gastos', acc: B, amt: 100, date: d(30) }), p = porAclarar(s); assert.equal(p[0].que, 'inicio'); ok(Q.aclara(s, 'A', p[0], 'incluido', si)); assert.equal(bal(s), 1000, 'ya estaba dentro: tu punto de partida no cambia'); assert.ok(t); const c = C.addTx(s, { kind: 'compra', ticker: 'AAA', qty: 2, amt: 20, acc: id('cas'), date: d(30) }), x = porAclarar(s)[0]; ok(Q.aclara(s, 'A', x, 'incluido', si)); assert.ok(s.tx.find(t => t.id === c.id).del); assert.equal(Object.values(C.holdings(s, H)).find(h => h.ticker === 'AAA').qty, 5); });
+test('En una casa de bolsa tampoco se supone', () => { const s = base(), K = id('cas'); ok(Q.registra(s, 'A', { acc: K, saldo: 5000, titulos: { AAA: 5 }, fecha: d(2) }, si)); const c = C.addTx(s, { kind: 'compra', ticker: 'AAA', qty: 2, amt: 20, acc: K, date: d(2) }); assert.equal(Q.abiertas(s).length, 0); assert.equal(porAclarar(s).length, 1); const z = cp(s); ok(Q.aclara(s, 'A', { acc: K, tx: c.id }, 'despues', si)); assert.equal(Q.abiertas(s).length, 0); ok(Q.aclara(z, 'A', { acc: K, tx: c.id }, 'incluido', si)); assert.deepEqual(Q.abiertas(z).map(x => [x.que, x.dif]), [['efectivo', 20], ['AAA', -2]]); });
+test('Desde otro dispositivo sin conexión también queda por aclarar en los dos', () => { const s = base(), A = new Dispositivo('A', s), D = new Dispositivo('B', s); conf(null, A.s); C.addTx(D.s, { kind: 'gasto', cat: 'Otros gastos', acc: B, amt: 100, date: d(2) }).ts = C.now() + 5; sincroniza(A, D); assert.equal(porAclarar(A.s).length, 1); ok(Q.aclara(D.s, 'B', porAclarar(D.s)[0], 'despues', si)); sincroniza(A, D); assert.equal(porAclarar(A.s).length, 0); });

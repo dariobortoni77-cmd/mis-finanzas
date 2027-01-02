@@ -12,7 +12,7 @@ import * as CO from '../conciliacion.js';
 import { parecen } from '../parecidos.js';
 import { hash, hash2 } from '../dobles.js';
 import { opera, historial, deshecho } from './cambios.js';
-import { HORA, efecto, cuenta, dentro, saldoAl, claveSust, sirveDe } from './cortes.js';
+import { HORA, efecto, cuenta, dentro, saldoAl, claveSust, sirveDe, confirmada, orden } from './cortes.js';
 import { ajustes, explicaDeMas } from './conciliar.js';
 const { r2, todayStr, addDays, diffDays } = C, r8 = n => +n.toFixed(8), cents = v => Math.round(v * 100), DIA = d => /^\d{4}-\d\d-\d\d$/.test(d || '') && C.ymd(C.parseD(d)) === d, $ = (n, c = 'MXN') => (c === 'USD' ? 'US$' : '$') + Math.abs(n).toLocaleString('es-MX', { maximumFractionDigits: 2 });
 export const ORIGENES = { formulario: 'Lo escribiste', texto: 'Una frase tuya', captura: 'Captura de pantalla', comprobante: 'Comprobante', estado_cuenta: 'Estado de cuenta' };
@@ -102,10 +102,14 @@ function bolsa(s, c, base, out, { falta, pide, pregunta }) {
 
 // ---------- Cortes, repetidos y ajustes ----------
 const contado = a => `Ya estaba contado en lo que confirmaste de ${a.name} el ${a.corte.fecha}. Registrarlo otra vez lo duplicaría.`;
+// Mismo día que tu última confirmación y sin hora: se pregunta. Si no lo sabes, déjalo por revisar; no toca tu saldo
+function confirmo(t, a, k, pregunta) {
+  if (!k || t.date !== k.fecha || orden({ ...t, ts: undefined }, a.id, k) != null) return; const r = pregunta('saldo:' + a.id, `Confirmaste ${a.name} ese mismo día${k.hora ? ' a las ' + k.hora : ''}. ¿El saldo que viste ya incluía este movimiento?`, ['si', 'no']); if (r) t.trasConf = { ...t.trasConf, [a.id]: { at: k.at, v: r === 'si' ? 'antes' : 'despues' } };
+}
 function cortes(s, c, out, pregunta) {
   for (const t of out.txs) for (const id of [...new Set([t.acc, t.to].filter(Boolean))]) {
-    const a = cuenta(s, id); if (!a.corte) continue; let d = dentro(t, id, a.corte); if (d == null) { const r = pregunta('corte:' + id, `Confirmaste ${a.name} ese mismo día${a.corte.hora ? ' a las ' + a.corte.hora : ''}. ¿Ese saldo ya incluía este movimiento?`, ['si', 'no']); if (!r) continue; d = r === 'si'; t.enCorte = { ...t.enCorte, [id]: d }; }
-    if (!d) continue; const dls = C.usdDelta(t)?.acc === id;
+    const a = cuenta(s, id); const k = confirmada(a); if (!a.corte) { confirmo(t, a, k, pregunta); continue; } let d = dentro(t, id, a.corte); if (d == null) { const r = pregunta('corte:' + id, `Confirmaste ${a.name} ese mismo día${a.corte.hora ? ' a las ' + a.corte.hora : ''}. ¿Ese saldo ya incluía este movimiento?`, ['si', 'no']); if (!r) continue; d = r === 'si'; t.enCorte = { ...t.enCorte, [id]: d }; }
+    if (!d) confirmo(t, a, k, pregunta); if (!d) continue; const dls = C.usdDelta(t)?.acc === id;
     if (t.kind === 'transfer' && dls) { delete t.usd; delete t.usdAt; out.avisos.push(`Esos dólares ya estaban en tu saldo inicial de ${a.name}: solo se registra de dónde salieron.`); } else if (dls || ['compra', 'venta'].includes(t.kind)) out.errs.push(contado(a));
   }
 }
