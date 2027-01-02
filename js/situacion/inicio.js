@@ -6,6 +6,7 @@
 //   fotografia(s) / congela(s, dev)           patrimonio inicial, con lo que no se sabe
 //
 // Una posición que ya tenías entra como "posicion": no es una compra, no gasta efectivo y no cuenta como ganancia.
+import { copiaDe } from '../diario.js';
 import * as C from '../core.js';
 import * as K from '../capas.js';
 import * as X from '../cierre-datos.js';
@@ -151,7 +152,7 @@ function sobran(q) {
   const b = C.balances(q), out = [], en = {}; for (const r of K.plans(q)) if (r.acc && r.kind !== 'compromiso') en[r.acc] = r2((en[r.acc] || 0) + r.amt); for (const [acc, v] of Object.entries(en)) { const a = cuenta(q, acc), hay = Math.max(0, b[acc] || 0); if (!a.needsBal && v > hay + .004) out.push(`En ${a.name} hay ${hay} y quieres apartar ${v}.`); }
   const ah = q.accounts.filter(a => !a.del && !a.archived && a.block === 'ahorro'), hay = sum(ah, a => Math.max(0, b[a.id] || 0) - (en[a.id] || 0)), m = sum(q.goals.filter(g => !g.del), g => g.saved); if (m > hay + .004 && !ah.some(a => a.needsBal)) out.push(`Tus metas dicen que ya apartaste ${m}, y en tus cuentas de ahorro quedan ${Math.max(0, hay)} sin otro destino.`); return out;
 }
-export function prepara(s, p, respuestas = {}) { const q = structuredClone(s), r = arma(q, p, respuestas); return { ...r, listo: !r.errs.length && !r.preguntas.length, foto: fotografia(q) }; }
+export function prepara(s, p, respuestas = {}) { const q = copiaDe(s), r = arma(q, p, respuestas); return { ...r, listo: !r.errs.length && !r.preguntas.length, foto: fotografia(q) }; }
 export function aplica(s, dev, p, { confirmado = false, respuestas = {} } = {}) {
   if (!confirmado) return { errs: ['Falta tu confirmación.'] }; const v = prepara(s, p, respuestas); if (v.errs.length) return v; if (v.preguntas.length) return { ...v, errs: ['Hay preguntas sin contestar.'] };
   return opera(s, dev, { accion: 'inicio', porque: 'Registraste tu situación inicial', datos: (q, r) => ({ filas: r.filas, avisos: r.avisos, diferencias: r.diferencias }) }, q => { const r = arma(q, p, respuestas); if (r.filas.some(f => ['nueva', 'nuevo', 'incompleta'].includes(f.estado))) q.setupDone = true; q.settings.defaultAcc ||= q.accounts.find(a => !a.del && a.type === 'debito' && a.block === 'cotidiano')?.id || null; return r; });

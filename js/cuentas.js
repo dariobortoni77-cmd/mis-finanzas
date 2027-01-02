@@ -45,9 +45,9 @@ export function assess(s, name, asOf = todayStr()) {
 export function floor(s, accId, asOf = todayStr(), days = 90) {
   const tx = C.liveTx(s).filter(t => (t.acc === accId || t.to === accId) && t.date <= asOf), first = tx.map(t => t.date).sort()[0], from = addDays(asOf, -days);
   if (!first || first > from) return null; // historia insuficiente
-  let b = C.balances(s, from)[accId] || 0, low = b;
+  const saldo = C.saldoDe(s, accId, tx); let b = saldo(from), low = b;
   const by = {}; for (const t of tx) if (t.date > from) by[t.date] = 1;
-  for (const d of Object.keys(by).sort()) { b = C.balances(s, d)[accId] || 0; low = Math.min(low, b); }
+  for (const d of Object.keys(by).sort()) { b = saldo(d); low = Math.min(low, b); }
   return pos(r2(low));
 }
 

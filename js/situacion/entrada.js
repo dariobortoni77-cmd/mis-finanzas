@@ -6,6 +6,7 @@
 //   confirma(s, dev, e, {...})    todo o nada, con diario y deshacer. La misma entrada dos veces, o en dos dispositivos, queda una vez
 //   guarda(s, dev, e)             la deja por revisar: no toca ningún saldo
 // Los movimientos son los de siempre (core.js) y los estados de cuenta los concilia conciliacion.js: aquí no hay otra contabilidad.
+import { copiaDe } from '../diario.js';
 import * as C from '../core.js';
 import * as G from '../registro.js';
 import * as PR from '../parser.js';
@@ -56,7 +57,7 @@ export function normaliza(s, e, respuestas = {}) {
   repetidos(s, e, out, pregunta); if (out.mismo) return cierra(out);
   for (const t of out.txs) explica(s, t, out, pregunta);
   // Se prueba en una copia, en orden, con las mismas reglas de siempre
-  const q = structuredClone(s); for (const id of out.borrar) C.deleteTx(q, id); out.txs = out.txs.map((t, i) => ({ ...t, id: txId(e, i + 1), ent: { o: e.origen }, ...(DE_FUERA.includes(e.origen) ? { src: 'captura', origen: e.origen } : {}) })); for (const t of out.txs) if (t.paga === '#') t.paga = out.txs[0].id;
+  const q = copiaDe(s); for (const id of out.borrar) C.deleteTx(q, id); out.txs = out.txs.map((t, i) => ({ ...t, id: txId(e, i + 1), ent: { o: e.origen }, ...(DE_FUERA.includes(e.origen) ? { src: 'captura', origen: e.origen } : {}) })); for (const t of out.txs) if (t.paga === '#') t.paga = out.txs[0].id;
   for (const t of out.txs) { const err = C.validateTx(q, { ...t, id: undefined }); if (err.length) { if (!out.faltan.length && !out.preguntas.length) out.errs.push(...err); break; } C.addTx(q, { ...t }); }
   if (!out.errs.length) { const a = C.balances(s), b = C.balances(q), h = x => Object.fromEntries(Object.values(C.holdings(x)).map(p => [`${p.acc}|${p.ticker}`, p.qty])), ha = h(s), hb = h(q); for (const x of s.accounts) { const mxn = r2((b[x.id] || 0) - (a[x.id] || 0)), tit = Object.keys({ ...ha, ...hb }).filter(k => k.startsWith(x.id + '|')).map(k => [k.split('|')[1], r8((hb[k] || 0) - (ha[k] || 0))]).filter(y => y[1]); if (mxn || tit.length) out.efecto.push({ acc: x.id, nombre: x.name, mxn, ...Object.fromEntries(tit.filter(y => y[0] === C.CASH_USD).map(y => ['usd', r2(y[1])])), titulos: Object.fromEntries(tit.filter(y => y[0] !== C.CASH_USD)) }); } }
   return cierra(out);
@@ -64,7 +65,7 @@ export function normaliza(s, e, respuestas = {}) {
 const cierra = o => { o.errs = [...new Set(o.errs)]; o.estado = o.errs.length ? 'error' : o.faltan.length ? 'faltan' : o.preguntas.length ? 'preguntas' : 'listo'; return o; };
 // ¿Esta misma entrada ya se resolvió?
 function previa(s, e) {
-  const id = idEntrada(e), l = s.tx.filter(t => t.id.startsWith(`ent-${id}-`)), h = historial(s).filter(x => x.datos?.entrada === id && ['entrada', 'entrada_misma', 'entrada_no'].includes(x.accion) && !deshecho(s, x.id)).at(-1);
+  const id = idEntrada(e), l = s.tx.filter(t => t.id.startsWith(`ent-${id}-`)), h = historial({ wealth: { journal: (s.wealth?.journal || []).filter(x => x.datos?.entrada === id) } }).filter(x => ['entrada', 'entrada_misma', 'entrada_no'].includes(x.accion) && !deshecho(s, x.id)).at(-1);
   if (l.some(t => !t.del)) return { estado: 'ya', ids: l.filter(t => !t.del).map(t => t.id) }; if (h && h.datos.estado) return null; /* un archivo se vuelve a comparar: lo ya registrado aparece como igual */
   if (h?.accion === 'entrada_misma') return { estado: 'ya', ids: h.datos.tx ? [h.datos.tx] : [] }; if (h?.accion === 'entrada_no') return { estado: 'ya', ids: [], avisos: ['Dijiste que no se cobró.'] };
   const d = s.tx.find(t => t.id === e.ref); /* confirmada desde la bandeja de siempre */ if (d) return d.del ? { estado: 'quitada', ids: [], avisos: ['Ya lo habías registrado y lo borraste.'] } : { estado: 'ya', ids: [d.id] };

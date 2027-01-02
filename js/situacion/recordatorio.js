@@ -3,6 +3,7 @@
 import * as C from '../core.js';
 import { cfg, setCfg } from '../rendimientos.js';
 import { opera, historial, deshecho } from './cambios.js';
+import { intact } from '../diario.js';
 export const ZONA = 'America/Monterrey', HORA = 18, DIAS = [2, 4, 7], CADA = 7;
 const fmt = z => new Intl.DateTimeFormat('en-CA', { timeZone: z, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 export function enZona(at, zona = ZONA) { const p = Object.fromEntries(fmt(zona).formatToParts(new Date(at)).map(x => [x.type, x.value])); return { dia: `${p.year}-${p.month}-${p.day}`, hora: +p.hour, min: +p.minute, seg: +p.second }; }
@@ -25,7 +26,9 @@ const AJUSTES = new Set(['espera', 'deshacer', 'recordatorio', 'presupuesto', 'f
 export function actividad(s, ahora = Infinity) {
   let u = null; const va = (at, tipo, x = {}) => { if (at && at <= ahora + 3e5 && (!u || at > u.at || at === u.at && tipo === 'registro')) u = { at, tipo, ...x }; };
   for (const t of s.tx) if (t.auto == null && t.ts) va(t.ts, t.kind === 'ajuste' || t.kind === 'posicion' ? 'confirmacion' : 'registro'); for (const a of s.accounts) for (const x of [a.reported?.at, a.revisada?.at, a.corte?.at]) va(x, 'confirmacion');
-  for (const e of historial(s)) if (!AJUSTES.has(e.accion) && !deshecho(s, e.id)) va(e.at, e.accion === 'sin_movimientos' ? 'sin_movimientos' : CONFIRMA.has(e.accion) ? 'confirmacion' : 'registro', e.accion === 'sin_movimientos' ? { hasta: e.datos.hasta } : {}); return u;
+  // Del más nuevo al más viejo: en cuanto uno es anterior a lo ya encontrado, los demás no pueden cambiar la respuesta
+  const l = (s.wealth?.journal || []).filter(e => e.type === 'situacion' && !AJUSTES.has(e.accion) && e.at <= ahora + 3e5).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
+  for (const e of l) { if (u && e.at < u.at) break; if (intact(e) && !deshecho(s, e.id)) va(e.at, e.accion === 'sin_movimientos' ? 'sin_movimientos' : CONFIRMA.has(e.accion) ? 'confirmacion' : 'registro', e.accion === 'sin_movimientos' ? { hasta: e.datos.hasta } : {}); } return u;
 }
 export const ultimaActividad = (s, ahora = Infinity) => actividad(s, ahora)?.at ?? null;
 // Los días sin actividad en que toca: 2, 4, 7 y después 14, 21, 28… Un solo recordatorio aunque se hayan pasado varios mientras no abrías

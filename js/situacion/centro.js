@@ -4,7 +4,8 @@ import * as C from '../core.js';
 import { estados, ESTADOS } from './estado.js';
 import * as Q from './conciliar.js';
 import { repetidos } from './repetidos.js';
-import { historial, deshecho, deshace } from './cambios.js';
+import { historial, deshace } from './cambios.js';
+import { intact } from '../diario.js';
 import { revisa } from './inicio.js';
 const { r2, todayStr } = C, num = v => (v === '' || v == null || !isFinite(+v) ? null : +v), cuenta = (s, id) => s.accounts.find(a => a.id === id);
 // En una tarjeta se compara lo que debes hoy, sin las mensualidades que todavía no se facturan
@@ -29,6 +30,11 @@ export function preguntas(s, acc = null) {
   for (const x of Q.sugiere(s)) { const a = s.tx.find(t => t.id === x.ajuste); if (de(a.acc)) out.push({ que: 'sugerencia', id: `sugerencia|${x.ajuste}|${x.tx}`, ...x, acc: a.acc }); } for (const x of Q.ajustes(s)) if (de(x.acc)) out.push({ que: 'ajuste', ...x, ajuste: x.id, id: `ajuste|${x.id}`, texto: `Ajuste provisional del ${x.fecha}: falta saber qué fue.` }); return out;
 }
 // Lo que pasó con una cuenta (o con todas), de lo último a lo primero, y si se puede deshacer
-export const traza = (s, acc = null) => (acc ? Q.deCuenta(s, acc) : historial(s)).map(e => ({ id: e.id, at: e.at, accion: e.accion, texto: e.porque, dispositivo: e.dev || null, datos: e.datos, deshecho: deshecho(s, e.id), puede: e.accion !== 'deshacer' && !deshecho(s, e.id) })).reverse();
+// Solo se comprueban los que se van a mostrar: con años de uso, revisar todo el diario para enseñar 60 renglones tardaba segundos
+export function traza(s, acc = null, max = Infinity) {
+  const de = acc && new Set(s.tx.filter(t => t.acc === acc || t.to === acc).map(t => t.id)), nulos = new Set(historial(s, 'deshacer').map(e => e.of)), out = [];
+  const l = (s.wealth?.journal || []).filter(e => e.type === 'situacion' && (!acc || e.datos?.acc === acc || e.cambios?.some(c => c.l === 'tx' && de.has(c.id)))).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+  for (let i = l.length; i-- && out.length < max;) { const e = l[i]; if (!intact(e)) continue; out.push({ id: e.id, at: e.at, accion: e.accion, texto: e.porque, dispositivo: e.dev || null, datos: e.datos, deshecho: nulos.has(e.id), puede: e.accion !== 'deshacer' && !nulos.has(e.id) }); } return out;
+}
 // Lo que quedó sin saberse al empezar. Nada de esto impide usar Norte
 export const porCompletar = s => revisa(s).cuentas.flatMap(c => [...c.faltan.map(t => ({ acc: c.acc, nombre: c.nombre, texto: t })), ...(['parcial', 'no'].includes(c.historial) ? [{ acc: c.acc, nombre: c.nombre, texto: 'Su historial anterior está incompleto.', opcional: true }] : [])]);

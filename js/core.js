@@ -16,7 +16,9 @@ export const monthStart = ym => ym + '-01';
 export const monthEnd = ym => ym + '-' + pad(daysInMonth(ym));
 export const prevMonth = ym => { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 2, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
 export const nextMonth = ym => { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
-export const diffDays = (a, b) => Math.round((parseD(b) - parseD(a)) / 864e5);
+// Días de calendario entre dos fechas. En UTC no hay horario de verano que redondear y no se crean objetos
+const dia = s => { const [y, m, d] = s.split('-'); return Date.UTC(+y, m - 1, +d); };
+export const diffDays = (a, b) => Math.round((dia(b) - dia(a)) / 864e5);
 export const r2 = n => Math.round(n * 100) / 100;
 let _last = 0;
 // Reloj estrictamente creciente: ordena cambios aunque ocurran en el mismo milisegundo
@@ -103,7 +105,7 @@ export function emptyState() {
 
 // ¿Este gasto es indispensable? Manda lo que marcaste en él; si no, la clase de su categoría
 export const esNec = (s, t) => (t.ess ? t.ess === 'n' : s.catClass[t.cat] === 'n');
-export const liveTx = s => s.tx.filter(t => !t.del);
+export const liveTx = s => unaVez(s, 'vivos', () => s.tx.filter(t => !t.del), l => l.slice());
 // Lo que se vende, se gasta o está programado DENTRO de tu negocio no es tuyo: tuyo es lo que te pagas y entra a una cuenta personal. Sirve para movimientos y fijos
 // Una tarjeta es tuya aunque la uses para el negocio, salvo que digas que la paga el negocio (paga: 'negocio'): entonces ni su deuda ni sus compras son tuyas
 export const delNegocio = a => a?.block === 'negocio' && (a.type !== 'credito' || a.paga === 'negocio');
@@ -138,6 +140,8 @@ let memo = null;
 export const enUnDibujo = (s, f) => { if (memo) return f(); memo = { s, m: new Map() }; try { return f(); } finally { memo = null; } };
 const unaVez = (s, k, f, copia) => { if (memo?.s !== s) return f(); const n = `${k}|${s.tx.length}|${s.accounts.length}`; if (!memo.m.has(n)) memo.m.set(n, f()); return copia(memo.m.get(n)); };
 export const balances = (s, upTo = null) => unaVez(s, 'saldos|' + upTo, () => saldos(s, upTo), b => ({ ...b }));
+// El saldo de UNA cuenta en muchas fechas: mismo orden y mismo redondeo que balances(), sin recorrer las demás cuentas cada vez
+export function saldoDe(s, acc, txs = liveTx(s)) { const l = []; for (const t of txs) for (const [id, v] of txEffects(t)) if (id === acc) l.push([t.date, v]); return d => { let b = 0; for (const [f, v] of l) if (!d || f <= d) b = r2(b + v); return b; }; }
 function saldos(s, upTo) {
   const b = Object.fromEntries(s.accounts.map(a => [a.id, 0]));
   for (const t of liveTx(s)) {
@@ -417,7 +421,8 @@ export function blockTotals(s, upTo = null) {
 
 // Flujo de capital del bloque patrimonial: separa capital original,
 // aportaciones, retiros y rendimientos. Rendimiento = valor − aportaciones netas.
-export function patrimonyFlows(s, from = null, to = null) {
+export const patrimonyFlows = (s, from = null, to = null) => unaVez(s, `flujos|${from}|${to}`, () => flujos(s, from, to), f => ({ ...f }));
+function flujos(s, from, to) {
   const f = { original: 0, inicialRend: 0, aportaciones: 0, retirosRend: 0, retirosCap: 0, intereses: 0, dividendos: 0, gastosPagados: 0, ingresosDirectos: 0 };
   for (const t of liveTx(s)) {
     if (from && t.date < from) continue;
@@ -586,7 +591,8 @@ export function matchRecurring(s, from, to) {
 export const pendingRecurring = (s, from, to) => matchRecurring(s, from, to).pending;
 // Gastos fijos que vencieron antes de esa fecha y siguen sin registrarse ni resolverse
 // Los fijos tuyos, con tus movimientos. Lo que pagaste desde el negocio solo cubre un fijo tuyo si lo ligaste: un gasto parecido del negocio no cuenta
-export const misFijos = (s, from, to) => { if (!s.accounts.some(a => a.block === 'negocio')) return matchRecurring(s, from, to); const recurring = s.recurring.filter(r => esMio(s, r)), mios = new Set(recurring.map(r => r.id)); return matchRecurring({ ...s, recurring, tx: s.tx.filter(t => t.kind === 'transfer' || esMio(s, t) || mios.has(t.recur)) }, from, to); };
+export const misFijos = (s, from, to) => unaVez(s, `fijos|${from}|${to}`, () => fijosDe(s, from, to), x => ({ pending: x.pending.map(p => ({ ...p })), late: x.late.map(p => ({ ...p })), used: new Set(x.used), plan: new Map([...x.plan].map(([k, l]) => [k, l.map(o => ({ ...o }))])) }));
+const fijosDe = (s, from, to) => { if (!s.accounts.some(a => a.block === 'negocio')) return matchRecurring(s, from, to); const recurring = s.recurring.filter(r => esMio(s, r)), mios = new Set(recurring.map(r => r.id)); return matchRecurring({ ...s, recurring, tx: s.tx.filter(t => t.kind === 'transfer' || esMio(s, t) || mios.has(t.recur)) }, from, to); };
 // Y los que paga el negocio: con sus movimientos, y con los tuyos si los ligaste
 export const fijosNegocio = (s, from, to) => { const recurring = s.recurring.filter(r => !esMio(s, r)), ids = new Set(recurring.map(r => r.id)); return matchRecurring({ ...s, recurring, tx: s.tx.filter(t => t.kind !== 'transfer' && !esMio(s, t) || ids.has(t.recur)) }, from, to); };
 export const overdueRecurring = (s, date = todayStr()) => misFijos(s, date, monthEnd(monthOf(date))).late;
@@ -616,7 +622,8 @@ export function extraIncome(s, asOf = todayStr()) {
 }
 export const monthStats = (s, ym, uptoDay = null) => rangeStats(s, monthStart(ym), uptoDay ? ym + '-' + pad(Math.min(uptoDay, daysInMonth(ym))) : monthEnd(ym));
 // Las mismas reglas para cualquier periodo: el mes, la semana y los meses completos siempre cuadran entre sí
-export function rangeStats(s, from, to) {
+export const rangeStats = (s, from, to) => unaVez(s, `rango|${from}|${to}`, () => rango(s, from, to), x => ({ ...x, byCat: { ...x.byCat }, incByCat: { ...x.incByCat }, txs: x.txs.slice() }));
+function rango(s, from, to) {
   const st = { need: 0, income: 0, expense: 0, refunds: 0, saved: 0, invested: 0, capOut: 0, direct: 0, fromSavings: 0, fromPatrimony: 0, byCat: {}, incByCat: {}, txs: [] };
   for (const t of liveTx(s)) {
     if (t.date < from || t.date > to) continue;
@@ -783,12 +790,13 @@ export function mensualidades(s, accId, date = todayStr()) {
   const c = cardStatus(s, accId, date), previas = {}; let antes = 0; for (const m of accById(s, accId).msiPrev || []) if (m.left > 0 && m.monthly > 0) for (const x of prevMsiSchedule(accById(s, accId), m)) if (x.cut > date) { previas[x.cut] = r2((previas[x.cut] || 0) + x.amt); antes = r2(antes + x.amt); }
   let queda = Math.max(0, r2(c.debt - antes)); return c.upcoming.filter(u => u.cut > c.nextCut).map(u => { const p = previas[u.cut] || 0, n = Math.min(queda, r2(u.amt - p)); queda = r2(queda - n); return { cut: u.cut, amt: r2(p + n) }; });
 }
-export function cardStatus(s, accId, date = todayStr(), plan = planMsi(s, accId)) {
+export const cardStatus = (s, accId, date = todayStr(), plan = null) => (plan ? tarjeta(s, accId, date, plan) : unaVez(s, `tarjeta|${accId}|${date}`, () => tarjeta(s, accId, date, planMsi(s, accId)), x => structuredClone(x)));
+function tarjeta(s, accId, date, plan) {
   const acc = accById(s, accId);
   const txs = liveTx(s).filter(t => t.acc === accId || t.to === accId);
   const schedule = [...plan.l], usado = plan.usado;
   for (const m of acc.msiPrev || []) if (m.left > 0 && m.monthly > 0) for (const x of prevMsiSchedule(acc, m)) schedule.push({ ...x, prev: m });
-  const debtAt = d => -(balances(s, d)[accId] || 0);
+  const saldo = saldoDe(s, accId, txs), debtAt = d => -(saldo(d) || 0);
   // Lo que compraste a meses después de d aún no era deuda ese día: restarlo borraría lo que ya debías
   const unbilled = d => r2(schedule.filter(x => x.cut > d && !(x.t && x.t.date > d)).reduce((a, x) => a + vale(x, d), 0));
   const debt = r2(debtAt(date));

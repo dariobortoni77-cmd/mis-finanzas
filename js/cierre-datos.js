@@ -50,7 +50,7 @@ const ORDER = ['por_revisar', 'fijo', 'intereses', 'entre_cuentas', 'ajuste', 'd
 // Cobros que se repiten cada mes en esa cuenta y este mes no aparecen. No usa nada del banco
 export function faltantes(s, acc, { asOf = todayStr() } = {}) {
   const by = new Map(), out = [], fixed = s.recurring.filter(r => r.active && !r.del).map(r => merchant({ desc: r.name })).filter(Boolean);
-  for (const t of C.liveTx(s)) if (t.date > addDays(asOf, -220) && t.date <= asOf && t.acc === acc && ['gasto', 'ingreso'].includes(t.kind) && !t.recur && !(t.msi > 1)) { const k = merchant(t); if (k && !fixed.some(f => k.includes(f) || f.includes(k))) { const g = t.kind + '|' + k; by.has(g) ? by.get(g).push(t) : by.set(g, [t]); } }
+  const desde = addDays(asOf, -220); for (const t of C.liveTx(s)) if (t.date > desde && t.date <= asOf && t.acc === acc && ['gasto', 'ingreso'].includes(t.kind) && !t.recur && !(t.msi > 1)) { const k = merchant(t); if (k && !fixed.some(f => k.includes(f) || f.includes(k))) { const g = t.kind + '|' + k; by.has(g) ? by.get(g).push(t) : by.set(g, [t]); } }
   for (const l of by.values()) {
     l.sort((a, b) => a.date.localeCompare(b.date)); const step = l.slice(1).map((t, i) => diffDays(l[i].date, t.date)), u = l.at(-1), late = diffDays(u.date, asOf);
     if (l.length < 3 || !step.slice(-4).every(d => d >= 25 && d <= 36) || late < 36 || late > 62) continue; // más de dos meses: ya no se cobra
@@ -61,7 +61,7 @@ export function faltantes(s, acc, { asOf = todayStr() } = {}) {
 }
 // Una cuenta que usas seguido y lleva mucho sin registros
 function silencio(s, a, asOf) {
-  if (!['debito', 'credito', 'efectivo'].includes(a.type)) return null; const d = [...new Set(C.liveTx(s).filter(t => (t.acc === a.id || t.to === a.id) && t.date > addDays(asOf, -90) && t.date <= asOf && !patch(t) && t.sub !== 'inicial').map(t => t.date))].sort(); if (d.length < 8) return null;
+  if (!['debito', 'credito', 'efectivo'].includes(a.type)) return null; const desde = addDays(asOf, -90), d = [...new Set(C.liveTx(s).filter(t => (t.acc === a.id || t.to === a.id) && t.date > desde && t.date <= asOf && !patch(t) && t.sub !== 'inicial').map(t => t.date))].sort(); if (d.length < 8) return null;
   const steps = d.slice(1).map((x, i) => diffDays(d[i], x)), max = Math.max(7, 2 * Math.max(...steps)), n = diffDays(d.at(-1), asOf); return n > max ? n : null;
 }
 // "Ya lo revisé, no sé qué fue": deja de preguntar por ese ajuste. Devuelve cómo deshacerlo

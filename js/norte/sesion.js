@@ -6,8 +6,11 @@ import * as V from '../vault.js';
 import * as Y from '../sync.js';
 import { alinea } from '../situacion/cortes.js';
 import * as M from '../panel/modo.js';
+import { copiaDe } from '../diario.js';
 import * as F from '../comprobantes.js';
-const copia = x => structuredClone(x), LLENO = 'No se pudo guardar y no cambió nada. Revisa el espacio de este dispositivo.', ROTO = 'No se guardó: lo que había en este dispositivo no se puede leer.';
+// Lo guardado en el dispositivo se comprime antes de cifrar: Safari da unos 5 MB y cinco años de uso no cabrían. La app publicada no cambia
+const CHICO = { z: true };
+const copia = copiaDe, LLENO = 'No se pudo guardar y no cambió nada. Revisa el espacio de este dispositivo.', ROTO = 'No se guardó: lo que había en este dispositivo no se puede leer.';
 const igual = (a, b) => Y.same({ ...a, savedAt: 0 }, { ...b, savedAt: 0 });
 export class Cerrada extends Error { constructor() { super('Norte está bloqueado.'); this.code = 'cerrada'; } }
 
@@ -35,7 +38,7 @@ export function crea({ prefijo = 'norte-prueba/', donde, demo, ejemplo, avisa = 
     if (!dek) throw new Cerrada(); const k = dek, s = S(); C.stampChanges(base, s); s.savedAt = C.now();
     for (let i = 0; i < 20; i++) {
       const hay = caja.crudo('estado'); if (hay !== visto && hay != null) { let otro; try { otro = await descifra(hay); } catch (e) { throw Object.assign(new Error(ROTO), { roto: true }); } junta(otro); }
-      const txt = JSON.stringify(S()), b = await V.encryptJSON(k, txt, 'state'); if (dek !== k) throw new Cerrada(); if (caja.crudo('estado') !== hay) continue;
+      const txt = JSON.stringify(S()), b = await V.encryptJSON(k, txt, 'state', CHICO); if (dek !== k) throw new Cerrada(); if (caja.crudo('estado') !== hay) continue;
       caja.pon('estado', b); visto = caja.crudo('estado'); base = JSON.parse(txt); return;
     } throw new Error('ocupado');
   }
@@ -58,7 +61,7 @@ export function crea({ prefijo = 'norte-prueba/', donde, demo, ejemplo, avisa = 
   // Cifra, vuelve a leer y compara; solo entonces deja de existir lo que estaba sin cifrar
   const protege = async clave => {
     if (ses.demo || hayBoveda() || ses.danado()) throw new Error('Ahora no se puede poner una contraseña.'); if (String(clave).length < 10) throw new Error('Usa al menos 10 caracteres.');
-    const { vault, dek: k } = await V.createVault(clave), antes = caja.crudo('estado'), txt = JSON.stringify(S()), b = JSON.stringify(await V.encryptJSON(k, txt, 'state')), prueba = await V.unlockWithSecret(JSON.parse(JSON.stringify(vault)), clave);
+    const { vault, dek: k } = await V.createVault(clave), antes = caja.crudo('estado'), txt = JSON.stringify(S()), b = JSON.stringify(await V.encryptJSON(k, txt, 'state', CHICO)), prueba = await V.unlockWithSecret(JSON.parse(JSON.stringify(vault)), clave);
     if (JSON.stringify(await V.decryptJSON(prueba, JSON.parse(b), 'state')) !== txt || caja.crudo('estado') !== antes) throw new Error('La comprobación no coincidió. Nada cambió.');
     try { caja.pon('boveda', vault); caja.pon('estado', JSON.parse(b)); } catch (e) { caja.borra('boveda'); if (antes != null) donde.setItem(prefijo + 'estado', antes); throw new Error(LLENO); }
     dek = k; visto = caja.crudo('estado'); base = copia(S());
@@ -97,7 +100,7 @@ export function crea({ prefijo = 'norte-prueba/', donde, demo, ejemplo, avisa = 
   // Antes de reemplazar queda una copia de lo que había; las dos cosas entran o no entra ninguna
   async function restaura(texto, clave) {
     ses.exige('restaurar'); const n = await V.readBackup(texto, clave); if (!M.aceptaReal(n)) throw new Error('Ese archivo es de la demostración y no entra en tus datos.');
-    const antes = protegido() ? await V.encryptJSON(dek, S(), 'previa') : copia(S()), previa = caja.crudo('previa'), era = S().resetAt || 0, h = copia(S()); try { caja.pon('previa', antes); } catch (e) { throw new Error(LLENO); }
+    const antes = protegido() ? await V.encryptJSON(dek, S(), 'previa', CHICO) : copia(S()), previa = caja.crudo('previa'), era = S().resetAt || 0, h = copia(S()); try { caja.pon('previa', antes); } catch (e) { throw new Error(LLENO); }
     const x = Y.keepHistory(copia(n), h); x.resetAt = Math.max(C.now(), era + 1); reemplaza(x); alinea(S());
     try { await guarda(); } catch (e) { if (previa == null) caja.borra('previa'); else donde.setItem(prefijo + 'previa', previa); throw e; } return { tx: C.liveTx(S()).length, cuentas: S().accounts.length };
   }

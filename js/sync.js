@@ -179,7 +179,7 @@ export function mergeWealth(a, b, piso = 0, anota = null, fin = undefined) {
   for (const k of ['refs', 'reserves', 'products']) out[k] = unionBy(a[k], b[k], porDato(k, pick, piso, anota, fin)).sort((x, y) => (x.at || 0) - (y.at || 0) || String(x.id).localeCompare(String(y.id)));
   for (const k of ['plans', 'limits', 'cards', 'insts']) if (a[k] || b[k]) out[k] = unionBy(a[k], b[k], porDato(k, pick, piso, anota, fin)).sort(byAt);
   // Diario: solo crece. Si dos copias del mismo registro difieren, manda la que conserva su huella original
-  if (a.journal || b.journal) out.journal = unionBy(a.journal, b.journal, (x, y) => { const p = intact(x), q = intact(y); return p === q ? pick(x, y) : p ? x : y; }).sort(byAt);
+  if (a.journal || b.journal) out.journal = unionBy(a.journal, b.journal, (x, y) => { if (JSON.stringify(x) === JSON.stringify(y)) return x; const p = intact(x), q = intact(y); return p === q ? pick(x, y) : p ? x : y; }).sort(byAt);
   // Parámetros: cada uno lleva su propia hora
   const ca = a.cfg || {}, cb = b.cfg || {}, cfg = {};
   for (const k of [...new Set([...Object.keys(ca), ...Object.keys(cb)])].sort()) {

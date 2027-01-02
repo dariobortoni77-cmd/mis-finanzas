@@ -25,7 +25,9 @@ export function sha256(text) {
 // Texto canónico: mismas claves en el mismo orden en cualquier dispositivo
 export const canon = x => (x === null || typeof x !== 'object' ? JSON.stringify(x ?? null) : Array.isArray(x) ? `[${x.map(canon).join(',')}]` : `{${Object.keys(x).filter(k => x[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + canon(x[k])).join(',')}}`);
 export const hashOf = e => { const { hash, ...rest } = e; return sha256(canon(rest)); };
-export const intact = e => !!e?.hash && hashOf(e) === e.hash;
+// Comprobar la huella cuesta mucho más que comparar texto. Se recuerda el contenido exacto ya comprobado: si cambia una sola letra, se vuelve a calcular
+const comprobado = new Map();
+export const intact = e => { if (!e?.hash) return false; const t = JSON.stringify(e); if (comprobado.get(e.hash) === t) return true; if (hashOf(e) !== e.hash) return false; if (comprobado.size >= 30000) comprobado.clear(); comprobado.set(e.hash, t); return true; };
 
 export const RULES = 1; // versión de las reglas con las que se calculó
 export const STATUS = { aceptada: 'Aceptada', rechazada: 'Rechazada', ignorada: 'Ignorada', vigilar: 'En observación' };
@@ -34,6 +36,8 @@ export const NOISE_DAYS = 365; // antes de un año el resultado dice poco sobre 
 export const BENCH = { sp: 'ETF del S&P 500', cetes: 'CETES', nada: 'No hacer nada', cat: 'Referencia de su categoría' };
 
 const all = s => s.wealth?.journal || [];
+// Copia de trabajo. El diario es casi todo el tamaño y sus registros nunca se modifican: se comparten en vez de copiarse uno por uno
+export const copiaDe = s => { const j = s?.wealth?.journal; if (!j) return structuredClone(s); const q = structuredClone({ ...s, wealth: { ...s.wealth, journal: [] } }); q.wealth.journal = j.slice(); return q; };
 // También la usa impacto.js: así las propuestas y sus resultados quedan en la misma cadena de huellas
 export function append(s, dev, x) {
   const mine = all(s).filter(e => e.dev === dev).sort((a, b) => a.seq - b.seq), last = mine.at(-1), at = now();
