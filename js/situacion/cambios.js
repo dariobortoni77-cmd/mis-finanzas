@@ -4,7 +4,7 @@ import * as R from '../rendimientos.js';
 import { append, intact } from '../diario.js';
 import { alinea, claveSust } from './cortes.js';
 import { conoce } from './repetidos.js';
-const LISTAS = { tx: s => s.tx, accounts: s => s.accounts, recurring: s => s.recurring, review: s => s.review || [], plans: s => s.wealth?.plans || [] }, MAPAS = { prices: s => s.prices, fx: s => s.fx, assets: s => s.assets, cfg: s => s.wealth?.cfg || {} };
+const LISTAS = { tx: s => s.tx, accounts: s => s.accounts, recurring: s => s.recurring, review: s => s.review || [], plans: s => s.wealth?.plans || [] }, MAPAS = { prices: s => s.prices, fx: s => s.fx, assets: s => s.assets, cfg: s => s.wealth?.cfg || {}, learn: s => s.learn || {} };
 const NO = new Set(['upd', 'hist', 'horas', 'rec', 'fu', 'ts']), canon = v => (v === undefined ? 'nada' : JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(i => [i, x[i]])) : x))), igual = (a, b) => canon(a) === canon(b), copia = v => (v === undefined ? null : structuredClone(v));
 const dato = (l, x) => (l === 'cfg' && x ? { v: x.v, date: x.date ?? null } : x); // un ajuste guardado trae además su hora
 // Qué cambió, dato por dato

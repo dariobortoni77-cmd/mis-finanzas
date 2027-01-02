@@ -113,3 +113,20 @@ Cada movimiento anota qué parecidos ya conocía al registrarse (`sab`). Si al s
 ## Pruebas
 
 `tests/situacion-*.test.mjs`. Incluyen una semana y un mes sin registrar, dos dispositivos sin conexión, restauraciones, importaciones repetidas y cientos de operaciones al azar contra una contabilidad aparte.
+
+## Registro rápido: un contrato para todo lo que entra
+
+```
+bandeja.js       recibe(s, texto)  pendientes(s)  corrige(s, dev, id, campos)
+                 confirma(s, dev, id, { confirmado, respuestas })  cancela(s, dev, id)  deCaptura(s, renglón)
+recordatorio.js  toca(s, { ahora, avisado, pref })  sinMovimientos(s, dev, { desde, hasta }, { confirmado })
+```
+
+Apple Pay, el atajo (también como widget), el dictado, los avisos del banco, una captura de pantalla, un comprobante, una frase y el formulario preparan la misma entrada y pasan por `entrada.js`: mismas preguntas, mismos duplicados, mismo deshacer. `captura.js` sigue siendo el transporte y conserva su formato; su `confirma` propio queda para la app publicada. Al integrar, la bandeja debe confirmar con `bandeja.confirma`.
+
+- `ref` es el id de la captura: entregarla dos veces o confirmarla en dos equipos deja un movimiento.
+- `estadoPago` (opcional): `autorizada`, `rechazada`, `cancelada`, `devuelta`, `desconocido`. Con Apple Pay siempre es `desconocido`: confirmas tú que se cobró. Una rechazada pregunta antes de descartarse.
+- `horaDe` (opcional): `compra` o `registro`. La hora en que anotaste algo no sirve para decidir si un saldo del mismo día ya lo incluía.
+- Si el monto no trae moneda, se dice que se tomó como pesos. En otra moneda se pide el tipo de cambio o los pesos cobrados.
+
+El recordatorio es solo la regla: dos días completos sin registrar, confirmar ni decir «no hubo movimientos», a las 18:00 de Monterrey, una vez por periodo de silencio. «No hubo movimientos» no confirma saldos. **No hay nada activado:** ni atajos, ni Apple Pay, ni avisos del teléfono. Una página instalada en iPhone no puede avisar por sí sola estando cerrada.

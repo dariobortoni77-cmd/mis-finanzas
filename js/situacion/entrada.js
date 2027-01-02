@@ -1,6 +1,7 @@
 // Una sola puerta para registrar: formulario, frase, captura de pantalla, comprobante o estado de cuenta.
 // Quien lee (hoy una regla, mañana OCR o IA) solo entrega CAMPOS. Aquí se validan, se pregunta lo que falta y se confirma; nadie más escribe.
-//   e = { origen, ref, campos, dudosos: ['monto'], texto }
+//   e = { origen, ref, campos, dudosos: ['monto'], texto, estadoPago, horaDe }   los dos últimos son opcionales
+//   horaDe: 'registro' = la hora es de cuando lo anotaste, no de la compra: no sirve para ordenar contra un saldo del mismo día
 //   normaliza(s, e, respuestas)   solo lee: qué se registraría, qué falta, qué hay que preguntar y cómo cambian tus saldos
 //   confirma(s, dev, e, {...})    todo o nada, con diario y deshacer. La misma entrada dos veces, o en dos dispositivos, queda una vez
 //   guarda(s, dev, e)             la deja por revisar: no toca ningún saldo
@@ -15,7 +16,10 @@ import { opera, historial, deshecho } from './cambios.js';
 import { HORA, efecto, cuenta, dentro, saldoAl, claveSust, sirveDe, confirmada, orden } from './cortes.js';
 import { ajustes, explicaDeMas } from './conciliar.js';
 const { r2, todayStr, addDays, diffDays } = C, r8 = n => +n.toFixed(8), cents = v => Math.round(v * 100), DIA = d => /^\d{4}-\d\d-\d\d$/.test(d || '') && C.ymd(C.parseD(d)) === d, $ = (n, c = 'MXN') => (c === 'USD' ? 'US$' : '$') + Math.abs(n).toLocaleString('es-MX', { maximumFractionDigits: 2 });
-export const ORIGENES = { formulario: 'Lo escribiste', texto: 'Una frase tuya', captura: 'Captura de pantalla', comprobante: 'Comprobante', estado_cuenta: 'Estado de cuenta' };
+export const ORIGENES = { formulario: 'Lo escribiste', texto: 'Una frase tuya', captura: 'Captura de pantalla', comprobante: 'Comprobante', estado_cuenta: 'Estado de cuenta', applepay: 'Apple Pay', atajo: 'Tu atajo', voz: 'Lo dictaste', aviso: 'Aviso del banco', correo: 'Correo del banco', sms: 'SMS del banco' };
+// Las que llegan por captura.js usan sus mismos nombres. Ahí "captura" es cualquiera de ellas; aquí, una captura de pantalla
+const DE_FUERA = ['applepay', 'atajo', 'voz', 'aviso', 'correo', 'sms'];
+export const ESTADO_PAGO = ['autorizada', 'rechazada', 'cancelada', 'devuelta', 'desconocido'], HORA_DE = ['compra', 'registro'];
 export const TIPOS = ['gasto', 'ingreso', 'reembolso', 'rendimiento', 'transferencia', 'compra', 'venta', 'dividendo', 'cambio', 'comision'], DE_BOLSA = ['compra', 'venta', 'dividendo', 'cambio', 'comision'];
 // Todo lo que puede traer una entrada. Un campo desconocido se rechaza en vez de ignorarse
 export const CAMPOS = ['tipo', 'monto', 'moneda', 'tc', 'fecha', 'hora', 'cuenta', 'destino', 'categoria', 'desc', 'comercio', 'msi', 'ticker', 'titulos', 'precio', 'comision', 'dolares', 'direccion', 'pago', 'desde', 'enviado', 'llegaron', 'fechaPago', 'estado', 'payFrom'];
@@ -30,6 +34,7 @@ const sub = (a, b) => (b.type === 'credito' ? 'pago_tarjeta' : b.block === 'ahor
 export function normaliza(s, e, respuestas = {}) {
   const out = { errs: [], estado: 'error', txs: [], borrar: [], resolver: [], faltan: [], preguntas: [], supuestos: [...(e?.supuestos || [])], avisos: [], efecto: [] }, fin = (...m) => { out.errs.push(...m); return out; };
   if (!e || !(e.origen in ORIGENES)) return fin('No se sabe de dónde viene este registro.'); if (!e.ref || typeof e.ref !== 'string') return fin('Falta la referencia de este registro.');
+  if (e.estadoPago != null && !ESTADO_PAGO.includes(e.estadoPago) || e.horaDe != null && !HORA_DE.includes(e.horaDe)) return fin('No se reconoce el estado del pago o de dónde sale la hora.');
   const c = { ...e.campos, ...respuestas.campos }, raro = Object.keys(c).filter(k => !CAMPOS.includes(k)); if (raro.length) return fin(`No se reconoce: ${raro.join(', ')}.`);
   const ya = previa(s, e); if (ya) return { ...out, ...ya };
   if (e.origen === 'estado_cuenta') return estadoCuenta(s, e, c, respuestas, out);
@@ -40,6 +45,10 @@ export function normaliza(s, e, respuestas = {}) {
   const falta = k => { if (!out.faltan.some(f => f.campo === k)) out.faltan.push({ campo: k, texto: `Falta ${LLAMA[k]}.` }); }, pide = (...l) => l.filter(k => c[k] == null || c[k] === '').map(falta).length === 0, pregunta = (id, texto, opciones) => { const r = respuestas[id]; if (r != null && opciones.includes(r)) return r; out.preguntas.push({ id, texto, opciones }); return null; };
   // Lo que el lector no vio con claridad no se usa hasta que tú lo confirmes
   for (const k of e.dudosos || []) if (CLAVE.includes(k) && respuestas.campos?.[k] === undefined) out.preguntas.push({ id: 'campo:' + k, campo: k, texto: `No se leyó con claridad ${LLAMA[k]}. ¿Es ${c[k] ?? 'otro'}?`, opciones: [] });
+  if (e.horaDe === 'registro' && c.hora && !respuestas.campos?.hora) { out.anotado = c.hora; out.supuestos.push(`Lo anotaste a las ${c.hora}: puede no ser la hora de la compra.`); c.hora = null; }
+  // Apple Pay no dice si el cobro pasó: eso lo sabes tú
+  if (e.origen === 'applepay') out.avisos.push('Apple Pay no informa si el pago pasó. Confírmalo solo si se cobró.'); else if (e.estadoPago === 'desconocido') out.avisos.push('No quedó claro si se cobró. Confírmalo solo si pasó.');
+  if (['rechazada', 'cancelada'].includes(e.estadoPago)) { const r = pregunta('cobro', `El banco dice que ${e.estadoPago === 'rechazada' ? 'no pasó' : 'se canceló'}. ¿De todos modos te lo cobró?`, ['no', 'si']); if (r === 'no') { out.noPaso = true; out.estado = 'no_paso'; return out; } } if (e.estadoPago === 'devuelta' && c.tipo === 'gasto') { c.tipo = 'reembolso'; out.supuestos.push('Es una devolución: entra dinero.'); }
   const base = { date: c.fecha, ...(c.hora ? { hora: c.hora } : {}), ...(c.desc ? { desc: limpia(c.desc) } : {}), ...(c.comercio ? { merch: limpia(c.comercio) } : {}) }; if (!pide('tipo', 'fecha')) return cierra(out);
   DE_BOLSA.includes(c.tipo) ? bolsa(s, c, base, out, { falta, pide, pregunta }) : simple(s, c, base, out, { falta, pide, respuestas });
   if (out.errs.length || !out.txs.length) return cierra(out);
@@ -47,7 +56,7 @@ export function normaliza(s, e, respuestas = {}) {
   repetidos(s, e, out, pregunta); if (out.mismo) return cierra(out);
   for (const t of out.txs) explica(s, t, out, pregunta);
   // Se prueba en una copia, en orden, con las mismas reglas de siempre
-  const q = structuredClone(s); for (const id of out.borrar) C.deleteTx(q, id); out.txs = out.txs.map((t, i) => ({ ...t, id: txId(e, i + 1), ent: { o: e.origen } })); for (const t of out.txs) if (t.paga === '#') t.paga = out.txs[0].id;
+  const q = structuredClone(s); for (const id of out.borrar) C.deleteTx(q, id); out.txs = out.txs.map((t, i) => ({ ...t, id: txId(e, i + 1), ent: { o: e.origen }, ...(DE_FUERA.includes(e.origen) ? { src: 'captura', origen: e.origen } : {}) })); for (const t of out.txs) if (t.paga === '#') t.paga = out.txs[0].id;
   for (const t of out.txs) { const err = C.validateTx(q, { ...t, id: undefined }); if (err.length) { if (!out.faltan.length && !out.preguntas.length) out.errs.push(...err); break; } C.addTx(q, { ...t }); }
   if (!out.errs.length) { const a = C.balances(s), b = C.balances(q), h = x => Object.fromEntries(Object.values(C.holdings(x)).map(p => [`${p.acc}|${p.ticker}`, p.qty])), ha = h(s), hb = h(q); for (const x of s.accounts) { const mxn = r2((b[x.id] || 0) - (a[x.id] || 0)), tit = Object.keys({ ...ha, ...hb }).filter(k => k.startsWith(x.id + '|')).map(k => [k.split('|')[1], r8((hb[k] || 0) - (ha[k] || 0))]).filter(y => y[1]); if (mxn || tit.length) out.efecto.push({ acc: x.id, nombre: x.name, mxn, ...Object.fromEntries(tit.filter(y => y[0] === C.CASH_USD).map(y => ['usd', r2(y[1])])), titulos: Object.fromEntries(tit.filter(y => y[0] !== C.CASH_USD)) }); } }
   return cierra(out);
@@ -55,9 +64,11 @@ export function normaliza(s, e, respuestas = {}) {
 const cierra = o => { o.errs = [...new Set(o.errs)]; o.estado = o.errs.length ? 'error' : o.faltan.length ? 'faltan' : o.preguntas.length ? 'preguntas' : 'listo'; return o; };
 // ¿Esta misma entrada ya se resolvió?
 function previa(s, e) {
-  const id = idEntrada(e), l = s.tx.filter(t => t.id.startsWith(`ent-${id}-`)), h = historial(s).filter(x => x.datos?.entrada === id && ['entrada', 'entrada_misma'].includes(x.accion) && !deshecho(s, x.id)).at(-1);
+  const id = idEntrada(e), l = s.tx.filter(t => t.id.startsWith(`ent-${id}-`)), h = historial(s).filter(x => x.datos?.entrada === id && ['entrada', 'entrada_misma', 'entrada_no'].includes(x.accion) && !deshecho(s, x.id)).at(-1);
   if (l.some(t => !t.del)) return { estado: 'ya', ids: l.filter(t => !t.del).map(t => t.id) }; if (h && h.datos.estado) return null; /* un archivo se vuelve a comparar: lo ya registrado aparece como igual */
-  if (h?.accion === 'entrada_misma') return { estado: 'ya', ids: h.datos.tx ? [h.datos.tx] : [] }; if (l.length && h) return { estado: 'quitada', ids: [], avisos: ['Ya lo habías registrado y lo borraste. Recupéralo desde Movimientos si lo quieres de vuelta.'] }; return null;
+  if (h?.accion === 'entrada_misma') return { estado: 'ya', ids: h.datos.tx ? [h.datos.tx] : [] }; if (h?.accion === 'entrada_no') return { estado: 'ya', ids: [], avisos: ['Dijiste que no se cobró.'] };
+  const d = s.tx.find(t => t.id === e.ref); /* confirmada desde la bandeja de siempre */ if (d) return d.del ? { estado: 'quitada', ids: [], avisos: ['Ya lo habías registrado y lo borraste.'] } : { estado: 'ya', ids: [d.id] };
+  if (l.length && h) return { estado: 'quitada', ids: [], avisos: ['Ya lo habías registrado y lo borraste. Recupéralo desde Movimientos si lo quieres de vuelta.'] }; return null;
 }
 
 function simple(s, c, base, out, { falta, pide, respuestas }) {
@@ -115,7 +126,7 @@ function cortes(s, c, out, pregunta) {
 }
 function repetidos(s, e, out, pregunta) {
   const t = out.txs.at(-1), cara = x => ({ id: x.id, kind: x.kind, amt: x.cur === 'USD' ? x.usd : x.amt, cur: x.cur || 'MXN', acc: x.acc, date: x.date, tx: x }), yo = { ...cara(t), id: '', tx: null }, usados = new Set([t.paga, ...out.borrar]), igual = x => (['compra', 'venta'].includes(t.kind) ? x.kind === t.kind && x.ticker === t.ticker && x.acc === t.acc && Math.abs(x.qty - t.qty) < 1e-6 && Math.abs(diffDays(x.date, t.date)) <= 3 : DE_BOLSA.includes(t.kind) ? x.kind === t.kind && x.acc === t.acc && (x.ticker || '') === (t.ticker || '') && cents(x.usd || x.amt) === cents(t.usd || t.amt) && Math.abs(diffDays(x.date, t.date)) <= 3 : (x.to || '') === (t.to || '') && (C.isDuplicate({ tx: [x] }, t) || !!parecen(yo, cara(x))));
-  const l = C.liveTx(s).filter(x => !usados.has(x.id) && x.kind !== 'ajuste' && igual(x)), w = (s.review || []).filter(r => !r.del && r.id !== esperaId(e) && r.pre?.amt > 0 && r.pre.kind === t.kind && r.pre.acc === t.acc && cents(r.pre.amt) === cents(t.amt) && Math.abs(diffDays(r.date, t.date)) <= 3);
+  const l = C.liveTx(s).filter(x => !usados.has(x.id) && x.kind !== 'ajuste' && igual(x)), w = (s.review || []).filter(r => !r.del && r.id !== esperaId(e) && r.id !== e.ref && r.pre?.amt > 0 && r.pre.kind === t.kind && r.pre.acc === t.acc && cents(r.pre.amt) === cents(t.amt) && Math.abs(diffDays(r.date, t.date)) <= 3);
   if (l.length) { const r = pregunta('duplicado', `Ya hay ${l.length === 1 ? `uno igual del ${l[0].date}` : `${l.length} iguales`}${l[0].desc ? ` (${l[0].desc})` : ''}. ¿Es el mismo?`, ['mismo', 'otro']); if (r === 'mismo') { out.mismo = l[0].id; out.txs = []; out.borrar = []; out.preguntas = []; } }
   else if (w.length) { const r = pregunta('en_espera', `Tienes uno igual por revisar (${w[0].text}). ¿Es el mismo?`, ['mismo', 'otro']); if (r === 'mismo') out.resolver.push(w[0].id); }
 }
@@ -131,9 +142,10 @@ function estadoCuenta(s, e, c, respuestas, out) {
 }
 
 // ---------- Confirmar ----------
-export function confirma(s, dev, e, { confirmado = false, respuestas = {} } = {}) {
+export function confirma(s, dev, e, { confirmado = false, respuestas = {}, ademas = null } = {}) {
   const n = normaliza(s, e, respuestas); if (n.errs.length || ['ya', 'quitada'].includes(n.estado)) return n; if (!confirmado) return { ...n, errs: ['Falta tu confirmación.'] };
-  if (n.estado !== 'listo') return { ...n, errs: [...n.faltan, ...n.preguntas].map(x => x.texto) }; const clave = { entrada: idEntrada(e), origen: e.origen, texto: limpia(e.texto), supuestos: n.supuestos }, de = ORIGENES[e.origen], suelta = q => { for (const id of [esperaId(e), ...n.resolver]) { const r = (q.review || []).find(r => r.id === id && !r.del); if (r) { r.del = C.now(); r.upd = r.del; } } };
+  if (n.estado !== 'listo' && !n.noPaso) return { ...n, errs: [...n.faltan, ...n.preguntas].map(x => x.texto) }; const clave = { entrada: idEntrada(e), origen: e.origen, texto: limpia(e.texto), supuestos: n.supuestos }, de = ORIGENES[e.origen], suelta = q => { for (const id of [esperaId(e), e.ref, ...n.resolver]) { const r = (q.review || []).find(r => r.id === id && !r.del); if (r) { r.del = C.now(); r.upd = r.del; } } };
+  if (n.noPaso) { const o = opera(s, dev, { accion: 'entrada_no', porque: `${de}: no se cobró`, datos: clave, siempre: true }, q => { suelta(q); return {}; }); return { ...n, ...o, estado: 'no_paso', ids: [] }; }
   if (n.plan) {
     if (!respuestas.sello) return { ...n, errs: ['Revisa primero la vista previa.'] }; let g;
     const o = opera(s, dev, { accion: 'entrada', porque: `${de}: ${cuenta(s, n.plan.acc).name}, del ${n.plan.from} al ${n.plan.to}`, datos: { ...clave, estado: true, acc: n.plan.acc }, siempre: true }, q => { g = CO.apply(q, { ...n.plan, stamp: respuestas.sello }, { choices: respuestas.opciones || {}, skip: respuestas.omite || [], confirmed: true }); if (!g.errs?.length) suelta(q); return { errs: g.errs || [] }; }); return { ...n, ...o, ids: o.errs.length ? [] : g.ids };
@@ -141,7 +153,7 @@ export function confirma(s, dev, e, { confirmado = false, respuestas = {} } = {}
   if (n.mismo) { const o = opera(s, dev, { accion: 'entrada_misma', porque: `${de}: era uno que ya tenías`, datos: { ...clave, tx: n.mismo }, siempre: true }, q => { suelta(q); return {}; }); return { ...n, ...o, estado: 'ya', ids: [n.mismo] }; }
   const o = opera(s, dev, { accion: 'entrada', porque: `${de}: ${n.txs.map(t => t.desc || t.ticker || t.cat || C.KIND_LABEL[t.kind]).join(' + ')}`, datos: { ...clave, txs: n.txs.map(t => t.id) } }, q => {
     for (const id of n.borrar) C.deleteTx(q, id);
-    for (const t of n.txs) { const era = q.tx.find(x => x.id === t.id); if (era) { C.updateTx(q, t.id, { ...Object.fromEntries(Object.keys(era).filter(k => !['id', 'ts', 'hist', 'upd', 'del'].includes(k)).map(k => [k, undefined])), ...t }); C.restoreTx(q, t.id); } else C.addTx(q, { ...t }); if (t.kind === 'compra' && !q.assets[t.ticker]) q.assets[t.ticker] = { name: t.ticker, cls: 'accion', cur: t.cur || 'MXN' }; } suelta(q); return {};
+    for (const t of n.txs) { const era = q.tx.find(x => x.id === t.id); if (era) { C.updateTx(q, t.id, { ...Object.fromEntries(Object.keys(era).filter(k => !['id', 'ts', 'hist', 'upd', 'del'].includes(k)).map(k => [k, undefined])), ...t }); C.restoreTx(q, t.id); } else C.addTx(q, { ...t }); if (t.kind === 'compra' && !q.assets[t.ticker]) q.assets[t.ticker] = { name: t.ticker, cls: 'accion', cur: t.cur || 'MXN' }; } suelta(q); ademas?.(q, n); return {};
   }); return { ...n, ...o, ids: o.errs.length ? [] : n.txs.map(t => t.id) };
 }
 // Dejarlo para después. Se guarda con todo lo leído, pero no es un movimiento
