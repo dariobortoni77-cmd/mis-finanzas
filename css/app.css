@@ -24,7 +24,8 @@ h1,h2,h3,p{margin:0}
 
 /* Cantidades */
 .m{white-space:nowrap}
-body.priv .m{filter:blur(9px);user-select:none}
+/* Con «Ocultar cantidades» los montos ya no están en la página (js/ocultar.js) */
+.tapada{opacity:.25} .nota-oculta{padding:28px 0;text-align:center;color:var(--g2);font-size:15px}
 .big{font-size:52px;font-weight:700;letter-spacing:-.035em;line-height:1.05}
 .big .c{font-size:.55em;color:var(--g2);font-weight:600;vertical-align:.4em;margin-left:2px}
 .mid{font-size:28px;font-weight:700;letter-spacing:-.02em;line-height:1.1}
@@ -199,7 +200,7 @@ details.more[open] summary::after{transform:rotate(-135deg);margin-top:3px}
 /* Bloqueo */
 .gate{max-width:460px;margin:0 auto;padding:8px 4px 40px}
 .gate .btns{margin-top:14px}
-body.shield #view,body.shield #sheet{filter:blur(24px)}
+body.shield #app,body.shield #sheetWrap,body.shield #toast{visibility:hidden}
 
 /* Motor de rendimientos */
 .stats.pick{margin-top:18px}

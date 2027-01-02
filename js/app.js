@@ -1,3 +1,4 @@
+import { ocultador, preferencia, escudo } from './ocultar.js';
 import * as H from './choques.js';
 import * as OB from './obligaciones.js';
 import * as C from './core.js';
@@ -419,8 +420,13 @@ const expCats = () => [...C.EXPENSE_CATS.map(c => c[0]), ...S.customCats];
 const num = v => { const n = parseFloat(String(v).replace(/[,$\s]/g, '')); return isFinite(n) ? n : null; };
 const EYE = `<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`;
 const EYE_OFF = `<svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>`;
-const privBtn = () => `<button class="icon-btn" data-act="priv" aria-label="${S.settings.privacy ? 'Mostrar cantidades' : 'Ocultar cantidades'}">${S.settings.privacy ? EYE_OFF : EYE}</button>`;
+const privBtn = () => `<button class="icon-btn" data-act="priv" aria-label="${oculto() ? 'Mostrar cantidades' : 'Ocultar cantidades'}">${oculto() ? EYE_OFF : EYE}</button>`;
 const initials = s => (s || '?').replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ0-9 ]/g, '').split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '·';
+
+// Ocultar cantidades: lo tapa js/ocultar.js en un solo lugar, antes de que cada cambio se dibuje
+const PRIV = preferencia(localStorage, () => S?.settings?.privacy), oculto = () => !!(DEK && S?.setupDone && PRIV.lee());
+const OC = ocultador(document, { activo: oculto });
+addEventListener('storage', e => { if (e.key === PRIV.llave && DEK && S) { const v = PRIV.lee(); if (!!S.settings.privacy !== v) { S.settings.privacy = v; prevJSON = JSON.stringify(S); } if (v) OC.todo(); if ($('#sheetWrap').hidden) render(); else renderAfterSheet = true; } });
 
 let toastT, toastFn;
 function toast(msg, undo, edit) {
@@ -429,6 +435,15 @@ function toast(msg, undo, edit) {
   clearTimeout(toastT); toastT = setTimeout(() => { $('#toast').hidden = true; toastFn = null; }, undo ? 6000 : 2500);
 }
 $('#toastBtn').onclick = () => { if (toastFn) { toastFn(); toastFn = null; } $('#toast').hidden = true; };
+
+// Hojas de análisis: dicen cómo estás aunque se tapen los números. Con cantidades ocultas se abren solo si tú las muestras
+const RES = 'Oculto. Muestra las cantidades para verlo.';
+function analiza(title, html, mount, opts = {}) {
+  if (!oculto()) return openSheet(title, html, mount, opts);
+  openSheet('Oculto', `<p>${RES}</p><div class="btns"><button class="btn" id="ocv">Mostrar cantidades</button></div>`, sh => { $('#ocv', sh).onclick = () => { muestra(false); openSheet(title, html, mount, opts); }; }, { left: opts.left });
+}
+// Al ocultar tampoco queda a la vista el último aviso
+function muestra(v) { PRIV.pon(v); S.settings.privacy = v; if (v) { $('#toast').hidden = true; $('#toastMsg').textContent = ''; } rerender(); }
 
 let sheetClose = null;
 function openSheet(title, html, mount, opts = {}) {
@@ -458,7 +473,7 @@ addEventListener('hashchange', route);
 
 function render() {
   if (!DEK || !S) return showGate();
-  document.body.classList.toggle('priv', !!S.settings.privacy);
+  document.body.classList.toggle('priv', oculto());
   const setup = !S.setupDone;
   $('#tabs').hidden = setup; $('#fab').hidden = setup || tab === 'asistente';
   if (setup) return renderSetup();
@@ -471,7 +486,7 @@ function render() {
 function rerender() { save(); render(); }
 
 function bindCommon(root) {
-  $$('[data-act=priv]', root).forEach(b => b.onclick = () => { S.settings.privacy = !S.settings.privacy; rerender(); });
+  $$('[data-act=priv]', root).forEach(b => b.onclick = () => { muestra(!oculto()); });
   $$('[data-go]', root).forEach(b => b.onclick = () => go(b.dataset.go));
   $$('[data-tx]', root).forEach(b => b.onclick = () => txSheet(S.tx.find(t => t.id === b.dataset.tx)));
 }
@@ -518,8 +533,8 @@ function vHome() {
   ${REG.linea()}
   ${missing.length ? `<p class="note warn">Falta el saldo de ${missing.map(a => esc(a.name)).join(', ')}. Agrégalo en Movimientos → Cuentas para que este número sea exacto.</p>` : ''}
 
-  ${CX.inicio()}
-  ${AX.inicio(CX.hoy())}
+  <div data-res="Recomendaciones y avisos ocultos.">${CX.inicio()}
+  ${AX.inicio(CX.hoy())}</div>
   </div><div>
   <div class="sec"><h2>${esc(monthName(ym))} <button data-go="analisis">Análisis<span class="chev"></span></button></h2>
     <div class="stats">
@@ -528,13 +543,13 @@ function vHome() {
       <div><span class="lbl">Te queda</span><b class="${st.net < 0 ? 'neg' : ''}">${M(st.net)}</b></div>
       <div><span class="lbl">Ahorro</span><b>${st.rate == null ? '—' : Math.round(st.rate * 100) + '%'}</b></div>
     </div>
-    <p class="note">${firstMonth ? `Registros desde el ${esc(dShort(S.created))}: este mes está incompleto.` : expDelta == null ? '' : `Gastos ${Math.abs(expDelta) < 0.03 ? 'casi iguales a' : expDelta > 0 ? `${Math.round(expDelta * 100)}% arriba de` : `${Math.round(-expDelta * 100)}% abajo de`} lo que llevabas al día ${day} del mes pasado.`}
+    <p class="note" data-res>${firstMonth ? `Registros desde el ${esc(dShort(S.created))}: este mes está incompleto.` : expDelta == null ? '' : `Gastos ${Math.abs(expDelta) < 0.03 ? 'casi iguales a' : expDelta > 0 ? `${Math.round(expDelta * 100)}% arriba de` : `${Math.round(-expDelta * 100)}% abajo de`} lo que llevabas al día ${day} del mes pasado.`}
     ${proj.reliable && st.income ? ` Cierre estimado: gastos de ${M(proj.expense)}${proj.net < 0 ? `, <span class="neg">déficit de ${M(-proj.net)}</span>` : `, te quedarían ${M(proj.net)}`}.` : ''}</p>
   </div>
 
   <div class="sec"><h2>Capital patrimonial <button data-go="inv">Ver<span class="chev"></span></button></h2>
     <div class="mid">${M(p.value)}</div>
-    <p class="note" style="margin-top:6px">${C.huecos(S).length ? `Este mes ${M(contribM)} por aportaciones. Hay operaciones de inversión que no cuadran: hasta corregirlas no se sabe cuánto fue rendimiento.` : sinIni ? `Este mes ${M(contribM)} por aportaciones y ${SM(R.confirmedBetween(S, C.monthStart(ym), d).total)} ya cobrados por rendimientos. Cuánto cambió su valor no se sabe: falta el precio de ${esc(pStart.sinPrecio.join(', '))} al cierre del mes pasado.` : dChange === 0 && !contribM ? 'Sin cambios este mes.' : `${firstMonth ? `Empezaste con ${M(startM)}. ` : ''}Este mes ${SM(r2(dChange - startM))}: ${M(r2(contribM - startM))} por aportaciones y ${SM(retM)} por rendimientos.`}${p.estimated ? ' Incluye precios sin actualizar.' : ''}</p>
+    <p class="note" style="margin-top:6px" data-res>${C.huecos(S).length ? `Este mes ${M(contribM)} por aportaciones. Hay operaciones de inversión que no cuadran: hasta corregirlas no se sabe cuánto fue rendimiento.` : sinIni ? `Este mes ${M(contribM)} por aportaciones y ${SM(R.confirmedBetween(S, C.monthStart(ym), d).total)} ya cobrados por rendimientos. Cuánto cambió su valor no se sabe: falta el precio de ${esc(pStart.sinPrecio.join(', '))} al cierre del mes pasado.` : dChange === 0 && !contribM ? 'Sin cambios este mes.' : `${firstMonth ? `Empezaste con ${M(startM)}. ` : ''}Este mes ${SM(r2(dChange - startM))}: ${M(r2(contribM - startM))} por aportaciones y ${SM(retM)} por rendimientos.`}${p.estimated ? ' Incluye precios sin actualizar.' : ''}</p>
     ${series.length > 1 ? `<div class="chart" id="pchart"></div>` : `<p class="small" style="margin-top:8px">La gráfica aparecerá conforme pasen los meses.</p>`}
   </div>
 
@@ -542,7 +557,7 @@ function vHome() {
     <div class="kv"><span>Dinero cotidiano</span>${M(tot.cotidiano)}</div>
     <div class="kv"><span>Ahorro personal</span>${M(tot.ahorro)}</div>
     <div class="kv"><span>Capital patrimonial</span>${M(tot.patrimonio)}</div>
-    ${tot.deuda ? `<div class="kv"><span>Tarjetas por pagar</span>${M(-tot.deuda)}</div>` : ''}
+    ${tot.deuda || oculto() ? `<div class="kv"><span>Tarjetas por pagar</span>${M(-tot.deuda)}</div>` : ''}
     <div class="kv total"><span>Patrimonio neto</span>${M(tot.neto)}</div>
     ${tot.negocio ? `<details class="more"><summary>Vista consolidada con ${esc(bizName())}</summary><div class="kv"><span>${esc(bizName())} (lo que aportaste, a costo)</span>${M(tot.negocio)}</div><div class="kv total"><span>Patrimonio con ${esc(bizName())}</span>${M(tot.netoConNegocio)}</div><p class="small">El negocio se muestra a costo, no a valor de mercado, y nunca cuenta como dinero disponible.</p></details>` : ''}
   </div>
@@ -640,7 +655,7 @@ function movList() {
   const active = Object.keys(f).filter(k => f[k]).length;
   const chips = [['', 'Todo'], ['gasto', 'Gastos'], ['ingreso', 'Ingresos'], ['transfer', 'Transferencias']];
   return `${monthNav()}
-  <div class="field"><input type="search" id="q" placeholder="Buscar" value="${esc(f.q || '')}" aria-label="Buscar movimientos"></div>
+  <div class="field"><input type="search" id="q" data-pub placeholder="Buscar" value="${esc(f.q || '')}" aria-label="Buscar movimientos"></div>
   <div class="chips" style="margin-bottom:6px">${chips.map(([k, l]) => `<button class="chip" data-k="${k}" aria-pressed="${(f.kind || '') === k}">${l}</button>`).join('')}
   <select id="fcat" style="width:auto;min-height:36px;padding:6px 34px 6px 12px;border-radius:18px;font-size:15px" aria-label="Categoría"><option value="">Categoría</option>${catOps(expCats().concat(INCOME_CATS), f.cat)}</select></div>
   ${active > (f.kind ? 1 : 0) + (f.q ? 1 : 0) + (f.cat ? 1 : 0) ? `<p class="small">Filtro desde Análisis activo. <button class="link" id="clearF">Quitar filtros</button></p>` : ''}
@@ -708,13 +723,13 @@ function movAnalysis() {
   const max = cats[0]?.[1] || 1;
   const nec = st.need;
   const dis = st.expense - nec;
-  return `${monthNav()}
+  return `${monthNav()}<div data-res="Análisis oculto. Muestra las cantidades para verlo.">
   ${!cats.length ? `<div class="empty"><b>Sin gastos en ${esc(monthName(ui.ym).toLowerCase())}</b>Cuando registres gastos, aquí verás en qué se va tu dinero.</div>` : `
   <div class="stats"><div><span class="lbl">Gastos</span><b>${M(st.expense)}</b></div><div><span class="lbl">vs. mes anterior${isCur ? ' (mismo día)' : ''}</span><b>${prev.expense ? pctS((st.expense - prev.expense) / prev.expense) : '—'}</b></div>
   <div><span class="lbl">Necesarios</span><b>${M(nec)}</b></div><div><span class="lbl">Discrecionales</span><b>${M(dis)}</b></div></div>
   <div class="sec"><h2>Conclusiones</h2>${ins.length ? ins.map((x, i) => `<button class="rec" data-ins="${i}"><b>${esc(x.title)}</b><p>${esc(x.body)}</p></button>`).join('') : `<div class="ok"><b>Sin focos rojos</b>No detecto fugas importantes con los datos de este mes.</div>`}</div>
   <div class="sec"><h2>Por categoría</h2><div class="bars">${cats.map(([c, v]) => `<button class="bar ${(S.catClass[c] || 'd') === 'n' ? 'soft' : ''}" data-cat="${esc(c)}"><div class="t"><span>${esc(nombre(S, c))}</span><span>${M(v)} · ${Math.round(v / st.expense * 100)}%</span></div><div class="tr"><div class="f" style="width:${(v / max * 100).toFixed(1)}%"></div></div></button>`).join('')}</div>
-  <p class="small" style="margin-top:12px">Barras grises: gastos necesarios. Negras: discrecionales. Puedes cambiar la clase de cada categoría en Presupuesto.</p></div>`}`;
+  <p class="small" style="margin-top:12px">Barras grises: gastos necesarios. Negras: discrecionales. Puedes cambiar la clase de cada categoría en Presupuesto.</p></div>`}</div>`;
 }
 
 function movBudget() {
@@ -729,7 +744,7 @@ function movBudget() {
     <p class="small">${S.settings.savingsTarget ? `Se descuenta del disponible hasta que lo pases a tu ahorro o inversión. Este mes llevas ${M(st.saved + st.invested)}.` : 'Tras unas semanas de registros podré sugerirte una cantidad con base en tus hábitos. Por ahora es tu decisión.'}</p>
   </div>
   <div class="sec"><h2>Por categoría <button id="addB">Agregar</button></h2>
-    ${rows.length ? `<div class="bars">${rows.map(r => `<div class="bar ${r.over ? 'over' : ''}"><div class="t"><span>${esc(nombre(S, r.cat))}</span><span>${M(r.spent)} de ${M(r.budget)}</span></div><div class="tr"><div class="f" style="width:${Math.min(100, r.spent / r.budget * 100).toFixed(1)}%"></div><div class="mk" style="left:${(parseD(todayStr()).getDate() / C.daysInMonth(ym) * 100).toFixed(1)}%"></div></div><div class="small">${r.over ? `Te pasaste ${esc(fmt(-r.left))}` : `Quedan ${esc(fmt(r.left))}`}${r.pace > 1.15 && !r.over ? ' · vas más rápido de lo previsto' : ''} <button class="link" style="min-height:28px;padding:0" data-edb="${esc(r.cat)}">Editar</button></div></div>`).join('')}</div><p class="small" style="margin-top:10px">La rayita marca dónde deberías ir según el día del mes.</p>`
+    ${rows.length ? `<div class="bars">${rows.map(r => `<div class="bar ${r.over ? 'over' : ''}"><div class="t"><span>${esc(nombre(S, r.cat))}</span><span>${M(r.spent)} de ${M(r.budget)}</span></div><div class="tr"><div class="f" style="width:${Math.min(100, r.spent / r.budget * 100).toFixed(1)}%"></div><div class="mk" style="left:${(parseD(todayStr()).getDate() / C.daysInMonth(ym) * 100).toFixed(1)}%"></div></div><div class="small" data-res>${r.over ? `Te pasaste ${esc(fmt(-r.left))}` : `Quedan ${esc(fmt(r.left))}`}${r.pace > 1.15 && !r.over ? ' · vas más rápido de lo previsto' : ''} <button class="link" style="min-height:28px;padding:0" data-edb="${esc(r.cat)}">Editar</button></div></div>`).join('')}</div><p class="small" style="margin-top:10px">La rayita marca dónde deberías ir según el día del mes.</p>`
       : `<p class="note" style="margin-top:0">Sin presupuestos. Te sugiero empezar con 2 o 3 categorías donde sientas que se te va el dinero${without.length ? `, por ejemplo ${without.slice(0, 2).map(esc).join(' o ')}` : ''}.</p>`}
   </div>
   <div class="sec"><h2>Gastos e ingresos fijos <button id="addR">Agregar</button></h2>
@@ -815,7 +830,7 @@ function movAccounts() {
 function cardBlock(a) {
   const c = C.cardStatus(S, a.id), g = C.pagoTarjeta(S, a.id);
   if (!c.known) return `<p class="note warn">Agrega el día de corte y el día límite de pago para calcular tu pago para no generar intereses. Deuda total registrada: ${M(c.debt)}.</p>`;
-  return `<div class="sec" style="margin-top:4px"><h2 style="font-size:17px">Tu tarjeta</h2>
+  return `<div class="sec" style="margin-top:4px" data-res="Estado de la tarjeta oculto."><h2 style="font-size:17px">Tu tarjeta</h2>
     <div class="kv"><span>Deuda total hoy</span>${M(c.debt)}</div>
     <div class="kv"><span>Saldo al corte (${esc(dShort(c.cut))})</span>${M(c.atCut)}</div>
     <div class="kv"><span>Pagos y reembolsos desde el corte</span>${M(c.paid)}</div>
@@ -1185,7 +1200,7 @@ function vInv() {
   const splitAcc = S.accounts.find(a => a.type === 'inversion' && !a.archived && (C.balances(S)[a.id] || 0) > 0 && !h.some(x => x.acc === a.id && x.qty > 0) && C.liveTx(S).some(t => t.acc === a.id && t.kind === 'ajuste' && t.sub === 'inicial'));
   return `<div class="top"><span></span>${privBtn()}</div><h1 class="title">Inversiones</h1>
   <div class="lbl">Capital patrimonial</div><div class="big">${M(p.value)}</div>
-  ${W3.panel()}
+  <div data-res="Rendimientos y conclusiones ocultos.">${W3.panel()}</div>
   <div class="btns" style="margin-top:14px"><button class="btn sec2" data-dx="simular">Simular una decisión</button></div>
   ${C.huecos(S).length ? `<div class="sec" id="sinCuadrar"><h2>Operaciones que no cuadran</h2><p class="note warn">${p.sinCompra ? `Tu patrimonio incluye ${M(p.sinCompra)} de operaciones que no cuadran. No se cuentan como ganancia. ` : ''}Puede faltar una compra o un depósito, tener otra fecha, estar en otra casa de bolsa o repetirse la venta. Ábrela y corrígela: la app no cambia nada sola.</p><div class="list">${C.huecos(S).map(x => S.tx.find(t => t.id === x.id)).filter((t, i, l) => t && l.indexOf(t) === i).map(txLine).join('')}</div>${C.huecos(S).filter(x => x.tipo === 'repetida').map(x => `<button class="link" data-dos="${esc(x.id)}">Las dos ${x.kind === 'cambio' ? 'conversiones de dólares' : `ventas de ${esc(x.ticker)}`} del ${esc(dShort(x.date))} son distintas</button>`).join('')}</div>` : ''}
   ${p.histUnknown && !p.sinCompra ? `<p class="note warn" style="margin-top:10px">Rendimiento histórico desconocido: falta el capital que aportaste a ${esc(S.accounts.filter(a => a.capUnknown && a.block === 'patrimonio').map(a => a.name).join(', ') || 'alguna cuenta')}${Object.values(C.holdings(S)).some(x => x.costPending && x.qty) ? ' o el costo de alguna posición' : ''}. Lo puedes agregar después en la cuenta o la posición.</p>` : ''}
@@ -1516,15 +1531,15 @@ function reconSheet() {
   });
 }
 // ================= MOTOR DE RENDIMIENTOS =================
-const W3 = wealthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, txSheet, accSheet, acc, mark: (id, back) => DX.markSheet(id, back), mine: () => PX.mineSheet() });
-const DX = decisionsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, goPractice: () => GX.toleranceSheet() });
+const W3 = wealthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet: analiza, closeSheet, rerender, save, toast, txSheet, accSheet, acc, mark: (id, back) => DX.markSheet(id, back), mine: () => PX.mineSheet() });
+const DX = decisionsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet: analiza, closeSheet, rerender, save, toast, acc, goPractice: () => GX.toleranceSheet() });
 // Adónde lleva cada aviso: siempre a una pantalla que ya existe
 function abreAviso(ir) {
   if (ir?.paso) return CX.detalle(ir.paso); if (ir?.rec) { const r = ir.rec; if (r.quick) return txSheet(null, r.quick); if (r.filter) return go('mov', r.filter); return r.to ? go(r.to) : undefined; }
   ({ bandeja: REG.bandeja, choques: choquesSheet, dobles: AX.dobles, cierre: () => CX.open('cierre'), atajo: REG.trae, calendario: AX.calendario })[ir]?.();
 }
-const AX = avisosUI({ S: () => S, $, $$, esc, M, openSheet, closeSheet, rerender, save, toast, fecha: dShort, abre: abreAviso, comparte: shareFile, paso: () => CX.hoy() });
-const CX = growthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, fecha: dShort, abre: corrige, dev: () => { let d = localStorage.getItem('mf-dev-v1'); if (!d) { d = C.uid(); localStorage.setItem('mf-dev-v1', d); } return d; } });
+const AX = avisosUI({ S: () => S, $, $$, esc, M, openSheet: analiza, closeSheet, rerender, save, toast, fecha: dShort, abre: abreAviso, comparte: shareFile, paso: () => CX.hoy() });
+const CX = growthUI({ S: () => S, $, $$, esc, M, SM, num, openSheet: analiza, closeSheet, rerender, save, toast, fecha: dShort, abre: corrige, dev: () => { let d = localStorage.getItem('mf-dev-v1'); if (!d) { d = C.uid(); localStorage.setItem('mf-dev-v1', d); } return d; } });
 // Lleva al lugar donde se corrige un dato
 function corrige(f = {}) {
   const a = f.acc && acc(f.acc); if (a && ['saldo', 'conciliar', 'tasa', 'tarjeta'].includes(f.type)) return accSheet(a);
@@ -1532,8 +1547,8 @@ function corrige(f = {}) {
   if (f.type === 'capas') return DX.layersSheet(); if (f.type === 'tasa') return PX.mineSheet(); if (f.type === 'condiciones') return PX.cardsSheet(); if (['precio', 'dolar'].includes(f.type)) return priceSheet(); if (['isr', 'udi', 'inflacion'].includes(f.type)) return W3.paramSheet();
   if (f.type === 'ajuste' && a) return accSheet(a); if (f.type === 'revisar') { location.hash = 'inicio'; return render(); } if (['inversion', 'dividendo'].includes(f.type)) return go('inv'); if (['fondo', 'indispensable'].includes(f.type)) return DX.wizard(0); go('mov');
 }
-const GX = guideUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, goLimits: () => DX.wizard(0) });
-const PX = productsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet, closeSheet, rerender, save, toast, acc, accSheet, compareSheet: () => W3.compareSheet(), ratesSheet: () => W3.paramSheet(), cats: expCats });
+const GX = guideUI({ S: () => S, $, $$, esc, M, SM, num, openSheet: analiza, closeSheet, rerender, save, toast, goLimits: () => DX.wizard(0) });
+const PX = productsUI({ S: () => S, $, $$, esc, M, SM, num, openSheet: analiza, closeSheet, rerender, save, toast, acc, accSheet, compareSheet: () => W3.compareSheet(), ratesSheet: () => W3.paramSheet(), cats: expCats });
 
 // ================= PLAN =================
 function vPlan() {
@@ -1544,15 +1559,15 @@ function vPlan() {
   return `<div class="top"><span></span>${privBtn()}</div><h1 class="title">Plan</h1>
   <div class="sec" style="margin-top:0"><h2>¿Me lo puedo comprar?</h2>
     <div class="row2" style="grid-template-columns:minmax(0,1fr) auto"><input id="buyP" inputmode="decimal" placeholder="Precio, ej. 4500" aria-label="Precio"><button class="btn" id="buyGo" style="width:auto">Evaluar</button></div>
-    <div id="buyR"></div></div>
+    <div id="buyR" data-res=""></div></div>
 
   <div class="sec"><h2>Metas <button id="addG">Nueva</button></h2>
     <p class="lbl" style="margin-bottom:10px">Ahorro personal: ${M(tot.ahorro)} · sin asignar: ${M(free)}</p>
-    ${goals.length ? `<div class="bars">${goals.map(g => { const st = goalStatus(g); return `<button class="bar" data-goal="${esc(g.id)}" style="padding:6px 0"><div class="t"><span><b>${esc(g.name)}</b></span><span>${M(g.saved || 0)} de ${M(g.cost)}</span></div><div class="tr"><div class="f" style="width:${Math.min(100, (g.saved || 0) / g.cost * 100).toFixed(1)}%"></div><div class="mk" style="left:${(st.expected * 100).toFixed(1)}%"></div></div><div class="small">${esc(st.text)}</div></button>`; }).join('')}</div>`
+    ${goals.length ? `<div class="bars">${goals.map(g => { const st = goalStatus(g); return `<button class="bar" data-goal="${esc(g.id)}" style="padding:6px 0"><div class="t"><span><b>${esc(g.name)}</b></span><span>${M(g.saved || 0)} de ${M(g.cost)}</span></div><div class="tr"><div class="f" style="width:${Math.min(100, (g.saved || 0) / g.cost * 100).toFixed(1)}%"></div><div class="mk" style="left:${(st.expected * 100).toFixed(1)}%"></div></div><div class="small" data-res>${esc(st.text)}</div></button>`; }).join('')}</div>`
       : `<p class="note" style="margin-top:0">Crea metas como un viaje, un equipo o un fondo de emergencia. Te digo cuánto separar al mes y si vas a tiempo.</p>`}
   </div>
 
-  ${CX.section()}
+  <div data-res="Tu plan, tus límites y las recomendaciones están ocultos. Muestra las cantidades para verlos.">${CX.section()}
 
   ${GX.section()}
 
@@ -1560,7 +1575,7 @@ function vPlan() {
 
   ${W3.planSection()}
 
-  ${PX.section()}
+  ${PX.section()}</div>
 
   <div class="sec"><h2>Patrimonio neto</h2><p class="small">Todo lo tuyo menos tus deudas. El capital patrimonial es la parte que tienes para crecer.</p>
     <div class="kv"><span>Dinero cotidiano</span>${M(tot.cotidiano)}</div>
@@ -1675,7 +1690,7 @@ function vAsk() {
   const sugg = ['¿Cómo voy este mes?', '¿Cuánto puedo gastar este fin de semana?', '¿En qué se me está yendo el dinero?', '¿Me puedo comprar unos tenis de 4,500?', '¿Cómo van mis inversiones?'];
   return `<h1 class="title" style="margin-top:16px">Asistente</h1>
   <p class="lbl" style="margin-bottom:16px">Responde con tus números reales y registra movimientos. Funciona sin IA: no gasta nada.</p>
-  <div class="chat" id="chat">${ui.chat.map(m => m.me ? `<div class="msg me">${esc(m.text)}</div>` : `<div class="msg bot">${m.html}</div>`).join('') || `<div class="chips" style="flex-wrap:wrap">${sugg.map(s => `<button class="chip" data-s="${esc(s)}">${esc(s)}</button>`).join('')}</div>`}</div>
+  <div class="chat" id="chat">${ui.chat.map(m => m.me ? `<div class="msg me">${esc(m.text)}</div>` : `<div class="msg bot"${m.ve ? '' : ' data-res="Respuesta oculta. Muestra las cantidades para leerla."'}>${m.html}</div>`).join('') || `<div class="chips" style="flex-wrap:wrap">${sugg.map(s => `<button class="chip" data-s="${esc(s)}">${esc(s)}</button>`).join('')}</div>`}</div>
   <form class="composer" id="cf"><input id="ci" placeholder="Pregunta o escribe un gasto" autocomplete="off" enterkeyhint="send" aria-label="Mensaje"><button aria-label="Enviar"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></form>`;
 }
 function bAsk(v) {
@@ -1688,8 +1703,8 @@ function bAsk(v) {
       const p = parse(S, text);
       if (p.amt > 0 && !/\?/.test(text)) {
         const id = uid(); ui.pending ||= {}; ui.pending[id] = { text, p };
-        ui.chat.push({ html: `<b>¿Registro esto?</b>${esc(KIND_LABEL[p.kind])} de ${esc(fmt(p.amt))}${p.cat ? ' · ' + esc(p.cat) : ''}${p.acc ? ' · ' + esc(accName(p.acc)) : ''}${p.to ? ' → ' + esc(accName(p.to)) : ''}<div class="chips" style="margin-top:10px"><button class="chip" data-ok="${id}">Registrar</button><button class="chip" data-ed="${id}">Revisar</button></div>` });
-      } else ui.chat.push({ html: `<b>Esa pregunta necesita el asistente con IA</b>Por ahora puedo decirte cómo vas este mes, cuánto puedes gastar, en qué se te va el dinero, si te alcanza para una compra (con el precio) y cómo va tu capital. También registro movimientos como "gasté 350 en comida".` });
+        ui.chat.push({ ve: true, html: `<b>¿Registro esto?</b>${esc(KIND_LABEL[p.kind])} de ${esc(fmt(p.amt))}${p.cat ? ' · ' + esc(p.cat) : ''}${p.acc ? ' · ' + esc(accName(p.acc)) : ''}${p.to ? ' → ' + esc(accName(p.to)) : ''}<div class="chips" style="margin-top:10px"><button class="chip" data-ok="${id}">Registrar</button><button class="chip" data-ed="${id}">Revisar</button></div>` });
+      } else ui.chat.push({ ve: true, html: `<b>Esa pregunta necesita el asistente con IA</b>Por ahora puedo decirte cómo vas este mes, cuánto puedes gastar, en qué se te va el dinero, si te alcanza para una compra (con el precio) y cómo va tu capital. También registro movimientos como "gasté 350 en comida".` });
     }
     ui.chat = ui.chat.slice(-40);
     render(); setTimeout(() => { scrollTo(0, document.body.scrollHeight); $('#ci')?.focus(); }, 30);
@@ -1702,7 +1717,7 @@ function bAsk(v) {
     const errs = C.validateTx(S, x);
     if (errs.length) return txSheet(null, text);
     const t = C.addTx(S, x); if (x.kind === 'gasto') learn(S, text, x.cat, x.acc);
-    ui.chat.push({ html: `Listo, registrado. Te quedan ${esc(fmt(C.available(S).now))} disponibles.` });
+    ui.chat.push({ ve: true, html: `Listo, registrado. Te quedan ${esc(fmt(C.available(S).now))} disponibles.` });
     delete ui.pending[b.dataset.ok]; rerender(); toast('Guardado', () => { C.deleteTx(S, t.id); rerender(); });
   });
   $$('[data-ed]', v).forEach(b => b.onclick = () => txSheet(null, ui.pending[b.dataset.ed].text));
@@ -2089,12 +2104,12 @@ function restoreFlow(text) {
 }
 
 // ---- Bloqueo automático ----
+escudo(document, { tactil: () => matchMedia('(pointer:coarse)').matches });
 let lastAct = Date.now(), hiddenAt = 0;
 ['pointerdown', 'keydown', 'touchstart'].forEach(ev => addEventListener(ev, () => { lastAct = Date.now(); }, { passive: true, capture: true }));
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); document.body.classList.add('shield'); }
+  if (document.visibilityState === 'hidden') hiddenAt = Date.now();
   else {
-    document.body.classList.remove('shield');
     if (DEK && hiddenAt && Date.now() - hiddenAt >= (VAULT?.lockAfter ?? 1) * 60000) lock(true);
     hiddenAt = 0; lastAct = Date.now();
   }

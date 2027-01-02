@@ -37,7 +37,7 @@ export function registroUI(ctx) {
             <div class="rg-ops"><select id="rgc" aria-label="Moneda">${Object.entries(G.MONEDAS).map(([k, l]) => `<option value="${k}" ${b.cur === k ? 'selected' : ''}>${k === b.cur ? k : `${k} · ${l}`}</option>`).join('')}</select><label class="rg-fecha"><span id="rgfl">${b.date === hoy() ? `Hoy${b.hora ? ', ' + b.hora : ''}` : esc(fecha(b.date))}</span><input id="rgf" type="date" value="${esc(b.date)}" max="${C.addDays(hoy(), 366)}" aria-label="Fecha"></label></div>
             ${cur ? `<label class="field rg-tc"><span>Pesos por cada ${esc(b.cur)}${b.de && b.rate ? ` (el que usaste el ${esc(fecha(b.de))})` : ''}</span><input id="rgr" inputmode="decimal" value="${b.rate ?? ''}" placeholder="El que te cobró tu banco"></label><p class="small" id="rgp"></p>` : ''}
             <p class="err" id="rge"></p>
-            <div class="rg-pad">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'borra'].map(k => `<button data-n="${k}" aria-label="${k === 'borra' ? 'Borrar' : k === '.' ? 'Punto decimal' : k}">${k === 'borra' ? '⌫' : k}</button>`).join('')}</div>
+            <div class="rg-pad" data-pub>${['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'borra'].map(k => `<button data-n="${k}" aria-label="${k === 'borra' ? 'Borrar' : k === '.' ? 'Punto decimal' : k}">${k === 'borra' ? '⌫' : k}</button>`).join('')}</div>
             <button class="btn" id="rgs">Siguiente</button><button class="link rg-mas" id="rgo">Escribirlo con una frase, u otro tipo de movimiento</button>`;
           $$('[data-k]', rg).forEach(x => x.onclick = () => { b.kind = x.dataset.k; b.cat = b.acc = b.to = b.via = undefined; pinta(); });
           const pesos = () => { const e = $('#rgp', rg); if (e) e.textContent = b.rate > 0 && num(b.v) > 0 ? `Se registrarán ${plata(C.r2(num(b.v) * b.rate))} pesos. Si tu banco cobra otra cantidad, corrígela después.` : 'No supongo el tipo de cambio: escríbelo.'; };
@@ -62,7 +62,7 @@ export function registroUI(ctx) {
         $$('[data-ir]', rg).forEach(x => x.onclick = () => ir(+x.dataset.ir)); sh.scrollTop = 0;
       };
       const plataViva = q => { const [e, d] = q.v.split('.'); return plata(+e || 0, q.cur) + (d != null ? '.' + d : ''); };
-      const escribe = k => { b.v = G.tecla(b.v, k); const m = $('#rgm', rg); m.textContent = b.v ? plataViva(b) : plata(0, b.cur); m.classList.toggle('vacio', !b.v); $('#rge', rg).textContent = ''; b.pesos?.(); };
+      const escribe = k => { b.v = G.tecla(b.v, k); const m = $('#rgm', rg); m.dataset.pub = ''; m.textContent = b.v ? plataViva(b) : plata(0, b.cur); m.classList.toggle('vacio', !b.v); $('#rge', rg).textContent = ''; b.pesos?.(); };
       const sigue = () => { const e = $('#rge', rg); if (!(num(b.v) > 0)) return e.textContent = 'Escribe el monto.'; if (b.cur !== 'MXN' && !(b.rate > 0)) return e.textContent = 'Escribe a cuántos pesos te cobraron cada unidad.'; ir(2); };
       const teclado = e => { if (!rg.isConnected) return removeEventListener('keydown', teclado); if (paso !== 1 || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return; const k = e.key === 'Backspace' ? 'borra' : e.key === ',' ? '.' : e.key; if (/^(\d|\.|borra)$/.test(k)) { e.preventDefault(); escribe(k); } else if (e.key === 'Enter' && !document.activeElement?.matches('#sheet button:not([data-n])')) { e.preventDefault(); sigue(); } };
       addEventListener('keydown', teclado); pinta(); rg.focus({ preventScroll: true });
