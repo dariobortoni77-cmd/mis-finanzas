@@ -118,7 +118,7 @@ export function ajustes(s, { todos = false } = {}) {
 }
 const vivo = (s, id) => s.tx.find(t => t.id === id && t.prov != null && !(t.del && t.auto !== 0));
 // ¿Ese movimiento puede explicar ese ajuste?
-function sirve(s, p, t) { const v = efecto(t, p.acc), c = cuenta(s, p.acc)?.corte; if (!v) return 'Ese movimiento no mueve esta cuenta.'; if (t.date > p.date || t.date === p.date && HORA.test(t.hora || '') && HORA.test(p.hora || '') && t.hora > p.hora) return `Es posterior al ${p.date}: no puede explicar lo que ya faltaba ese día.`; if (c && dentro(t, p.acc, c) === true) return `Es anterior a tu saldo inicial del ${c.fecha}: ya estaba contado.`; return null; }
+export function sirve(s, p, t) { const v = efecto(t, p.acc), c = cuenta(s, p.acc)?.corte; if (!v) return 'Ese movimiento no mueve esta cuenta.'; if (t.date > p.date || t.date === p.date && HORA.test(t.hora || '') && HORA.test(p.hora || '') && t.hora > p.hora) return `Es posterior al ${p.date}: no puede explicar lo que ya faltaba ese día.`; if (c && dentro(t, p.acc, c) === true) return `Es anterior a tu saldo inicial del ${c.fecha}: ya estaba contado.`; return null; }
 const llave = t => hash([t.kind, t.sub || '', r2(t.amt), t.date, t.acc, t.to || '', t.ticker || ''].join('|')) + hash2(C.normTxt(t.cat || ''));
 // El movimiento real toma el lugar del ajuste, completo o en partes. Registrar lo mismo en dos dispositivos deja uno
 export function sustituye(s, dev, ajuste, movs, { confirmado = false, otro = false, deMas = false } = {}) {

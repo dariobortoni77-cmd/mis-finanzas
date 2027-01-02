@@ -30,7 +30,7 @@ const CAT_WORDS = [
 
 // Busca una cuenta por palabras en la frase
 const GENERIC_ACC_WORDS = new Set(['cuenta', 'tarjeta', 'de', 'del', 'la', 'el', 'los', 'las', 'mi', 'mis', 'tu', 'con', 'sin', 'para', 'por', 'una', 'uno', 'otra', 'otro', 'credito', 'debito', 'ahorro', 'efectivo', 'personal', 'inversion', 'casa', 'bolsa', 'banco', 'bancaria', 'propio']);
-function findAccount(s, text, prefer) {
+export function findAccount(s, text, prefer) {
   const accs = s.accounts.filter(a => !a.archived);
   const has = w => text.includes(w);
   const byType = (type, inst) => accs.find(a => a.type === type && (!inst || norm(a.inst || a.name).includes(inst)));

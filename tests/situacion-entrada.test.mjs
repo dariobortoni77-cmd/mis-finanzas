@@ -1,0 +1,86 @@
+// Bloque 4: registro unificado. Todo inventado.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as C from '../js/core.js';
+import * as P from '../js/pendientes.js';
+import * as I from '../js/situacion/inicio.js';
+import * as N from '../js/situacion/entrada.js';
+import * as Q from '../js/situacion/conciliar.js';
+import { historial, deshace } from '../js/situacion/cambios.js';
+import { alinea } from '../js/situacion/cortes.js';
+import { Dispositivo, sincroniza, azar, cp } from './apoyo/dispositivos.mjs';
+const H = C.todayStr(), d = n => C.addDays(H, -n), ok = r => { assert.deepEqual(r.errs, []); return r; }, si = { confirmado: true }, id = k => I.idCuenta({ clave: k });
+// Mar, ficticia: banco, apartado, tarjeta y casa de bolsa con 1,000 dólares que ya tenía
+function mar(corte = d(30)) { const s = C.emptyState(); ok(I.aplica(s, 'A', { tipoCambio: 18, fecha: corte, cuentas: [{ clave: 'ban', nombre: 'Banco Uno', tipo: 'banco', saldo: 50000 }, { clave: 'apa', nombre: 'Apartado', tipo: 'apartado', saldo: 9000 }, { clave: 'tar', nombre: 'Tarjeta Roja', tipo: 'tarjeta', saldo: 0, diaCorte: 10, diaPago: 28 }, { clave: 'cas', nombre: 'Casa Norte', tipo: 'casa', saldo: 2000, dolares: { monto: 1000, costoMxn: 17500 }, posiciones: [{ ticker: 'AAA', moneda: 'USD', titulos: 4, promedio: 50, precio: 55 }] }] }, si)); return s; }
+let n = 0; const e = (campos, x = {}) => ({ origen: 'formulario', ref: 'f' + ++n, campos: { fecha: d(2), ...campos }, ...x }), bal = (s, k) => C.balances(s)[id(k)], dls = s => C.usdCash(s, id('cas')), tit = (s, k) => C.heldAt(C.holdings(s), k, id('cas'))?.qty || 0, pon = (s, x, r = {}) => N.confirma(s, 'A', x, { ...si, respuestas: r });
+const compra = (x = {}) => ({ tipo: 'compra', cuenta: id('cas'), ticker: 'AAA', titulos: 2, precio: 100, moneda: 'USD', comision: 1, ...x }), pre = r => r.preguntas.map(p => p.id.split(':')[0]), falta = r => r.faltan.map(f => f.campo);
+
+test('El punto de partida es el que se confirmó', () => { const s = mar(); assert.deepEqual([bal(s, 'ban'), bal(s, 'cas'), dls(s), tit(s, 'AAA')], [50000, 2000, 1000, 4]); });
+test('Compra con dólares que ya estaban en la casa: solo bajan esos dólares', () => {
+  const s = mar(), x = e(compra()), r = N.normaliza(s, x); assert.equal(r.estado, 'listo'); assert.equal(r.txs.length, 1); assert.match(r.supuestos.join(), /dólares que ya tienes/); assert.deepEqual(r.efecto, [{ acc: id('cas'), nombre: 'Casa Norte', mxn: 0, usd: -201, titulos: { AAA: 2 } }]); ok(pon(s, x)); assert.deepEqual([bal(s, 'ban'), bal(s, 'cas'), dls(s), tit(s, 'AAA')], [50000, 2000, 799, 6]);
+  assert.equal(C.rangeStats(s, d(40), H).expense, 0, 'comprar no es gasto');
+});
+test('Compra pagada con una transferencia desde el banco: baja el banco una vez y los dólares quedan igual', () => {
+  const s = mar(), x = e(compra({ pago: 'cuenta', desde: id('ban') })); assert.deepEqual(falta(N.normaliza(s, x)), ['enviado'], 'no inventa el tipo de cambio'); const y = { ...x, campos: { ...x.campos, enviado: 3650 } }, r = ok(pon(s, y)); assert.equal(r.ids.length, 2); assert.deepEqual([bal(s, 'ban'), bal(s, 'cas'), dls(s), tit(s, 'AAA')], [46350, 2000, 1000, 6]); assert.equal(C.rangeStats(s, d(40), H).expense, 0); const [t, c] = r.ids.map(i => s.tx.find(t => t.id === i)); assert.equal(c.paga, t.id); assert.equal(t.usd, 201);
+  // Repetir la misma entrada no hace nada; deshacer quita las dos partes
+  const a = cp(s); assert.equal(pon(s, y).estado, 'ya'); assert.deepEqual(cp(s), a); ok(deshace(s, 'A', r.id)); assert.deepEqual([bal(s, 'ban'), dls(s), tit(s, 'AAA')], [50000, 1000, 4]); assert.equal(ok(pon(s, y)).ids.length, 2); assert.deepEqual([bal(s, 'ban'), dls(s), tit(s, 'AAA')], [46350, 1000, 6]);
+});
+test('Si la transferencia ya estaba registrada, se usa esa y no se descuenta otra vez', () => {
+  const s = mar(); ok(pon(s, e({ tipo: 'transferencia', monto: 3650, cuenta: id('ban'), destino: id('cas'), fecha: d(3) }))); assert.equal(bal(s, 'cas'), 5650); const x = e(compra({ titulos: 11, comision: 0, pago: 'cuenta', desde: id('ban'), enviado: 3650 })), r = N.normaliza(s, x); assert.deepEqual(pre(r), ['transferencia']); const t = r.preguntas[0].opciones[0];
+  // Llegó en pesos y hay que cambiarlo: falta decir cuántos dólares dieron
+  assert.deepEqual(falta(N.normaliza(s, x, { transferencia: t })), ['llegaron']); ok(pon(s, x, { transferencia: t, campos: { llegaron: 200 } })); assert.deepEqual([bal(s, 'ban'), bal(s, 'cas'), dls(s), tit(s, 'AAA')], [46350, 2000, 100, 15]);
+  // Con la que sí llegó en dólares
+  const q = mar(); C.addTx(q, { kind: 'transfer', sub: 'inversion', acc: id('ban'), to: id('cas'), amt: 3700, usd: 205, usdAt: 'to', date: d(3) }); const y = e(compra({ pago: 'cuenta', desde: id('ban') })), z = N.normaliza(q, y); ok(pon(q, y, { transferencia: z.preguntas[0].opciones[0] })); assert.deepEqual([bal(q, 'ban'), dls(q), tit(q, 'AAA')], [46300, 1004, 6]);
+  const w = e(compra({ titulos: 1, comision: 0, pago: 'cuenta', desde: id('ban'), enviado: 1800 })); ok(pon(q, w, { transferencia: 'otra' })); assert.equal(bal(q, 'ban'), 44500); assert.equal(dls(q), 1004);
+});
+test('Si el banco ya tenía ese dinero como gasto, se pregunta y se convierte en transferencia', () => { const s = mar(); const g = C.addTx(s, { kind: 'gasto', cat: 'Otros gastos', acc: id('ban'), amt: 3650, date: d(3), desc: 'SPEI' }), x = e(compra({ pago: 'cuenta', desde: id('ban'), enviado: 3650 })); assert.deepEqual(pre(N.normaliza(s, x)), ['gasto']); const r = ok(pon(s, x, { gasto: 'mismo' })); assert.equal(bal(s, 'ban'), 46350); assert.equal(C.rangeStats(s, d(40), H).expense, 0); ok(deshace(s, 'A', r.id)); assert.ok(C.liveTx(s).some(t => t.id === g.id)); assert.equal(bal(s, 'ban'), 46350); });
+test('Si no alcanza, pregunta de dónde salió; nunca deja dólares en negativo', () => { const s = mar(), x = e(compra({ titulos: 20 })); assert.deepEqual(pre(N.normaliza(s, x)), ['pago']); assert.match(pon(s, x, { pago: 'saldo' }).errs[0], /Falta un depósito/); const a = cp(s); assert.ok(pon(s, x).errs.length); assert.deepEqual(cp(s), a); ok(pon(s, x, { pago: 'cuenta', campos: { desde: id('ban'), enviado: 36000, llegaron: 2001 } })); assert.equal(dls(s), 1000); const y = e(compra({ titulos: 1, pago: 'pesos', enviado: 1900, llegaron: 105 })); ok(pon(s, y)); assert.deepEqual([bal(s, 'cas'), dls(s)], [100, 1004]); });
+test('Compra en pesos: con saldo de la casa o desde el banco', () => { const s = mar(); ok(pon(s, e(compra({ ticker: 'BBB', moneda: 'MXN', titulos: 5, precio: 100, comision: 2 })))); assert.equal(bal(s, 'cas'), 1498); ok(pon(s, e(compra({ ticker: 'BBB', moneda: 'MXN', titulos: 50, precio: 100, comision: 10, pago: 'cuenta', desde: id('ban') })))); assert.deepEqual([bal(s, 'ban'), bal(s, 'cas'), tit(s, 'BBB')], [44990, 1498, 55]); });
+test('Lo anterior al saldo que confirmaste no se cuenta dos veces', () => {
+  const s = mar(d(5)), x = e(compra({ fecha: d(8) })); assert.match(pon(s, x).errs[0], /Ya estaba contado/); ok(pon(s, e({ tipo: 'gasto', monto: 300, cuenta: id('ban'), categoria: 'Comida', fecha: d(9) }))); assert.equal(bal(s, 'ban'), 50000, 'el saldo que confirmaste manda'); const y = e({ tipo: 'gasto', monto: 200, cuenta: id('ban'), categoria: 'Comida', fecha: d(5) }); assert.deepEqual(pre(N.normaliza(s, y)), ['corte']); const k = 'corte:' + id('ban'); ok(pon(s, y, { [k]: 'no' })); assert.equal(bal(s, 'ban'), 49800); ok(pon(s, e({ ...y.campos, monto: 77 }), { [k]: 'si' })); assert.equal(bal(s, 'ban'), 49800);
+});
+test('Validación: fechas, montos, campos raros, posiciones previas y totales que no cuadran', () => {
+  const s = mar(), a = cp(s), no = (c, re, x = {}) => { const r = pon(s, e(c, x)); assert.match(r.errs.join(' '), re); assert.deepEqual(cp(s), a); }, g = { tipo: 'gasto', monto: 10, cuenta: id('ban'), categoria: 'Comida' };
+  no({ ...g, fecha: C.addDays(H, 1) }, /todavía no llega/); no({ ...g, fecha: '2026-02-31' }, /no existe/); no({ ...g, monto: -5 }, /Revisa el monto/); no({ ...g, monto: 'abc' }, /Revisa el monto/); no({ ...g, monto: 0 }, /Falta el monto/); no({ ...g, saldoNuevo: 1 }, /No se reconoce/); no({ ...g, cuenta: 'zzz' }, /No existe/); no({ tipo: 'posicion' }, /configuración inicial/); no(g, /No se sabe/, { origen: 'telepatía' }); no(g, /referencia/, { ref: null }); no({ ...g, moneda: 'USD' }, /tipo de cambio/); assert.ok(N.confirma(s, 'A', e(g)).errs[0].includes('confirmación'));
+  const t = e(compra({ monto: 201 })), r = N.normaliza(s, t); assert.deepEqual(r.preguntas[0].opciones, ['incluye_comision', 'precio', 'monto']); ok(pon(s, t, { total: 'incluye_comision' })); assert.equal(dls(s), 799);
+});
+test('Captura o comprobante: lo dudoso se confirma y no se guardan números de tarjeta ni correos', () => {
+  const s = mar(), tarjeta = ['4111', '1111', '1111', '1111'].join(' '), correo = ['alguien', 'ejemplo.test'].join('@'), x = e({ tipo: 'gasto', monto: 1280, cuenta: id('tar'), categoria: 'Comida', comercio: 'Fonda ' + tarjeta }, { origen: 'comprobante', dudosos: ['monto', 'desc'], texto: `Pagado con ${tarjeta} ${correo}` }); let r = N.normaliza(s, x); assert.deepEqual(r.preguntas.map(p => p.id), ['campo:monto']); assert.ok(pon(s, x).errs.length); ok(pon(s, x, { campos: { monto: 128 } })); assert.equal(bal(s, 'tar'), -128); const t = JSON.stringify(s); assert.ok(!t.includes(tarjeta) && !t.includes(correo)); assert.equal(s.tx.at(-1).ent.o, 'comprobante');
+});
+test('El mismo hecho por dos caminos se pregunta; "es el mismo" no lo registra otra vez', () => {
+  const s = mar(), c = { tipo: 'gasto', monto: 450, cuenta: id('ban'), categoria: 'Comida' }; ok(pon(s, e(c))); const x = e({ ...c, fecha: d(1) }, { origen: 'captura' }); assert.deepEqual(pre(N.normaliza(s, x)), ['duplicado']); const r = ok(pon(s, x, { duplicado: 'mismo' })); assert.equal(r.estado, 'ya'); assert.equal(bal(s, 'ban'), 49550); assert.equal(N.normaliza(s, x).estado, 'ya', 'se recuerda'); ok(pon(s, e({ ...c, fecha: d(1) }, { origen: 'captura' }), { duplicado: 'otro' })); assert.equal(bal(s, 'ban'), 49100); ok(pon(s, e(compra()))); assert.deepEqual(pre(N.normaliza(s, e(compra({ fecha: d(1) }), { origen: 'captura' }))), ['duplicado']);
+});
+test('Si puede ser lo que faltaba en un ajuste provisional, se pregunta y no cuenta doble', () => { const s = mar(), p = ok(Q.provisional(s, 'A', { acc: id('ban'), saldo: 49400, fecha: d(1) }, si)).ajuste, x = e({ tipo: 'gasto', monto: 600, cuenta: id('ban'), categoria: 'Ropa' }); assert.deepEqual(pre(N.normaliza(s, x)), ['ajuste']); ok(pon(s, x, { ['ajuste:' + p]: 'si' })); assert.equal(bal(s, 'ban'), 49400); assert.equal(Q.ajustes(s).length, 0); assert.equal(C.rangeStats(s, d(40), H).expense, 600); });
+test('Por revisar: no mueve saldos, no se pierde y se confirma una sola vez', () => {
+  const s = mar(), a = cp(C.balances(s)), x = e({ tipo: 'gasto', monto: 90, cuenta: id('ban') }, { origen: 'captura', texto: 'Farmacia' }), r = ok(N.guarda(s, 'A', x)); ok(N.guarda(s, 'A', x)); assert.deepEqual(cp(C.balances(s)), a); const l = N.enEspera(s); assert.equal(l.length, 1); assert.deepEqual(falta(l[0]), ['categoria']); ok(pon(s, l[0].entrada, { campos: { categoria: 'Salud' } })); assert.equal(N.enEspera(s).length, 0); assert.equal(bal(s, 'ban'), 49910); assert.ok(r.pendiente);
+  // Confirmarlo desde la lista que ya usa la app deja el mismo movimiento
+  const y = e({ tipo: 'gasto', monto: 60, cuenta: id('ban'), categoria: 'Comida' }); ok(N.guarda(s, 'A', y)); const p = P.pendientes(s).find(p => p.amt === 60); ok(P.confirma(s, p)); assert.equal(pon(s, y).estado, 'ya'); assert.equal(bal(s, 'ban'), 49850);
+});
+test('Estado de cuenta: mismo motor de siempre, vista previa, deshacer y repetirlo no duplica', () => {
+  const s = mar(); ok(pon(s, e(compra({ pago: 'cuenta', desde: id('ban'), enviado: 3650 })))); const st = { card: false, from: d(6), to: d(1), ini: 50000, fin: 46070, rows: [{ date: d(2), desc: 'SPEI ENVIADO CASA NORTE', v: -3650 }, { date: d(4), desc: 'FARMACIA SOL', v: -280 }], warns: [], checks: { dif: 0 } }, x = { origen: 'estado_cuenta', ref: 'arch-1', campos: { cuenta: id('ban'), estado: st } }, r = N.normaliza(s, x); assert.equal(r.estado, 'listo'); assert.equal(r.plan.same.length, 1, 'reconoce la transferencia de la compra'); assert.ok(pon(s, x).errs[0].includes('vista previa')); const o = ok(pon(s, x, { sello: r.sello })); assert.equal(bal(s, 'ban'), 46070); assert.equal(dls(s), 1000); const z = N.normaliza(s, x); assert.equal(z.plan.add.length, 0); ok(pon(s, x, { sello: z.sello })); assert.equal(bal(s, 'ban'), 46070); assert.match(pon(s, x, { sello: 'viejo' }).errs[0], /cambiaron|vista previa/); const h = historial(s, 'entrada').at(-1); ok(deshace(s, 'A', h.id)); ok(deshace(s, 'A', o.id)); assert.equal(bal(s, 'ban'), 46350);
+});
+test('Frases: separa títulos, precio, moneda y origen del dinero; lo que no se dijo se pregunta', () => {
+  const s = mar(), f = t => N.deTexto(s, t, { ref: t }), c = t => f(t).campos; let x = c('compré 2 VOO a 100 dólares con dólares que ya tenía'); assert.deepEqual([x.tipo, x.ticker, x.titulos, x.precio, x.moneda, x.pago], ['compra', 'VOO', 2, 100, 'USD', 'saldo']); x = c('compré 3 VOO en 1,500.50 dólares desde Banco Uno'); assert.deepEqual([x.titulos, x.monto, x.moneda, x.pago, x.desde], [3, 1500.5, 'USD', 'cuenta', id('ban')]);
+  x = c('compré 1 VOO en 90 dólares desde Banco Inexistente'); assert.deepEqual([x.pago, x.desde], ['cuenta', null], 'no supone que fue con tu saldo'); assert.deepEqual(N.deTexto(s, 'tacos 120 con Banco Uno').supuestos, []);
+  let r = N.normaliza(s, f('compré 2 VOO en 500')); assert.deepEqual(falta(r), ['moneda']); r = N.normaliza(s, f('compré VOO en 500 dólares')); assert.deepEqual(falta(r), ['titulos']); r = N.normaliza(s, f('tacos 120')); assert.match(r.supuestos.join(), /no dijiste la cuenta/); ok(pon(s, f('tacos 120 con Banco Uno'))); assert.equal(bal(s, 'ban'), 49880); ok(pon(s, f('compré 2 VOO a 100 dólares con dólares que ya tenía'))); assert.equal(dls(s), 800);
+});
+test('Dos dispositivos confirman la misma entrada sin internet: queda una; restaurar y repetir, también', () => {
+  const x = e(compra({ pago: 'cuenta', desde: id('ban'), enviado: 3650 })), s = mar(), A = new Dispositivo('A', s), B = new Dispositivo('B', s); ok(N.confirma(A.s, 'A', x, si)); ok(N.confirma(B.s, 'B', x, si)); sincroniza(A, B); assert.deepEqual([bal(A.s, 'ban'), dls(A.s), tit(A.s, 'AAA')], [46350, 1000, 6]); const copia = cp(A.s); ok(pon(A.s, e({ tipo: 'gasto', monto: 10, cuenta: id('ban'), categoria: 'Comida' }))); const R = new Dispositivo('C', copia); alinea(R.s); assert.equal(N.confirma(R.s, 'C', x, si).estado, 'ya'); sincroniza(A, R); assert.equal(bal(R.s, 'ban'), 46340);
+  C.deleteTx(R.s, N.normaliza(R.s, x).ids[1]); C.deleteTx(R.s, N.normaliza(R.s, x).ids[0]); assert.equal(N.confirma(R.s, 'C', x, si).estado, 'quitada', 'lo que borraste no revive solo');
+});
+test('Al azar: otra contabilidad, hecha aparte, llega a los mismos saldos', () => {
+  for (let k = 1; k <= 30; k++) {
+    const r = azar(k * 13), s = mar(), L = { ban: 5000000, cas: 200000, usd: 100000, AAA: 4, BBB: 0, gasto: 0 }, c = v => Math.round(v * 100), m = (a, b) => C.r2(a + r() * (b - a)); let hechas = 0;
+    for (let i = 0; i < 25; i++) {
+      const z = r(), fecha = d(Math.floor(r() * 25)), y = C.r2; let x;
+      if (z < .25) { const v = m(1, 400); x = e({ tipo: 'gasto', monto: v, cuenta: id('ban'), categoria: 'Comida', fecha }); if (pon(s, x, { duplicado: 'otro' }).errs.length) continue; L.ban -= c(v); L.gasto += c(v); }
+      else if (z < .45) { const q = 1 + Math.floor(r() * 3), p = m(5, 60), f = m(0, 2); x = e(compra({ titulos: q, precio: p, comision: f, fecha, pago: 'saldo' })); if (pon(s, x, { duplicado: 'otro' }).errs.length) continue; L.usd -= c(y(q * p)) + c(f); L.AAA += q; }
+      else if (z < .65) { const q = 1 + Math.floor(r() * 3), p = m(5, 60), env = m(200, 3000); x = e(compra({ titulos: q, precio: p, comision: 0, fecha, pago: 'cuenta', desde: id('ban'), enviado: env })); if (pon(s, x, { duplicado: 'otro', transferencia: 'otra', gasto: 'otro' }).errs.length) continue; L.ban -= c(env); L.AAA += q; }
+      else if (z < .8) { const q = 1 + Math.floor(r() * 4), p = m(5, 90); x = e(compra({ ticker: 'BBB', moneda: 'MXN', titulos: q, precio: p, comision: 1, fecha, pago: 'cuenta', desde: id('ban') })); if (pon(s, x, { duplicado: 'otro', transferencia: 'otra', gasto: 'otro' }).errs.length) continue; L.ban -= c(y(q * p)) + 100; L.BBB += q; }
+      else if (z < .9) { const v = m(1, 20); x = e({ tipo: 'dividendo', cuenta: id('cas'), ticker: 'AAA', moneda: 'USD', monto: v, comision: 0, fecha }); if (pon(s, x, { duplicado: 'otro' }).errs.length) continue; L.usd += c(v); }
+      else { const p = m(50, 300), u = m(3, 15); x = e({ tipo: 'cambio', cuenta: id('cas'), direccion: 'mxn2usd', monto: p, dolares: u, fecha }); if (pon(s, x, { duplicado: 'otro' }).errs.length) continue; L.cas -= c(p); L.usd += c(u); }
+      hechas++; if (r() < .3) assert.equal(pon(s, x).estado, 'ya');
+    }
+    assert.ok(hechas > 12, 'semilla ' + k + ': ' + hechas); assert.deepEqual([c(bal(s, 'ban')), c(bal(s, 'cas')), c(dls(s)), tit(s, 'AAA'), tit(s, 'BBB'), c(C.rangeStats(s, d(40), H).expense)], [L.ban, L.cas, L.usd, L.AAA, L.BBB, L.gasto], 'semilla ' + k);
+  }
+});
