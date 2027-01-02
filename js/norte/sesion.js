@@ -33,9 +33,15 @@ export function crea({ prefijo = 'norte-prueba/', donde, demo, ejemplo, avisa = 
   const ponCopia = b => { const l = copias(), nom = i => (i === 1 ? 'previa' : `previa-${i}`); let i = 1; while (caja.crudo(nom(i)) != null) i++; const k = nom(i); caja.pon(k, b); try { caja.pon('previas', [...l, { k, at: Date.now() }]); } catch (e) { caja.borra(k); throw e; } return k; };
   const quitaCopia = k => { const l = copias().filter(x => x.k !== k); caja.borra(k); if (l.length) caja.pon('previas', l); else caja.borra('previas'); };
   const leeCopia = async k => { const p = caja.lee(k); return p && protegido() ? V.decryptJSON(dek, p, 'previa') : p; };
-  // Lo que tenía «de» y la restauración de «gana» deja fuera. Un borrado total lo pediste tú: no deja copia
-  const perdidos = (de, gana) => { if ((gana.resetAt || 0) <= (de.resetAt || 0) || (gana.wealth?.cfg?.wiped?.v || 0) >= gana.resetAt) return []; const q = new Set(Y.merge(copia(de), gana).tx.map(x => x.id)); return C.liveTx(de).filter(x => !q.has(x.id)).map(x => x.id); };
-  const cubre = (c, l) => { if (!c?.tx) return false; const q = new Set(C.liveTx(c).map(x => x.id)); return l.every(id => q.has(id)); }, SINCOPIA = 'Se restauró un respaldo en otro lado, pero aquí no hay espacio para conservar tu copia de antes. No se aplicó.';
+  // Todo lo que escribes tú, con su contenido: no basta con contar movimientos, también se pierde un monto corregido, una cuenta o un presupuesto
+  const LISTAS = ['tx', 'accounts', 'recurring', 'goals', 'review'], RIQUEZA = ['refs', 'reserves', 'products', 'plans', 'limits', 'cards', 'insts'], SIN = /^(choque:|wiped$|inicio:(paso|terminado|respuestas)$)/;
+  function retrato(s) {
+    const m = new Map(), pon = (k, x) => { const { upd, ts, at, ...v } = x; m.set(k, x.del ? null : JSON.stringify(ordena(v))); }; for (const k of LISTAS) for (const x of s[k] || []) pon(`${k}|${x.id}`, x); for (const k of RIQUEZA) for (const x of s.wealth?.[k] || []) pon(`${k}|${x.id}`, x);
+    for (const [k, v] of Object.entries(s.budgets || {})) m.set(`budgets|${k}`, String(v)); for (const k of s.customCats || []) m.set(`cat|${JSON.stringify(k)}`, '1'); for (const [k, x] of Object.entries(s.wealth?.cfg || {})) if (!SIN.test(k) && x.v != null) m.set(`cfg|${k}`, JSON.stringify(ordena(x.v))); return m;
+  }
+  // Lo que tenía «de» y la restauración de «gana» quita o cambia. Un borrado total lo pediste tú: no deja copia
+  const perdidos = (de, gana) => { if ((gana.resetAt || 0) <= (de.resetAt || 0) || (gana.wealth?.cfg?.wiped?.v || 0) >= gana.resetAt) return []; const q = retrato(Y.merge(copia(de), gana)); return [...retrato(de)].filter(([k, v]) => v != null && q.get(k) !== null && q.get(k) !== v); };
+  const cubre = (c, l) => { if (!c?.tx) return false; const q = retrato(c); return l.every(([k, v]) => q.get(k) === v); }, SINCOPIA = 'Se restauró un respaldo en otro lado, pero aquí no hay espacio para conservar tu copia de antes. No se aplicó.';
   const anotaCopia = (b, n) => { try { ponCopia(b); caja.pon('pref-restaurado', { n, at: Date.now() }); } catch (e) { throw Object.assign(new Error(SINCOPIA), { code: 'copia' }); } };
   function cuidaClaro(de, gana) { const l = perdidos(de, gana); if (l.length && !copias().some(x => cubre(caja.lee(x.k), l))) anotaCopia(copia(de), l.length); }
   async function cuida(de, gana) {

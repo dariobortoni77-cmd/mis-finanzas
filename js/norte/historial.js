@@ -10,5 +10,5 @@ export function movimientos(s, { busca = '', max = 60 } = {}) {
 }
 // El punto de partida se deshace desde su propia pantalla, no desde una lista
 export const cambios = (s, { acc = null, max = 60 } = {}) => traza(s, acc, max).map(x => ({ id: x.id, at: x.at, texto: x.texto, deshecho: x.deshecho, puede: x.puede && !(acc ? ['foto_inicial'] : ['foto_inicial', 'inicio']).includes(x.accion) }));
-export const deshace = (s, dev, id) => quita(s, dev, id);
+export const deshace = (s, dev, id, { confirmado = false } = {}) => (confirmado ? quita(s, dev, id) : { errs: ['Falta tu confirmación.'] });
 export function responde(s, pregunta) { const no = { title: 'No supe responder eso.' }; try { const r = answer(s, pregunta) || no; return { titulo: r.title, lineas: r.lines || [] }; } catch (e) { return { titulo: no.title, lineas: [] }; } }
