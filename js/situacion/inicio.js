@@ -35,7 +35,7 @@ export function revisa(s, { asOf = todayStr() } = {}) {
     if (a.type === 'credito' && !a.prestamo && !(a.cutDay && a.payDay)) faltan.push('Faltan el día de corte y el de pago.');
     for (const p of h.filter(p => p.acc === a.id && p.costPending)) faltan.push(`No se sabe cuánto costó ${p.ticker === C.CASH_USD ? 'ese efectivo en dólares, en pesos' : p.ticker}.`);
     for (const x of a.porConfirmar || []) faltan.push(x.porque);
-    return { acc: a.id, nombre: a.name, tipo: a.type, negocio: C.delNegocio(a), saldo: r2(bal[a.id] || 0), desde: dia, corte: a.corte || null, movimientos: mov.length, primero: mov.map(t => t.date).sort()[0] || null, ultimo: mov.map(t => t.date).sort().at(-1) || null, antes, confirmado: rep ? { fecha: rep.date, saldo: rep.amt, dif: rep.dif } : null, faltan };
+    return { acc: a.id, nombre: a.name, tipo: a.type, negocio: C.delNegocio(a), saldo: r2(bal[a.id] || 0), desde: dia, corte: a.corte || null, historial: a.historial || null, movimientos: mov.length, primero: mov.map(t => t.date).sort()[0] || null, ultimo: mov.map(t => t.date).sort().at(-1) || null, antes, confirmado: rep ? { fecha: rep.date, saldo: rep.amt, dif: rep.dif } : null, faltan };
   });
   return { modo: live.length || cuentas.length ? 'existente' : 'nuevo', cuentas, posiciones: h.map(p => ({ acc: p.acc, ticker: p.ticker, titulos: p.qty, costo: p.costPending ? null : p.cost, costoUSD: p.usd.any && p.usd.costKnown ? r2(p.usd.cost) : null })), recurrentes: s.recurring.filter(r => r.active && !r.del).length, duplicados: parecidos(s), huecos: C.huecos(s, asOf), foto: inicial(s) };
 }
@@ -59,7 +59,8 @@ function posicion(a, x, c, tc, fuera, avisos, pregunta, errs) {
   if (!t.cost && !t.valIni) return no(`De ${tk} falta el precio de hoy con el tipo de cambio, o lo que te costó en pesos.`);
   if (!t.cost) avisos.push(`${tk}: no se sabe cuántos pesos costó. Su ganancia en pesos se cuenta desde el ${c.fecha}.`); return t;
 }
-const VACIO = { cuentas: [], recurrentes: [], compromisos: [] };
+const VACIO = { cuentas: [], recurrentes: [], compromisos: [], reservas: [], metas: [] };
+export const HISTORIAL = { completo: 'Tengo todo el historial', parcial: 'Solo una parte', no: 'No lo tengo por ahora' };
 // Trabaja sobre q (una copia). Devuelve lo que se haría, las dudas y los errores
 function arma(q, p0, resp) {
   const p = { ...VACIO, ...p0 }, errs = [], preguntas = [], avisos = [], filas = [], diferencias = [], usadas = new Set(), hoy = todayStr(), tc = num(p.tipoCambio), at = C.now();
@@ -80,6 +81,7 @@ function arma(q, p0, resp) {
       if (x.propio === 'negocio') { a.block = 'negocio'; if (a.type === 'credito' && x.paga !== 'yo') a.paga = 'negocio'; }
       if (x.tipo === 'prestamo') a.prestamo = true; for (const [k, v] of [['cutDay', x.diaCorte], ['payDay', x.diaPago], ['rate', x.tasa], ['limit', x.limite]]) if (pos(v)) a[k] = +v; if (a.rate) a.rateDate = DIA(x.fecha) ? x.fecha : hoy; q.accounts.push(a);
     } else if (a.del) { errs.push(`${a.name}: la quitaste. Recupérala antes de confirmarla.`); continue; }
+    if (x.historial != null) { if (!(x.historial in HISTORIAL)) { errs.push(`${nombre || a.name}: elige si tienes su historial.`); continue; } a.historial = x.historial; }
     const c = { fecha: x.fecha || p.fecha || hoy, hora: x.hora || null, fuente: x.fuente || 'Lo escribiste tú', at }; if (!DIA(c.fecha) || c.fecha > hoy) { errs.push(`${a.name}: la fecha del saldo no es válida.`); continue; } if (c.hora && !HORA.test(c.hora)) { errs.push(`${a.name}: la hora no es válida.`); continue; }
     if (c.fecha === hoy && c.hora && c.hora > C.pad(new Date().getHours()) + ':' + C.pad(new Date().getMinutes())) { errs.push(`${a.name}: la hora todavía no llega.`); continue; }
     const deuda = a.type === 'credito', raw = num(x.saldo), saldo = raw == null ? null : r2(deuda ? -raw : raw), mov = C.liveTx(q).filter(t => t.acc === id || t.to === id), viejo = mov.some(t => t.kind === 'posicion' || t.kind === 'ajuste' && ['inicial', 'inicial_rend'].includes(t.sub)) || !!a.corte, fila = { acc: id, nombre: a.name, nueva, corte: c, saldo };
@@ -133,12 +135,38 @@ function arma(q, p0, resp) {
     const id = clave('pago-', m.clave || ''); if ((q.wealth?.plans || []).some(y => y.id === id)) { filas.push({ compromiso: id, nombre: m.nombre, estado: 'ya_estaba' }); continue; }
     const r = m.clave ? K.savePlan(q, { kind: 'compromiso', name: m.nombre, amt: num(m.monto), date: m.fecha, acc: de(m.cuenta) }) : { errs: ['falta su identificador.'] }; if (r.errs.length) { errs.push(`${m.nombre || 'Un pago'}: ${r.errs[0]}`); continue; } r.plan.id = id; filas.push({ compromiso: id, nombre: m.nombre, estado: 'nuevo' });
   }
+  for (const m of p.metas) {
+    const id = clave('meta-', m.clave || ''); if (q.goals.some(y => y.id === id)) { filas.push({ meta: id, nombre: m.nombre, estado: 'ya_estaba' }); continue; } const costo = num(m.costo), ap = num(m.apartado) || 0, nom = String(m.nombre || '').trim();
+    if (!m.clave || !nom || !(costo > 0) || !DIA(m.fecha)) { errs.push(`${nom || 'Una meta'}: falta el nombre, cuánto cuesta o para cuándo.`); continue; } if (ap < 0) { errs.push(`${nom}: lo apartado no puede ser negativo.`); continue; } q.goals.push({ id, name: nom.slice(0, 60), cost: r2(costo), date: m.fecha, saved: r2(ap), created: hoy, upd: at }); filas.push({ meta: id, nombre: nom, estado: 'nuevo' });
+  }
+  for (const m of p.reservas) {
+    const id = clave('reserva-', m.clave || ''), que = m.tipo === 'oportunidad' ? 'Listo para invertir' : 'Fondo de emergencia'; if ((q.wealth?.plans || []).some(y => y.id === id)) { filas.push({ reserva: id, nombre: que, estado: 'ya_estaba' }); continue; }
+    const r = m.clave && ['emergencia', 'oportunidad'].includes(m.tipo) ? K.savePlan(q, { kind: m.tipo, amt: num(m.monto), acc: de(m.cuenta) }) : { errs: ['elige para qué es.'] }; if (r.errs.length) { errs.push(`${que}: ${r.errs[0]}`); continue; } r.plan.id = id; filas.push({ reserva: id, nombre: que, estado: 'nuevo' });
+  }
+  if (p.reservas.length || p.metas.length) errs.push(...sobran(q));
   return { errs, preguntas, avisos, filas, diferencias };
+}
+// Apartar es ponerle nombre a dinero que ya tienes, no agregar otro. Lo apartado en una cuenta no puede pasar de lo que hay en ella
+function sobran(q) {
+  const b = C.balances(q), out = [], en = {}; for (const r of K.plans(q)) if (r.acc && r.kind !== 'compromiso') en[r.acc] = r2((en[r.acc] || 0) + r.amt); for (const [acc, v] of Object.entries(en)) { const a = cuenta(q, acc), hay = Math.max(0, b[acc] || 0); if (!a.needsBal && v > hay + .004) out.push(`En ${a.name} hay ${hay} y quieres apartar ${v}.`); }
+  const ah = q.accounts.filter(a => !a.del && !a.archived && a.block === 'ahorro'), hay = sum(ah, a => Math.max(0, b[a.id] || 0) - (en[a.id] || 0)), m = sum(q.goals.filter(g => !g.del), g => g.saved); if (m > hay + .004 && !ah.some(a => a.needsBal)) out.push(`Tus metas dicen que ya apartaste ${m}, y en tus cuentas de ahorro quedan ${Math.max(0, hay)} sin otro destino.`); return out;
 }
 export function prepara(s, p, respuestas = {}) { const q = structuredClone(s), r = arma(q, p, respuestas); return { ...r, listo: !r.errs.length && !r.preguntas.length, foto: fotografia(q) }; }
 export function aplica(s, dev, p, { confirmado = false, respuestas = {} } = {}) {
   if (!confirmado) return { errs: ['Falta tu confirmación.'] }; const v = prepara(s, p, respuestas); if (v.errs.length) return v; if (v.preguntas.length) return { ...v, errs: ['Hay preguntas sin contestar.'] };
   return opera(s, dev, { accion: 'inicio', porque: 'Registraste tu situación inicial', datos: (q, r) => ({ filas: r.filas, avisos: r.avisos, diferencias: r.diferencias }) }, q => { const r = arma(q, p, respuestas); if (r.filas.some(f => ['nueva', 'nuevo', 'incompleta'].includes(f.estado))) q.setupDone = true; q.settings.defaultAcc ||= q.accounts.find(a => !a.del && a.type === 'debito' && a.block === 'cotidiano')?.id || null; return r; });
+}
+// Lo que no sabías al empezar. No mueve el saldo ni el punto de partida
+//   { acc } con { diaCorte, diaPago, limite, tasa, capital, historial } · { tx } de una posición inicial con { costo, costoMxn }
+export function completa(s, dev, { acc, tx }, x, { confirmado = false } = {}) {
+  if (!confirmado) return { errs: ['Falta tu confirmación.'] }; const DIAS = { diaCorte: 'cutDay', diaPago: 'payDay', limite: 'limit', tasa: 'rate' }, raro = Object.keys(x).filter(k => !(tx ? ['costo', 'costoMxn'] : [...Object.keys(DIAS), 'capital', 'historial']).includes(k)); if (raro.length) return { errs: [`No se reconoce: ${raro.join(', ')}.`] }; const a = cuenta(s, acc), t = tx && C.liveTx(s).find(t => t.id === tx && t.kind === 'posicion'); if (tx ? !t : !a || a.del) return { errs: ['Eso ya no existe.'] };
+  return opera(s, dev, { accion: 'completa', porque: `Completaste un dato de ${t ? t.ticker : a.name}`, datos: { acc: t ? t.acc : acc, campos: Object.keys(x) } }, q => {
+    if (t) { const c = {}, usd = t.cur === 'USD'; if (x.costo != null) { if (!pos(x.costo)) return { errs: ['Escribe cuánto te costó.'] }; c[usd ? 'costUSD' : 'cost'] = r2(+x.costo); } if (x.costoMxn != null) { if (!usd || !pos(x.costoMxn)) return { errs: ['Revisa cuántos pesos te costó.'] }; c.cost = r2(+x.costoMxn); } const e = C.validateTx(q, { ...t, ...c }); if (e.length) return { errs: e }; C.updateTx(q, tx, c); return {}; }
+    const b = cuenta(q, acc); for (const [k, v] of Object.entries(x)) {
+      if (k === 'historial') { if (!(v in HISTORIAL)) return { errs: ['Elige si tienes su historial.'] }; b.historial = v; continue; } if (k === 'capital') { const c = num(v); if (!b.corte || c == null || c < 0 || c > b.corte.base) return { errs: ['Lo que aportaste no puede ser mayor que el saldo inicial.'] }; b.corte = { ...b.corte, cap: r2(c) }; b.capKnown = true; delete b.capUnknown; continue; }
+      if (!pos(v) || /^dia/.test(k) && !(Number.isInteger(+v) && +v <= 31)) return { errs: ['Revisa ese dato.'] }; b[DIAS[k]] = +v; if (k === 'tasa') b.rateDate = todayStr();
+    } b.upd = C.now(); return {};
+  });
 }
 // Corregir un corte equivocado (otro saldo, fecha u hora). Lo anterior queda en el diario
 export function corrigeCorte(s, dev, acc, x, motivo = '') {
