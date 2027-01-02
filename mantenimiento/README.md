@@ -12,7 +12,7 @@ Sin red, sin IA, sin dependencias y con datos inventados. La app no carga nada d
 
 Regla: lo que falta se pregunta. Solo se suponen la fecha de hoy y la única casa de bolsa, y salen en `supuse`. Una palabra desconocida cerca de un monto, fecha o cuenta también se pregunta.
 
-Los casos de conciliación son reservados y no están aquí hasta después del examen. Huellas SHA-256:
+Los casos de conciliación están en `conciliacion/`, publicados después del examen. Huellas SHA-256:
 `casos.mjs` 94708991691303f894f9834c8ef66f3060f5bb9dcf834559b5cc1952cef20982 · `referencia.mjs` 553c96c79ec6b043c297172667fbbbbcc7c57b9d9fec0f6dbfcca8bd529f8bf3
 
 Pruebas: `node --test mantenimiento/*.test.mjs`
