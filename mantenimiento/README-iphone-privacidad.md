@@ -29,7 +29,7 @@ Solo datos inventados. Nada de esto programa avisos, usa red ni toca un teléfon
 | `BASE=… node privacidad/ids-y-confirmar.mjs` | Identificadores repetidos y acciones que mueven dinero sin confirmar. Desde bbeb144 |
 | `BASE=… node privacidad/importa-grande.mjs 1500` | Importación grande en dos dispositivos. Desde bbeb144 |
 
-En 5f2460a, `sesion-fijas.mjs` falla solo en tres casos de la copia previa a una restauración (6, 7 y 8).
+En 5f2460a, `sesion-fijas.mjs` falla solo en tres casos de la copia previa a una restauración (6, 7 y 8). En abea470 esos tres pasan; fallan solo el 12 y el 13: una corrección o una cuenta sin subir en otro teléfono se pierden sin copia ni aviso.
 
 Hasta 593c59d el recordatorio revisa el historial completo por cada renglón; un año simulado avisando a diario no termina en diez minutos. Usa `AVISO_CADA=90` o una versión corregida.
 
