@@ -12,7 +12,7 @@ import * as T from '../tarjetas.js';
 import * as X from '../cierre-datos.js';
 import { hash, hash2 } from '../dobles.js';
 import { opera, historial } from './cambios.js';
-import { HORA, saldoAl, efecto, cuenta, dentro, partes, corregido } from './cortes.js';
+import { HORA, saldoAl, efecto, cuenta, dentro, partes, corregido, claveSust, sirveDe } from './cortes.js';
 const { r2, todayStr, addDays, diffDays } = C, num = v => (v === '' || v == null || !isFinite(+v) ? null : +v), cents = v => Math.round(v * 100), sum = (l, f) => r2(l.reduce((a, x) => a + f(x), 0)), r8 = n => +n.toFixed(8);
 const DIA = d => /^\d{4}-\d\d-\d\d$/.test(d || '') && C.ymd(C.parseD(d)) === d, $ = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('es-MX', { maximumFractionDigits: 2 });
 export const CATEGORIAS = { faltante: 'Movimiento que falta', cargo_pendiente: 'Cargo que tu banco aún no aplica', transferencia: 'Transferencia entre tus cuentas', pago_tarjeta: 'Pago de tarjeta', interes: 'Intereses', comision: 'Comisión', dividendo: 'Dividendo', conversion: 'Cambio de moneda', corte: 'Diferencia de fecha u hora', duplicado: 'Posible duplicado', provisional: 'Ajuste provisional', error: 'Error al registrar' };
@@ -105,50 +105,58 @@ export function abiertas(s, { asOf = todayStr() } = {}) {
 }
 
 // ---------- Ajuste provisional ----------
+const ATRAS = 60; // días hacia atrás en que se busca lo que faltaba
 export const idProvisional = (acc, fecha, hora) => `prov-${acc}-${fecha}${hora ? 'T' + hora.replace(':', '') : ''}`;
 export function provisional(s, dev, x, { confirmado = false, nota = '' } = {}) {
   if (!confirmado) return { errs: ['Falta tu confirmación.'] }; const r = compara(s, x); if (r.errs.length) return r; const f = r.filas.find(f => f.que === 'efectivo'), otras = r.filas.filter(f => f.que !== 'efectivo' && f.dif); if (!f?.dif) return { ...r, errs: [otras.length ? 'Los títulos y los dólares no se ajustan: la diferencia queda visible hasta que registres la operación.' : 'Ya cuadra: no hace falta un ajuste.'] };
   let id = idProvisional(r.acc, r.fecha, r.hora), n = 2; const b = id; while (s.tx.some(t => t.id === id)) id = `${b}-${n++}`;
-  const o = opera(s, dev, { accion: 'provisional', porque: `Ajuste provisional de ${$(f.dif)} en ${r.nombre}: falta saber qué fue`, datos: { ...resumen(r), nota: nota || null } }, q => { C.addTx(q, { id, kind: 'ajuste', sub: 'conciliacion', acc: r.acc, amt: f.dif, prov: f.dif, auto: f.dif, date: r.fecha, ...(r.hora ? { hora: r.hora } : {}), desc: 'Ajuste provisional: falta saber qué fue', ...(nota ? { nota } : {}) }); return { ajuste: id, errs: guardaEn(q, x, r) }; }); return { ...r, ...o };
+  const o = opera(s, dev, { accion: 'provisional', porque: `Ajuste provisional de ${$(f.dif)} en ${r.nombre}: falta saber qué fue`, datos: { ...resumen(r), nota: nota || null } }, q => { C.addTx(q, { id, kind: 'ajuste', sub: 'conciliacion', acc: r.acc, amt: f.dif, prov: f.dif, auto: f.dif, conoce: C.liveTx(q).filter(t => t.date <= r.fecha && diffDays(t.date, r.fecha) <= ATRAS && efecto(t, r.acc)).map(t => t.id), date: r.fecha, ...(r.hora ? { hora: r.hora } : {}), desc: 'Ajuste provisional: falta saber qué fue', ...(nota ? { nota } : {}) }); return { ajuste: id, errs: guardaEn(q, x, r) }; }); return { ...r, ...o };
 }
 // Cada ajuste: cuánto faltaba, cuánto ya se explicó y cuánto queda. "excedido": se explicó de más, casi siempre por un duplicado
 export function ajustes(s, { todos = false } = {}) {
   return s.tx.filter(t => t.prov != null && (todos || !t.del || t.auto === 0)).map(p => { const l = partes(s, p), ex = r2(sum(l, x => x.v) + corregido(p)), resta = r2(p.prov - ex), quitado = !!p.del && p.auto !== 0; return { id: p.id, acc: p.acc, fecha: p.date, faltaba: p.prov, explicado: ex, resta: quitado ? 0 : resta, partes: l.map(x => ({ tx: x.t.id, v: x.v, fecha: x.t.date, desc: name(x.t) })), excedido: !quitado && !!resta && Math.sign(resta) !== Math.sign(p.prov), quitado, nota: p.nota || null }; }).filter(x => todos || x.resta);
 }
 const vivo = (s, id) => s.tx.find(t => t.id === id && t.prov != null && !(t.del && t.auto !== 0));
-// ¿Ese movimiento puede explicar ese ajuste?
-export function sirve(s, p, t) { const v = efecto(t, p.acc), c = cuenta(s, p.acc)?.corte; if (!v) return 'Ese movimiento no mueve esta cuenta.'; if (t.date > p.date || t.date === p.date && HORA.test(t.hora || '') && HORA.test(p.hora || '') && t.hora > p.hora) return `Es posterior al ${p.date}: no puede explicar lo que ya faltaba ese día.`; if (c && dentro(t, p.acc, c) === true) return `Es anterior a tu saldo inicial del ${c.fecha}: ya estaba contado.`; return null; }
 const llave = t => hash([t.kind, t.sub || '', r2(t.amt), t.date, t.acc, t.to || '', t.ticker || ''].join('|')) + hash2(C.normTxt(t.cat || ''));
 // El movimiento real toma el lugar del ajuste, completo o en partes. Registrar lo mismo en dos dispositivos deja uno
 export function sustituye(s, dev, ajuste, movs, { confirmado = false, otro = false, deMas = false } = {}) {
   if (!confirmado) return { errs: ['Falta tu confirmación.'] }; const p = vivo(s, ajuste); if (!p) return { errs: ['Ese ajuste ya no existe.'] }; const l = [movs].flat(); if (!l.length) return { errs: ['Falta el movimiento real.'] };
   return opera(s, dev, { accion: 'sustituye', porque: `Ya se sabe qué fue: ${l.map(name).join(', ')}`, datos: { ajuste, acc: p.acc } }, q => {
     const errs = [], ids = []; for (const m of l) {
-      const t = { ...m, amt: r2(m.amt) }, no = sirve(q, p, t); if (no) { errs.push(no); continue; } const e = C.validateTx(q, t); if (e.length) { errs.push(...e); continue; }
+      const t = { ...m, amt: r2(m.amt) }, no = sirveDe(q, p, t); if (no) { errs.push(no); continue; } const e = C.validateTx(q, t); if (e.length) { errs.push(...e); continue; }
       const ya = C.liveTx(q).find(z => !ids.includes(z.id) && C.isDuplicate({ tx: [z] }, t)); if (ya && !otro) { errs.push(`Ya hay uno igual el ${ya.date}. Si es ese, lígalo al ajuste en vez de registrarlo otra vez.`); continue; }
-      let id = `sus-${hash(ajuste)}-${llave(t)}`, n = 2; const b = id; while (q.tx.some(z => z.id === id)) id = `${b}-${n++}`; C.addTx(q, { ...t, id, sust: ajuste }); ids.push(id);
+      let id = `sus-${hash(ajuste)}-${llave(t)}`, n = 2; const b = id; while (q.tx.some(z => z.id === id)) id = `${b}-${n++}`; C.addTx(q, { ...t, id, [claveSust(p.acc)]: ajuste }); ids.push(id);
     }
     const x = ajustes(q, { todos: true }).find(y => y.id === ajuste); if (!errs.length && x.excedido && !deMas) errs.push(`Explica más de lo que faltaba: sobran ${$(-x.resta)}.`); return { errs, ids, resta: x.resta };
   });
 }
 // Ya lo habías registrado por separado: se liga para que no cuente además del ajuste
 export function vincula(s, dev, ajuste, tx, { confirmado = false, deMas = false } = {}) {
-  if (!confirmado) return { errs: ['Falta tu confirmación.'] }; const p = vivo(s, ajuste), t = C.liveTx(s).find(t => t.id === tx); if (!p || !t) return { errs: ['Ese ajuste o ese movimiento ya no existe.'] }; if (t.sust) return { errs: ['Ese movimiento ya explica un ajuste.'] }; const no = t.prov != null || t.kind === 'ajuste' ? 'Un ajuste no explica a otro.' : sirve(s, p, t); if (no) return { errs: [no] };
-  return opera(s, dev, { accion: 'vincula', porque: `${name(t)} era lo que faltaba`, datos: { ajuste, tx, acc: p.acc } }, q => { C.updateTx(q, tx, { sust: ajuste }); const x = ajustes(q, { todos: true }).find(y => y.id === ajuste); return { errs: x.excedido && !deMas ? [`Explica más de lo que faltaba: sobran ${$(-x.resta)}.`] : [], resta: x.resta }; });
+  if (!confirmado) return { errs: ['Falta tu confirmación.'] }; const p = vivo(s, ajuste), t = C.liveTx(s).find(t => t.id === tx); if (!p || !t) return { errs: ['Ese ajuste o ese movimiento ya no existe.'] }; if (t[claveSust(p.acc)]) return { errs: ['Ese movimiento ya explica un ajuste de esta cuenta.'] }; const no = t.prov != null || t.kind === 'ajuste' ? 'Un ajuste no explica a otro.' : sirveDe(s, p, t); if (no) return { errs: [no] };
+  return opera(s, dev, { accion: 'vincula', porque: `${name(t)} era lo que faltaba`, datos: { ajuste, tx, acc: p.acc } }, q => { C.updateTx(q, tx, { [claveSust(p.acc)]: ajuste }); const x = ajustes(q, { todos: true }).find(y => y.id === ajuste); return { errs: x.excedido && !deMas ? [`Explica más de lo que faltaba: sobran ${$(-x.resta)}.`] : [], resta: x.resta }; });
 }
-// Movimientos que registraste después y que podrían ser lo que faltaba. Solo pregunta
+// Movimientos que el ajuste no conocía y que son de antes: los registraste después, o estaban en otro dispositivo. Solo pregunta.
+// Puede ser mayor o de signo contrario: un ajuste de +300 puede esconder un ingreso de 700 y un gasto de 400
+export const desconocido = (p, t) => (p.conoce ? !p.conoce.includes(t.id) : (t.ts || 0) > (p.ts || 0));
+export const explicaDeMas = (a, v) => Math.sign(v) !== Math.sign(a.resta) || Math.abs(v) > Math.abs(a.resta) + .004;
 export function sugiere(s) {
-  const out = []; for (const a of ajustes(s)) { const p = s.tx.find(t => t.id === a.id); for (const t of C.liveTx(s)) { if (t.sust || t.kind === 'ajuste' || (t.ts || 0) <= (p.ts || 0) || diffDays(t.date, p.date) > 60 || sirve(s, p, t)) continue; const v = efecto(t, p.acc); if (Math.sign(v) === Math.sign(a.resta) && Math.abs(v) <= Math.abs(a.resta) + .004) out.push({ ajuste: a.id, tx: t.id, v, exacto: cents(v) === cents(a.resta), texto: `${name(t)} (${$(v)}) se registró después del ajuste. ¿Era lo que faltaba?` }); } }
-  return out.sort((x, y) => y.exacto - x.exacto);
+  const out = []; for (const a of ajustes(s)) { const p = s.tx.find(t => t.id === a.id); for (const t of C.liveTx(s)) { if (t[claveSust(p.acc)] || t.kind === 'ajuste' || t.noSust?.includes(a.id) || !desconocido(p, t) || diffDays(t.date, p.date) > ATRAS || sirveDe(s, p, t)) continue; const v = efecto(t, p.acc), deMas = explicaDeMas(a, v); out.push({ ajuste: a.id, tx: t.id, v, exacto: cents(v) === cents(a.resta), deMas, queda: r2(a.resta - v), texto: `${name(t)} (${$(v)}) no estaba cuando hiciste el ajuste. ¿Era parte de lo que faltaba?${deMas ? ` Quedarían ${$(r2(a.resta - v))} por explicar.` : ''}` }); } }
+  return out.sort((x, y) => y.exacto - x.exacto || x.deMas - y.deMas);
+}
+
+// «No, es aparte»: no se vuelve a preguntar por ese par
+export function noEra(s, dev, ajuste, tx, { confirmado = false } = {}) {
+  if (!confirmado) return { errs: ['Falta tu confirmación.'] }; const p = vivo(s, ajuste), t = C.liveTx(s).find(t => t.id === tx); if (!p || !t) return { errs: ['Ese ajuste o ese movimiento ya no existe.'] }; if (t[claveSust(p.acc)] === ajuste) return { errs: ['Ese movimiento explica el ajuste. Deshaz eso primero.'] };
+  return opera(s, dev, { accion: 'no_era', porque: `${name(t)} es aparte del ajuste`, datos: { ajuste, tx, acc: p.acc } }, q => { C.updateTx(q, tx, { noSust: [...new Set([...(t.noSust || []), ajuste])] }); return {}; });
 }
 
 // ---------- Corregir y quitar ----------
 // ajuste: si esa corrección explica un ajuste provisional, el ajuste se reduce en lo mismo y el saldo no se mueve
 function arregla(s, dev, tx, accion, motivo, ajuste, f) {
-  const t = C.liveTx(s).find(t => t.id === tx), p = ajuste ? vivo(s, ajuste) : null; if (!t) return { errs: ['Ese movimiento no existe.'] }; if (!String(motivo || '').trim()) return { errs: ['Escribe por qué lo cambias.'] }; if (ajuste && !p) return { errs: ['Ese ajuste ya no existe.'] }; if (t.auto != null) return { errs: ['Ese monto lo calcula Norte. Corrige el saldo inicial o explica el ajuste.'] }; if (p && t.sust) return { errs: ['Ese movimiento ya explica un ajuste: corrígelo sin ligarlo otra vez.'] }; if (p) { const no = sirve(s, p, { ...t, acc: t.acc }); if (no && efecto(t, p.acc)) return { errs: [no] }; }
+  const t = C.liveTx(s).find(t => t.id === tx), p = ajuste ? vivo(s, ajuste) : null; if (!t) return { errs: ['Ese movimiento no existe.'] }; if (!String(motivo || '').trim()) return { errs: ['Escribe por qué lo cambias.'] }; if (ajuste && !p) return { errs: ['Ese ajuste ya no existe.'] }; if (t.auto != null) return { errs: ['Ese monto lo calcula Norte. Corrige el saldo inicial o explica el ajuste.'] }; if (p && t[claveSust(p.acc)]) return { errs: ['Ese movimiento ya explica un ajuste: corrígelo sin ligarlo otra vez.'] }; if (p) { const no = sirveDe(s, p, { ...t, acc: t.acc }); if (no && efecto(t, p.acc)) return { errs: [no] }; }
   return opera(s, dev, { accion, porque: motivo.trim(), datos: { tx, acc: t.acc, ajuste: ajuste || null } }, q => { const e = f(q, t); if (e?.length) return { errs: e }; if (p) { const n = C.liveTx(q).find(z => z.id === tx), d = r2((n ? efecto(n, p.acc) : 0) - efecto(t, p.acc)); if (!d) return { errs: ['Esa corrección no cambia la cuenta del ajuste.'] }; C.updateTx(q, p.id, { ['corr:' + tx]: r2((p['corr:' + tx] || 0) + d) }); } return {}; });
 }
-export const corrige = (s, dev, tx, cambio, { confirmado = false, motivo = '', ajuste = null } = {}) => (!confirmado ? { errs: ['Falta tu confirmación.'] } : arregla(s, dev, tx, 'corrige', motivo, ajuste, (q, t) => { const { id, ts, hist, prov, auto, sust, ...c } = cambio, e = C.validateTx(q, { ...t, ...c }); if (e.length) return e; C.updateTx(q, tx, c); }));
+export const corrige = (s, dev, tx, cambio, { confirmado = false, motivo = '', ajuste = null } = {}) => (!confirmado ? { errs: ['Falta tu confirmación.'] } : arregla(s, dev, tx, 'corrige', motivo, ajuste, (q, t) => { const c = Object.fromEntries(Object.entries(cambio).filter(([k]) => !['id', 'ts', 'hist', 'prov', 'auto', 'sab', 'conoce', 'noSust'].includes(k) && !/^(sust|corr):/.test(k))), e = C.validateTx(q, { ...t, ...c }); if (e.length) return e; C.updateTx(q, tx, c); }));
 export const quita = (s, dev, tx, { confirmado = false, motivo = '', ajuste = null } = {}) => (!confirmado ? { errs: ['Falta tu confirmación.'] } : arregla(s, dev, tx, 'quita', motivo, ajuste, q => { const e = C.alBorrar(q, tx); if (e.length) return e; C.deleteTx(q, tx); }));
 // Todo lo que pasó con una cuenta, en orden
 export const deCuenta = (s, acc) => historial(s).filter(e => e.datos?.acc === acc || e.cambios.some(c => c.l === 'tx' && s.tx.some(t => t.id === c.id && (t.acc === acc || t.to === acc))));

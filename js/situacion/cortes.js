@@ -5,7 +5,7 @@
 // Lo mismo con un ajuste provisional: su monto siempre es "lo que faltaba" menos lo que ya se explicó.
 //
 // Todo se recalcula a partir de los movimientos (alinea), así que da igual el orden, el dispositivo o si borras algo con la app de siempre.
-// Datos que usa: cuenta.corte = { fecha, hora, base, cap, fuente, at }; en un movimiento: enCorte { cuenta: sí/no }, prov (lo que faltaba), sust (qué ajuste explica), corr:<mov> (lo que una corrección ya explicó), auto (lo último que puso Norte).
+// Datos que usa: cuenta.corte = { fecha, hora, base, cap, fuente, at }; en un movimiento: enCorte { cuenta: sí/no }, prov (lo que faltaba), sust:<cuenta> (qué ajuste de esa cuenta explica; una transferencia puede explicar uno en cada lado), corr:<mov> (lo que una corrección ya explicó), auto (lo último que puso Norte).
 import * as C from '../core.js';
 const { r2 } = C, sum = (l, f) => r2(l.reduce((a, x) => a + f(x), 0));
 export const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -36,6 +36,7 @@ function pon(s, id, nuevo, amt, out, porque) {
   if (!amt) { C.updateTx(s, id, { auto: 0 }); C.deleteTx(s, id); } else { C.updateTx(s, id, { amt, auto: amt, date: nuevo.date }); if (t.del) C.restoreTx(s, id); }
   out.cambios.push({ tx: id, de, a: amt, porque });
 }
+export const claveSust = acc => 'sust:' + acc;
 export const corregido = p => sum(Object.entries(p).filter(([k]) => k.startsWith('corr:')), ([, v]) => v || 0);
 // Recalcula saldos iniciales y ajustes provisionales. Llamarlo dos veces no cambia nada más. Hay que llamarlo después de sincronizar, restaurar o importar
 export function alinea(s) {
@@ -43,7 +44,7 @@ export function alinea(s) {
   for (const a of s.accounts) {
     const c = a.corte; if (!c || !isFinite(c.base)) continue;
     // Un ajuste provisional y los movimientos que lo explican suman siempre lo que faltaba: cuentan una vez, con la fecha del ajuste
-    const ya = a.del ? [] : [...C.liveTx(s).filter(t => !propio(t) && !manda.has(t.id) && !manda.has(t.sust)).map(t => ({ t, v: efecto(t, a.id) })), ...[...manda.values()].filter(p => p.acc === a.id).map(p => ({ t: p, v: r2(p.prov - corregido(p)) }))].filter(x => x.v && dentro(x.t, a.id, c) === true);
+    const ya = a.del ? [] : [...C.liveTx(s).filter(t => !propio(t) && !manda.has(t.id) && !manda.has(t[claveSust(a.id)])).map(t => ({ t, v: efecto(t, a.id) })), ...[...manda.values()].filter(p => p.acc === a.id).map(p => ({ t: p, v: r2(p.prov - corregido(p)) }))].filter(x => x.v && dentro(x.t, a.id, c) === true);
     const gana = x => x.t.kind === 'rendimiento' || x.t.kind === 'ajuste' && ['isr', 'comision_cta'].includes(x.t.sub), sabe = c.cap != null, porque = ya.length ? `Ya incluía ${ya.length} ${ya.length === 1 ? 'movimiento anterior' : 'movimientos anteriores'} al corte` : 'Saldo que confirmaste';
     pon(s, idInicial(a.id), { kind: 'ajuste', sub: 'inicial', acc: a.id, date: c.fecha, desc: sabe ? 'Saldo inicial (capital)' : 'Saldo inicial' }, a.del ? 0 : (sabe ? c.cap : c.base) - sum(ya.filter(x => !sabe || !gana(x)), x => x.v), out, porque);
     pon(s, idRend(a.id), { kind: 'ajuste', sub: 'inicial_rend', acc: a.id, date: c.fecha, desc: 'Rendimientos acumulados antes de usar la app' }, a.del || !sabe ? 0 : c.base - c.cap - sum(ya.filter(gana), x => x.v), out, porque);
@@ -52,7 +53,12 @@ export function alinea(s) {
   return out;
 }
 // Los movimientos reales que ya explican un ajuste provisional
-export const partes = (s, p) => C.liveTx(s).filter(t => t.sust === p.id).map(t => ({ t, v: efecto(t, p.acc) }));
+export const partes = (s, p) => C.liveTx(s).filter(t => t[claveSust(p.acc)] === p.id).map(t => ({ t, v: efecto(t, p.acc) }));
+// ¿Ese movimiento puede explicar ese ajuste? Devuelve por qué no, o null
+export function sirveDe(s, p, t) {
+  const v = efecto(t, p.acc), c = cuenta(s, p.acc)?.corte; if (!v) return 'Ese movimiento no mueve esta cuenta.'; if (t.date > p.date || t.date === p.date && HORA.test(t.hora || '') && HORA.test(p.hora || '') && t.hora > p.hora) return `Es posterior al ${p.date}: no puede explicar lo que ya faltaba ese día.`;
+  if (c && dentro(t, p.acc, c) === true) return `Es anterior a tu saldo inicial del ${c.fecha}: ya estaba contado.`; return null;
+}
 // Operaciones que la app de siempre dejó registrar dentro de un corte y que Norte no puede compensar solo: títulos y dólares
 export function dobles(s) {
   const out = []; for (const a of s.accounts) if (a.corte && !a.del) for (const t of C.liveTx(s)) {

@@ -32,7 +32,7 @@ export const statements = (s, acc) => Object.entries(s.wealth?.cfg || {}).filter
 // Algo que agregas después con una fecha anterior sí cuenta: cambia lo que ya habías confirmado
 export function atCheck(s, acc, rep) {
   const v = C.balances(s, rep.date)[acc] || 0; if (!(rep.ok && rep.at)) return r2(v);
-  return r2(v - C.liveTx(s).filter(t => t.date === rep.date && (t.ts || 0) > rep.at && !t.sust /* explica un ajuste que ya estaba: no es nuevo */).reduce((x, t) => x + C.txEffects(t).filter(e => e[0] === acc).reduce((y, e) => y + e[1], 0), 0));
+  return r2(v - C.liveTx(s).filter(t => t.date === rep.date && (t.ts || 0) > rep.at && !t['sust:' + acc] /* explica un ajuste que ya estaba: no es nuevo */).reduce((x, t) => x + C.txEffects(t).filter(e => e[0] === acc).reduce((y, e) => y + e[1], 0), 0));
 }
 
 // Ajustes que se hicieron para que el saldo cuadrara
