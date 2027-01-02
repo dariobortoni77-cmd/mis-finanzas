@@ -12,7 +12,7 @@ import * as T from '../tarjetas.js';
 import * as X from '../cierre-datos.js';
 import { hash, hash2 } from '../dobles.js';
 import { opera, historial } from './cambios.js';
-import { HORA, saldoAl, efecto, cuenta, dentro, partes } from './cortes.js';
+import { HORA, saldoAl, efecto, cuenta, dentro, partes, corregido } from './cortes.js';
 const { r2, todayStr, addDays, diffDays } = C, num = v => (v === '' || v == null || !isFinite(+v) ? null : +v), cents = v => Math.round(v * 100), sum = (l, f) => r2(l.reduce((a, x) => a + f(x), 0)), r8 = n => +n.toFixed(8);
 const DIA = d => /^\d{4}-\d\d-\d\d$/.test(d || '') && C.ymd(C.parseD(d)) === d, $ = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('es-MX', { maximumFractionDigits: 2 });
 export const CATEGORIAS = { faltante: 'Movimiento que falta', cargo_pendiente: 'Cargo que tu banco aún no aplica', transferencia: 'Transferencia entre tus cuentas', pago_tarjeta: 'Pago de tarjeta', interes: 'Intereses', comision: 'Comisión', dividendo: 'Dividendo', conversion: 'Cambio de moneda', corte: 'Diferencia de fecha u hora', duplicado: 'Posible duplicado', provisional: 'Ajuste provisional', error: 'Error al registrar' };
@@ -112,7 +112,6 @@ export function provisional(s, dev, x, { confirmado = false, nota = '' } = {}) {
   const o = opera(s, dev, { accion: 'provisional', porque: `Ajuste provisional de ${$(f.dif)} en ${r.nombre}: falta saber qué fue`, datos: { ...resumen(r), nota: nota || null } }, q => { C.addTx(q, { id, kind: 'ajuste', sub: 'conciliacion', acc: r.acc, amt: f.dif, prov: f.dif, auto: f.dif, date: r.fecha, ...(r.hora ? { hora: r.hora } : {}), desc: 'Ajuste provisional: falta saber qué fue', ...(nota ? { nota } : {}) }); return { ajuste: id, errs: guardaEn(q, x, r) }; }); return { ...r, ...o };
 }
 // Cada ajuste: cuánto faltaba, cuánto ya se explicó y cuánto queda. "excedido": se explicó de más, casi siempre por un duplicado
-const corregido = p => sum(Object.entries(p).filter(([k]) => k.startsWith('corr:')), ([, v]) => v);
 export function ajustes(s, { todos = false } = {}) {
   return s.tx.filter(t => t.prov != null && (todos || !t.del || t.auto === 0)).map(p => { const l = partes(s, p), ex = r2(sum(l, x => x.v) + corregido(p)), resta = r2(p.prov - ex), quitado = !!p.del && p.auto !== 0; return { id: p.id, acc: p.acc, fecha: p.date, faltaba: p.prov, explicado: ex, resta: quitado ? 0 : resta, partes: l.map(x => ({ tx: x.t.id, v: x.v, fecha: x.t.date, desc: name(x.t) })), excedido: !quitado && !!resta && Math.sign(resta) !== Math.sign(p.prov), quitado, nota: p.nota || null }; }).filter(x => todos || x.resta);
 }

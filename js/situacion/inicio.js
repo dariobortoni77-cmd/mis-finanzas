@@ -142,7 +142,7 @@ export function aplica(s, dev, p, { confirmado = false, respuestas = {} } = {}) 
 }
 // Corregir un corte equivocado (otro saldo, fecha u hora). Lo anterior queda en el diario
 export function corrigeCorte(s, dev, acc, x, motivo = '') {
-  const a = cuenta(s, acc); if (!a?.corte) return { errs: ['Esa cuenta no tiene un corte inicial que corregir.'] }; const n = { ...a.corte, ...x, at: C.now() }; n.base = num(n.base); if (n.base == null || !DIA(n.fecha) || n.fecha > todayStr() || n.hora && !HORA.test(n.hora)) return { errs: ['Revisa el saldo, la fecha y la hora.'] };
+  const a = cuenta(s, acc); if (!a?.corte) return { errs: ['Esa cuenta no tiene un corte inicial que corregir.'] }; const mal = Object.keys(x).filter(k => !['fecha', 'hora', 'base', 'cap', 'fuente'].includes(k)); if (mal.length) return { errs: [`No se reconoce: ${mal.join(', ')}.`] }; const n = { ...a.corte, ...x, at: C.now() }; n.base = num(n.base); if (n.base == null || !DIA(n.fecha) || n.fecha > todayStr() || n.hora && !HORA.test(n.hora)) return { errs: ['Revisa el saldo, la fecha y la hora.'] };
   if (n.cap != null && (n.cap < 0 || n.cap > n.base)) return { errs: ['Lo que aportaste no puede ser mayor que el saldo.'] }; if (n.fecha !== a.corte.fecha && C.liveTx(s).some(t => t.kind === 'posicion' && t.acc === acc)) return { errs: ['Esa cuenta tiene títulos del mismo corte. Corrige primero sus posiciones.'] };
   return opera(s, dev, { accion: 'corrige_corte', porque: motivo || `Corregiste el saldo inicial de ${a.name}` }, q => { cuenta(q, acc).corte = n; });
 }
