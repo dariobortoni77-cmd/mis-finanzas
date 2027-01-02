@@ -470,6 +470,7 @@ export function patrimony(s, asOf = todayStr()) {
 export function occurrences(r, from, to) {
   const out = [];
   if (!r.active) return out;
+  if (r.end && r.end < to) to = r.end; // un pago que se acaba (los de un préstamo)
   const start = r.start && r.start > from ? r.start : from;
   if (start > to) return out;
   if (r.freq === 'weekly') {
