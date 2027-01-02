@@ -133,6 +133,8 @@ export function crea({ prefijo = 'norte-prueba/', donde, demo, ejemplo, avisa = 
     cambiaModo(m) { if (!M.MODOS[m]) return true; if (ses.demo && m !== 'demo') ses.termina(); let bien = true; try { if (m === 'demo') demoCaja.pon('activo', true); else caja.pon('oculto', m === 'oculto'); } catch (e) { bien = false; } const era = ses.demo; modo = m; if (era === (m === 'demo')) return bien;
       // Tus datos abiertos esperan en memoria mientras ves la demostración, sin mezclarse: al volver no se pide otra vez la contraseña
       if (!era) { mia = dek ? { ses, base, visto } : null; toma(true); return bien; } const w = mia; mia = null; if (w && dek) { ses = w.ses; base = w.base; visto = w.visto; const t = caja.crudo('estado'); if (t !== visto) llega(prefijo + 'estado', t); programa(300); } else { toma(false); if (cerrada()) reemplaza(C.emptyState()); } return bien; },
-    recordado
+    recordado,
+    // Un solo cálculo por dibujo, aunque varias partes de la pantalla pidan lo mismo
+    dibuja: f => C.enUnDibujo(S(), f)
   };
 }

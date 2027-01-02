@@ -1,16 +1,13 @@
 // Sesión, guardado, modos y dibujo. Ninguna pantalla escribe en el almacenamiento: todo pasa por guarda().
-import * as C from '../../../js/core.js';
 import { crea } from '../../../js/norte/sesion.js';
 import { redPrueba } from './nube.js';
-import { equipoDe } from '../../../js/panel/tablero.js';
-import { vista, pub, esc, GENERICO } from '../../../js/panel/vista.js';
-import { deshace } from '../../../js/situacion/cambios.js';
+import { hoy, ahora, pesos, fecha, claro } from '../../../js/norte/formato.js';
+import { equipoDe } from '../../../js/norte/ajustes.js';
+import { deshace } from '../../../js/norte/historial.js';
+import * as K from '../../../js/norte/catalogo.js';
+import { vista, pub } from '../../../js/panel/vista.js';
 import { ejemplo } from './ejemplo.js';
-export const $ = (q, d = document) => d.querySelector(q), H = () => C.todayStr(), ahora = () => { const d = new Date(); return C.pad(d.getHours()) + ':' + C.pad(d.getMinutes()); };
-export const pesos = n => (n == null ? '—' : (n < 0 ? '−' : '') + '$' + Math.abs(n).toLocaleString('es-MX', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })), fecha = d => (d ? C.parseD(d).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: d.slice(0, 4) === H().slice(0, 4) ? undefined : 'numeric' }) : '—');
-export { pub, GENERICO };
-// Los motores escriben las fechas como 2027-01-31; aquí se leen como "31 ene"
-export const claro = t => String(t ?? '').replace(/\b\d{4}-\d{2}-\d{2}\b/g, fecha);
+export const $ = (q, d = document) => d.querySelector(q), H = hoy; export { pub, ahora, pesos, fecha, claro };
 // La sesión vive en js/norte/sesion.js. La nube es ficticia: responde en este navegador y nunca sale a internet
 const ses = crea({ donde: localStorage, demo: sessionStorage, ejemplo, red: redPrueba(), avisa: (q, x) => { if (x) aviso(pub(x)); if (q === 'cerrada') { borrador.clear(); aviso(null); pinta(); } else if (q === 'modo') { if (ses.modo === 'oculto') aviso(null); pinta(); } else refresca(); } });
 export const sesion = ses, S = ses.S, cualModo = () => ses.modo, puede = ses.permite, exige = ses.exige, dev = ses.dev, pref = ses.pref, equipo = () => equipoDe(innerWidth, pref('equipo')), guarda = ses.guarda, reemplaza = ses.reemplaza, danado = ses.danado, crudo = ses.crudo, aparta = () => { ses.aparta(); borrador.clear(); };
@@ -26,7 +23,7 @@ let actos = [], lugares = [], dibuja = () => html``; export const al = f => pub(
 // Redibujar sin que lo pidas (otra pestaña, volver de la app del banco) no borra lo que llevas escrito
 let sucio = false; const refresca = () => { if (!sucio && !document.activeElement?.closest('form')) pinta(); }; document.addEventListener('input', e => { if (e.target.closest('form')) sucio = true; });
 export const pon = f => { dibuja = f; };
-export function pinta() { const y = scrollY; actos = []; lugares = []; sucio = false; const { menu, cuerpo, franja } = C.enUnDibujo(S(), dibuja); $('#menu').innerHTML = menu; $('#vista').innerHTML = cuerpo; const f = $('#franja'); f.innerHTML = franja; f.className = ses.modo; document.title = 'Norte · prueba'; scrollTo(0, y); }
+export function pinta() { const y = scrollY; actos = []; lugares = []; sucio = false; const { menu, cuerpo, franja } = ses.dibuja(dibuja); $('#menu').innerHTML = menu; $('#vista').innerHTML = cuerpo; const f = $('#franja'); f.innerHTML = franja; f.className = ses.modo; document.title = 'Norte · prueba'; scrollTo(0, y); }
 export const mal = l => (l?.length ? html`<div class="error" role="alert">${V.mensaje([...new Set(l)].join(' '))}</div>` : ''), reserva = que => html`<div class="t"><h3>Oculto</h3><p class="nota">${pub(que)}</p><button class="p" data-a="${al(() => cambiaModo('normal'))}">Mostrar cantidades</button></div>`;
 let reloj; export function aviso(t, des = null) { const a = $('#aviso'); clearTimeout(reloj); if (!t) { a.hidden = true; a.textContent = ''; return; } a.innerHTML = html`<span>${t instanceof Object ? t : V.mensaje(t, 'Listo.')}</span>${des ? html`<button data-d="1">Deshacer</button>` : ''}`; a.hidden = false; const b = $('[data-d]', a); if (b) b.onclick = () => corre(async () => { const e = des(); await guarda(); pinta(); aviso(e?.length ? e.join(' ') : pub('Deshecho.')); }); reloj = setTimeout(() => aviso(null), 8000); }
 // Ejecuta un cambio del motor: si tiene errores los devuelve y no guarda; si sale bien, guarda y ofrece deshacer
@@ -46,5 +43,4 @@ const tapa = () => document.documentElement.classList.toggle('tapa', document.vi
 export const campo = (t, n, v = '', x = '') => html`<label>${pub(t)}<input name="${pub(n)}" value="${V.oculta() && !(v instanceof pub('').constructor) ? pub('') : v ?? ''}" ${x}></label>`, num = html`inputmode="decimal" autocomplete="off"`, tipo = { fecha: html`type="date"`, hora: html`type="time"`, req: html`required` };
 export const opcion = (v, t, sel) => html`<option value="${v}"${sel ? html` selected` : ''}>${t}</option>`, escoge = (t, n, l, v) => html`<label>${pub(t)}<select name="${pub(n)}">${l.map(([k, x]) => opcion(pub(k), x, k === v))}</select></label>`;
 // Cuentas en un menú. Con cantidades ocultas, sin nombre: y el valor es su lugar en la lista que se dibujó, aunque otra pestaña agregue cuentas mientras tanto
-export const cuentas = (f = () => true) => S().accounts.filter(a => !a.del && !a.archived && f(a)), menuCuentas = (t, n, v, f, vacio = 'Elige') => html`<label>${pub(t)}<select name="${pub(n)}">${opcion(pub(''), pub(vacio))}${cuentas(f).map((a, i) => opcion(pub(lugares.push(a.id) - 1), V.nombre(a.name, i), a.id === v))}</select></label>`, deMenu = x => (x === '' || x == null ? null : lugares[+x] || null);
-export { C, esc };
+export const menuCuentas = (t, n, v, que = null, vacio = 'Elige') => html`<label>${pub(t)}<select name="${pub(n)}">${opcion(pub(''), pub(vacio))}${K.cuentas(S(), que).map((a, i) => opcion(pub(lugares.push(a.id) - 1), V.nombre(a.nombre, i), a.id === v))}</select></label>`, deMenu = x => (x === '' || x == null ? null : lugares[+x] || null);
