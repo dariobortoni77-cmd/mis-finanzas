@@ -43,7 +43,7 @@ export function esElMismo(s, dev, p, { confirmado = false } = {}) {
   if (!confirmado) return { errs: ['Falta tu confirmación.'] }; const x = busca(s, p); if (!x) return { errs: ['Esa pregunta ya no aplica.'] };
   return opera(s, dev, { accion: 'repetido', porque: 'Estaba registrado en dos dispositivos: queda uno', datos: { quita: x.id, queda: x.con, acc: x.acc } }, q => {
     for (const [id, con] of [[x.id, x.con], ...x.junto]) {
-      const t = q.tx.find(y => y.id === id), c = q.tx.find(y => y.id === con), cambio = {};
+      const t = q.tx.find(y => y.id === id), c = q.tx.find(y => y.id === con), cambio = {}; DO.hereda(q, id, con); if (t.noSust) cambio.noSust = [...new Set([...(c.noSust || []), ...t.noSust])];
       // Si el que se va explicaba un ajuste, ahora lo explica el que se queda
       for (const k of Object.keys(t)) if (k.startsWith('sust:') && t[k] && !c[k]) { const a = q.tx.find(y => y.id === t[k]); if (a && !sirveDe(q, a, c)) cambio[k] = t[k]; } if (Object.keys(cambio).length) C.updateTx(q, con, cambio);
       for (const y of C.liveTx(q)) if (y.paga === id) C.updateTx(q, y.id, { paga: con });

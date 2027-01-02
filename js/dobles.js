@@ -48,12 +48,14 @@ export function dobles(s) {
     .filter(({ t, c }) => (ya.has(t.id) || ya.has(c.id) ? false : (ya.add(t.id), ya.add(c.id), true)))
     .map(({ t, c }) => ({ id: t.id, con: c.id, amt: t.amt, acc: esPago(t) ? t.to : t.acc, pago: esPago(t), archivos: c.src === 'import' && !esPago(t), banco: { date: t.date, desc: t.desc }, tuyo: { date: c.date, desc: lugar(c) || c.cat || (esPago(c) ? 'Pago de tarjeta' : '') } }));
 }
+// Un ajuste provisional que ya conocía al que se quita, conocía al que se queda: es el mismo movimiento
+export function hereda(s, de, a) { const l = s.tx.filter(p => p.conoce?.includes(de) && !p.conoce.includes(a)); for (const p of l) C.updateTx(s, p.id, { conoce: [...p.conoce, a] }); return () => { for (const p of l) C.updateTx(s, p.id, { conoce: p.conoce.filter(x => x !== a) }); }; }
 // Se queda el tuyo, con tus detalles, ligado al renglón del banco para que no vuelva a importarse. Se puede deshacer
 export function esElMismo(s, p) {
   const t = s.tx.find(x => x.id === p.id), c = s.tx.find(x => x.id === p.con);
   if (!t || !c || t.del || c.del) return null;
-  const id = liga(s, t.imp, c.id, t.date); C.deleteTx(s, t.id);
-  return () => { desliga(s, id); C.restoreTx(s, t.id); };
+  const id = liga(s, t.imp, c.id, t.date), vuelve = hereda(s, t.id, c.id); C.deleteTx(s, t.id);
+  return () => { desliga(s, id); vuelve(); C.restoreTx(s, t.id); };
 }
 export function sonDos(s, p) {
   const t = s.tx.find(x => x.id === p.id);
