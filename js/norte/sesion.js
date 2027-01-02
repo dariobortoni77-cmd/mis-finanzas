@@ -26,7 +26,7 @@ export function crea({ prefijo = 'norte-prueba/', donde, demo, ejemplo, avisa = 
   const junta = otro => { reemplaza(Y.merge(copia(S()), otro)); alinea(S()); S().savedAt = C.now(); };
   // Una cosa a la vez: una acción tuya, lo que llega de otra pestaña o lo que trae la nube
   let fila = Promise.resolve(); const turno = f => { const r = fila.then(f); fila = r.catch(() => {}); return r; };
-  const descifra = async t => { const s = await V.decryptJSON(dek, JSON.parse(t), 'state'); if (!M.aceptaReal(s)) throw new Error('inválido'); return s; };
+  const descifra = async (t, k = dek) => { const s = await V.decryptJSON(k, JSON.parse(t), 'state'); if (!M.aceptaReal(s)) throw new Error('inválido'); return s; };
 
   const danado = () => !ses.demo && (protegido() ? caja.ilegible('estado') : ses.danado());
   function guardaClaro() { // sin contraseña o en la demostración: se escribe en el momento
@@ -67,9 +67,14 @@ export function crea({ prefijo = 'norte-prueba/', donde, demo, ejemplo, avisa = 
     dek = k; visto = caja.crudo('estado'); base = copia(S());
   };
   async function desbloquea(clave) {
-    const v = caja.lee('boveda'); if (!v) throw new Error('No se pudo leer la protección de este dispositivo.'); const k = await V.unlockWithSecret(v, clave), t = caja.crudo('estado'); dek = k; let s = null;
-    if (t != null) try { s = await descifra(t); } catch (e) { dek = null; throw new Error('La contraseña es correcta, pero lo guardado no se puede leer. No lo cambié.'); }
-    reemplaza(s || C.emptyState()); visto = t; base = copia(S()); const c = caja.lee('nube'); nube = c ? await V.decryptJSON(k, c, 'sync').catch(() => null) : null; programa(300);
+    const v = caja.lee('boveda'); if (!v) throw new Error('No se pudo leer la protección de este dispositivo.'); const k = await V.unlockWithSecret(v, clave), suyo = ses, sello = caja.crudo('boveda');
+    // La llave y los datos entran juntos. Si la llave entrara antes, algo que esperaba turno guardaría un estado vacío encima del tuyo
+    for (let i = 0; i < 20; i++) {
+      const t = caja.crudo('estado'), c = caja.lee('nube'); let s = null;
+      if (t != null) try { s = await descifra(t, k); } catch (e) { throw new Error('La contraseña es correcta, pero lo guardado no se puede leer. No lo cambié.'); }
+      const n = c ? await V.decryptJSON(k, c, 'sync').catch(() => null) : null; if (ses !== suyo || caja.crudo('boveda') !== sello) throw new Cerrada(); if (caja.crudo('estado') !== t) continue; // otra pestaña guardó: se lee lo nuevo
+      reemplaza(s || C.emptyState()); visto = t; base = copia(S()); dek = k; nube = n; programa(300); return;
+    } throw new Error('Norte está ocupado en otra pestaña. Intenta otra vez.');
   }
   function cierra() { if (!hayBoveda()) return false; clearTimeout(reloj); dek = null; nube = null; mia = null; if (!ses.demo) { reemplaza(C.emptyState()); base = copia(S()); avisa('cerrada'); } return true; }
 
@@ -86,12 +91,18 @@ export function crea({ prefijo = 'norte-prueba/', donde, demo, ejemplo, avisa = 
   async function una() {
     if (!nube || !puedeNube()) return false; const k = dek, c = nube, sigue = () => dek === k && nube && nube.key === c.key && nube.repo === c.repo && !ses.demo;
     try {
-      const r = await Y.syncOnce(new Y.GitHubStore(c, red), S(), c.key, c.salt); if (!sigue()) return false;
+      // Sube solo lo que ya quedó guardado aquí: si un guardado falla y se te dice que no cambió nada, tampoco puede estar en la nube
+      const r = await Y.syncOnce(new Y.GitHubStore(c, red), copia(base), c.key, c.salt); if (!sigue()) return false;
       if (!M.aceptaReal(r.state)) throw new Error('Lo que hay en la nube no es válido. No se usó.');
       // Se une con el estado de ESTE momento: lo registrado mientras tanto está en S() y no en r.state
-      await turno(async () => { if (!sigue() || igual(Y.merge(copia(S()), r.state), S())) return; junta(r.state); const hora = S().savedAt; base = copia(S()); await guardaCifrado(); S().savedAt = hora; if (!igual(S(), r.state)) otra = true; avisa('estado'); });
+      await turno(async () => { if (!sigue() || igual(Y.merge(copia(S()), r.state), S())) return; await cuidaPrevia(r.state); junta(r.state); const hora = S().savedAt; base = copia(S()); await guardaCifrado(); S().savedAt = hora; if (!igual(S(), r.state)) otra = true; avisa('estado'); });
       if (sigue()) await anota({ last: Date.now(), err: null }); avisa('nube'); return true;
     } catch (e) { if (!sigue()) return false; await anota({ err: e.code === 'red' || e.name === 'AbortError' ? 'Sin conexión. Se reintenta solo.' : e.message }).catch(() => {}); if (!['auth', 'pass'].includes(e.code)) programa(60000); avisa('nube'); return false; }
+  }
+  // Otro dispositivo restauró un respaldo y aquí había movimientos que esa copia no tiene: antes de adoptarla queda la tuya, y se avisa. Sin espacio para guardarla, no se adopta
+  async function cuidaPrevia(otro) {
+    if ((otro.resetAt || 0) <= (S().resetAt || 0) || (otro.wealth?.cfg?.wiped?.v || 0) >= otro.resetAt) return; const q = new Set(Y.merge(copia(S()), otro).tx.map(t => t.id)), n = C.liveTx(S()).filter(t => !q.has(t.id)).length; if (!n) return;
+    const box = await V.encryptJSON(dek, S(), 'previa', CHICO); try { caja.pon('previa', box); caja.pon('pref-restaurado', { n, at: Date.now() }); } catch (e) { throw new Error('Otro dispositivo restauró un respaldo, pero aquí no hay espacio para conservar tu copia de antes. No se aplicó.'); }
   }
   const desconecta = () => { nube = null; clearTimeout(reloj); caja.borra('nube'); };
 

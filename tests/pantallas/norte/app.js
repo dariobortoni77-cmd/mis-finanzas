@@ -20,3 +20,5 @@ pon(() => {
 addEventListener('keydown', e => { if (sesion.cerrada() || e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input, select, textarea')) return; if (e.key === 'n' && S().accounts.length) { e.preventDefault(); empieza({}); } else if (e.key === 'o' && cualModo() !== 'demo') { e.preventDefault(); cambiaModo(cualModo() === 'oculto' ? 'normal' : 'oculto'); } });
 pinta();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(async r => { await navigator.serviceWorker.ready; const l = [location.href.split(/[#?]/)[0], ...performance.getEntriesByType('resource').map(x => x.name)].filter(u => u.startsWith(location.origin) && !/sw\.js$/.test(u)), c = new MessageChannel(); c.port1.onmessage = () => { document.documentElement.dataset.copia = 'si'; }; r.active.postMessage({ guarda: [...new Set(l)] }, [c.port2]); }).catch(() => {});
+// Safari puede borrar lo guardado de un sitio que no usas. En la pantalla de inicio suele conceder que se conserve; si no, el respaldo sigue siendo la protección
+if (sesion.protegido()) navigator.storage?.persist?.().catch(() => {});

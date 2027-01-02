@@ -43,7 +43,7 @@ export function normaliza(s, e, respuestas = {}) {
   if (c.tipo === 'posicion') return fin('Una inversión que ya tenías no es una compra: se agrega en tu configuración inicial.'); if (c.tipo != null && !TIPOS.includes(c.tipo)) return fin('Ese tipo de registro no existe.');
   if (c.fecha != null && !DIA(c.fecha)) out.errs.push('Esa fecha no existe.'); else if (c.fecha > todayStr()) out.errs.push('Esa fecha todavía no llega.'); if (c.hora && !HORA.test(c.hora)) out.errs.push('La hora no es válida.'); if (c.fechaPago && (!DIA(c.fechaPago) || c.fechaPago > c.fecha)) out.errs.push('La fecha de la transferencia no es válida.'); if (c.moneda) c.moneda = String(c.moneda).toUpperCase(); if (c.ticker) c.ticker = String(c.ticker).trim().toUpperCase();
   for (const k of ['cuenta', 'destino', 'desde']) if (c[k] && (!cuenta(s, c[k]) || cuenta(s, c[k]).del || cuenta(s, c[k]).archived)) out.errs.push(`No existe ${LLAMA[k]}.`); if (out.errs.length) return out;
-  const falta = k => { if (!out.faltan.some(f => f.campo === k)) out.faltan.push({ campo: k, texto: `Falta ${LLAMA[k]}.` }); }, pide = (...l) => l.filter(k => c[k] == null || c[k] === '').map(falta).length === 0, pregunta = (id, texto, opciones) => { const r = respuestas[id]; if (r != null && opciones.includes(r)) return r; out.preguntas.push({ id, texto, opciones }); return null; };
+  const falta = k => { if (!out.faltan.some(f => f.campo === k)) out.faltan.push({ campo: k, texto: `Falta ${LLAMA[k]}.` }); }, pide = (...l) => l.filter(k => c[k] == null || c[k] === '').map(falta).length === 0, pregunta = (id, texto, opciones) => { const r = respuestas[id] ?? respuestas[id.split(':')[0]]; if (r != null && opciones.includes(r)) return r; out.preguntas.push({ id, texto, opciones }); return null; };
   // Lo que el lector no vio con claridad no se usa hasta que tú lo confirmes
   for (const k of e.dudosos || []) if (CLAVE.includes(k) && respuestas.campos?.[k] === undefined) out.preguntas.push({ id: 'campo:' + k, campo: k, texto: `No se leyó con claridad ${LLAMA[k]}. ¿Es ${c[k] ?? 'otro'}?`, opciones: [] });
   if (e.horaDe === 'registro' && c.hora && !respuestas.campos?.hora) { out.anotado = c.hora; out.supuestos.push(`Lo anotaste a las ${c.hora}: puede no ser la hora de la compra.`); c.hora = null; }
@@ -113,6 +113,7 @@ function bolsa(s, c, base, out, { falta, pide, pregunta }) {
 }
 
 // ---------- Cortes, repetidos y ajustes ----------
+const min = h => +h.slice(0, 2) * 60 + +h.slice(3, 5);
 const contado = a => `Ya estaba contado en lo que confirmaste de ${a.name} el ${a.corte.fecha}. Registrarlo otra vez lo duplicaría.`;
 // Mismo día que tu última confirmación y sin hora: se pregunta. Si no lo sabes, déjalo por revisar; no toca tu saldo
 function confirmo(t, a, k, pregunta) {
@@ -130,8 +131,10 @@ function cortes(s, c, out, pregunta) {
 function repetidos(s, e, out, pregunta) {
   const t = out.txs.at(-1), cara = x => ({ id: x.id, kind: x.kind, amt: x.cur === 'USD' ? x.usd : x.amt, cur: x.cur || 'MXN', acc: x.acc, date: x.date, tx: x }), yo = { ...cara(t), id: '', tx: null }, usados = new Set([t.paga, ...out.borrar]), igual = x => (['compra', 'venta'].includes(t.kind) ? x.kind === t.kind && x.ticker === t.ticker && x.acc === t.acc && Math.abs(x.qty - t.qty) < 1e-6 && Math.abs(diffDays(x.date, t.date)) <= 3 : DE_BOLSA.includes(t.kind) ? x.kind === t.kind && x.acc === t.acc && (x.ticker || '') === (t.ticker || '') && cents(x.usd || x.amt) === cents(t.usd || t.amt) && Math.abs(diffDays(x.date, t.date)) <= 3 : (x.to || '') === (t.to || '') && (C.isDuplicate({ tx: [x] }, t) || !!parecen(yo, cara(x))));
   const l = C.liveTx(s).filter(x => !usados.has(x.id) && x.kind !== 'ajuste' && igual(x)), w = (s.review || []).filter(r => !r.del && r.id !== esperaId(e) && r.id !== e.ref && r.pre?.amt > 0 && r.pre.kind === t.kind && r.pre.acc === t.acc && cents(r.pre.amt) === cents(t.amt) && Math.abs(diffDays(r.date, t.date)) <= 3);
-  if (l.length) { const r = pregunta('duplicado', `Ya hay ${l.length === 1 ? `uno igual del ${l[0].date}` : `${l.length} iguales`}${l[0].desc ? ` (${l[0].desc})` : ''}. ¿Es el mismo?`, ['mismo', 'otro']); if (r === 'mismo') { out.mismo = l[0].id; out.txs = []; out.borrar = []; out.preguntas = []; } }
-  else if (w.length) { const r = pregunta('en_espera', `Tienes uno igual por revisar (${w[0].text}). ¿Es el mismo?`, ['mismo', 'otro']); if (r === 'mismo') out.resolver.push(w[0].id); }
+  // Con varios iguales se pregunta por cada uno, del más cercano en hora al más lejano, y se dice cuál es: «el mismo» no puede descartar otra compra legítima
+  const hora = x => (HORA.test(x.hora || '') ? x.hora : null), lejos = x => Math.abs(diffDays(x.date, t.date)) * 1440 + (hora(x) && hora(t) ? Math.abs(min(hora(x)) - min(hora(t))) : 720), cerca = (l, f) => l.map(x => ({ x, h: f(x) })).sort((a, b) => lejos(a.h) - lejos(b.h) || (a.x.id < b.x.id ? -1 : 1)).slice(0, 4), cual = h => `del ${h.date}${hora(h) ? ` a las ${hora(h)}` : ''}`;
+  for (const { x, h } of cerca(l, x => x)) { const r = pregunta('duplicado:' + x.id, `Ya hay uno igual ${cual(h)}${x.desc ? ` (${x.desc})` : ''}. ¿Es el mismo?`, ['mismo', 'otro']); if (r === 'mismo') { out.mismo = x.id; out.txs = []; out.borrar = []; out.preguntas = []; return; } if (!r) return; }
+  for (const { x, h } of cerca(w, r => ({ date: r.date, hora: r.pre.hora || r.entrada?.campos?.hora || r.hora }))) { const r = pregunta('en_espera:' + x.id, `Tienes uno igual por revisar, ${cual(h)} (${x.text}). ¿Es el mismo?`, ['mismo', 'otro']); if (r === 'mismo') out.resolver.push(x.id); if (!r) return; }
 }
 // Si es de antes de un ajuste provisional, el ajuste no lo conocía: se pregunta, sea del monto que sea. Registrarlo aparte lo contaría dos veces
 function explica(s, t, out, pregunta) {

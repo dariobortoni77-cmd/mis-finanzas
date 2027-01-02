@@ -20,3 +20,11 @@ Falta comprobar en un iPhone real: instalarla, abrirla sin internet, guardar y e
 - Una acción termina cuando lo guardado quedó guardado. Si falla, todo vuelve a lo anterior y se dice.
 - Deshacer algo anterior a un saldo confirmado muestra la diferencia; no la esconde.
 - Pagar un compromiso es registrar un movimiento por la puerta de siempre; solo se liga con su fecha.
+
+## Corregido tras la verificación independiente
+- **Registrar justo al desbloquear** podía guardar un estado vacío encima de tus datos. Ahora la llave y los datos entran juntos.
+- **Un guardado fallido por falta de espacio** podía llegar a la nube y repetirse. Solo se sube lo que ya quedó guardado.
+- **Otro dispositivo restaura un respaldo:** si aquí había movimientos que esa copia no tiene, se conserva la tuya y se avisa en Inicio. Sin espacio para conservarla, no se adopta la restauración.
+- **Compras idénticas:** la pregunta dice el día y la hora, y se hace por cada una. Antes podía descartar una compra legítima.
+
+En Safari real falta comprobar si `navigator.storage.persist()` conserva los datos en la pantalla de inicio.
