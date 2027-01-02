@@ -19,3 +19,5 @@ Debilidad conocida: el caso sellado «dos dispositivos registran lo mismo sin co
 `situacion-2.mjs` contesta también las preguntas de `repetidos()` y recuerda qué estaba anotado al hacer cada ajuste. `casos-dos-equipos.mjs` se selló leyendo solo la documentación; el simulador se corrigió después de ver los primeros resultados: no recordaba lo ya anotado y perdía la confirmación cuando el saldo cuadraba.
 
 `node corre-dos-equipos.mjs situacion-2.mjs 1500 1` · 31 casos y montos repetidos a propósito. Un movimiento del mismo día en que se confirmó el saldo es ambiguo: sin hora no se sabe si el movimiento fue antes o después de confirmar.
+
+`node ajustes.mjs` · ajustes de dos equipos, gasto repetido y ajuste que llega a cero. `dos-equipos.mjs` y `minimos.mjs` ya usan `situacion-2.mjs`; no sirven con entregas anteriores a 603d648.

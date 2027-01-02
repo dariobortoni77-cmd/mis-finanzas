@@ -1,4 +1,4 @@
-import { crea } from './situacion.mjs'; import { espera, estado, real } from './referencia.mjs';
+import { crea } from './situacion-2.mjs'; import { espera, estado, real } from './referencia.mjs';
 const I = (c, m) => ({ hace: 'inicial', c, m, f: '2026-02-01' }), ini = [I('nu', 2000000), I('banorte', 5000000), I('efe', 100000)], R = (ref, d, m) => ({ hace: 'registra', ref, d, m }), S = { hace: 'separa' }, U = { hace: 'une' };
 const g = { id: 'g', f: '2026-02-05', t: 'gasto', m: 30000, c: 'nu', desc: 'SUPER UNO' }, h = { ...g, id: 'h', f: '2026-02-06', m: 80000, desc: 'RENTA' }, i = { id: 'i', f: '2026-02-06', t: 'ingreso', m: 150000, c: 'banorte', desc: 'PAGO DE NOMINA' }, t = { id: 't', f: '2026-02-07', t: 'transfer', m: 70000, c: 'banorte', a: 'nu', desc: 'SPEI ENVIADO CUENTA PROPIA', banco: { nu: 'SPEI RECIBIDO BANORTE' } };
 const w = new Map([g, h, i, t].map(e => [e.id, e])), imp = (c, d, sin = [], x = {}) => ({ hace: 'importa', c, filas: estado(w, c, '2026-02-01', '2026-02-10', { sin, ...x }), d });
