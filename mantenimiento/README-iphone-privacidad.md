@@ -25,6 +25,9 @@ Solo datos inventados. Nada de esto programa avisos, usa red ni toca un teléfon
 | `BASE=… node privacidad/plan-ataques.mjs` | Compromisos pagados dos veces, en dos teléfonos y por Apple Pay; negocio aparte |
 | `ANTES=… BASE=… node vida/motores.mjs 3 5 normal` | Los mismos datos por dos versiones del motor: saldos, tarjetas, fijos, rangos e historial deben coincidir |
 | `ATACA=1 BASE=… node vida/vida.mjs 2 3 normal v` | Congela el diario compartido y compara lo recordado con un cálculo nuevo |
+| `ESTADO=… ANTES=… BASE=… node privacidad/pantallas-iguales.mjs normal` (u `oculto`) | Mismo guion en dos versiones de las pantallas. El estado sale de `vida/guarda-estado.mjs` |
+| `BASE=… node privacidad/ids-y-confirmar.mjs` | Identificadores repetidos y acciones que mueven dinero sin confirmar. Desde bbeb144 |
+| `BASE=… node privacidad/importa-grande.mjs 1500` | Importación grande en dos dispositivos. Desde bbeb144 |
 
 En 5f2460a, `sesion-fijas.mjs` falla solo en tres casos de la copia previa a una restauración (6, 7 y 8).
 
