@@ -12,8 +12,8 @@ import * as CO from '../conciliacion.js';
 import { parecen } from '../parecidos.js';
 import { hash, hash2 } from '../dobles.js';
 import { opera, historial, deshecho } from './cambios.js';
-import { HORA, efecto, cuenta, dentro, saldoAl } from './cortes.js';
-import { ajustes, sirve } from './conciliar.js';
+import { HORA, efecto, cuenta, dentro, saldoAl, claveSust, sirveDe } from './cortes.js';
+import { ajustes, explicaDeMas } from './conciliar.js';
 const { r2, todayStr, addDays, diffDays } = C, r8 = n => +n.toFixed(8), cents = v => Math.round(v * 100), DIA = d => /^\d{4}-\d\d-\d\d$/.test(d || '') && C.ymd(C.parseD(d)) === d, $ = (n, c = 'MXN') => (c === 'USD' ? 'US$' : '$') + Math.abs(n).toLocaleString('es-MX', { maximumFractionDigits: 2 });
 export const ORIGENES = { formulario: 'Lo escribiste', texto: 'Una frase tuya', captura: 'Captura de pantalla', comprobante: 'Comprobante', estado_cuenta: 'Estado de cuenta' };
 export const TIPOS = ['gasto', 'ingreso', 'reembolso', 'rendimiento', 'transferencia', 'compra', 'venta', 'dividendo', 'cambio', 'comision'], DE_BOLSA = ['compra', 'venta', 'dividendo', 'cambio', 'comision'];
@@ -115,9 +115,9 @@ function repetidos(s, e, out, pregunta) {
   if (l.length) { const r = pregunta('duplicado', `Ya hay ${l.length === 1 ? `uno igual del ${l[0].date}` : `${l.length} iguales`}${l[0].desc ? ` (${l[0].desc})` : ''}. ¿Es el mismo?`, ['mismo', 'otro']); if (r === 'mismo') { out.mismo = l[0].id; out.txs = []; out.borrar = []; out.preguntas = []; } }
   else if (w.length) { const r = pregunta('en_espera', `Tienes uno igual por revisar (${w[0].text}). ¿Es el mismo?`, ['mismo', 'otro']); if (r === 'mismo') out.resolver.push(w[0].id); }
 }
-// Si puede ser lo que faltaba en un ajuste provisional, se pregunta: registrarlo aparte lo contaría dos veces
+// Si es de antes de un ajuste provisional, el ajuste no lo conocía: se pregunta, sea del monto que sea. Registrarlo aparte lo contaría dos veces
 function explica(s, t, out, pregunta) {
-  for (const a of ajustes(s)) { const p = s.tx.find(x => x.id === a.id), v = efecto(t, a.acc); if (t.sust || a.excedido || !v || Math.sign(v) !== Math.sign(a.resta) || Math.abs(v) > Math.abs(a.resta) + .004 || sirve(s, p, t)) continue; if (pregunta('ajuste:' + a.id, `En ${cuenta(s, a.acc).name} falta explicar ${$(a.resta)} al ${a.fecha}. ¿Es esto?`, ['si', 'no']) === 'si') t.sust = a.id; }
+  for (const a of ajustes(s).sort((x, y) => x.fecha.localeCompare(y.fecha))) { const p = s.tx.find(x => x.id === a.id), v = efecto(t, a.acc), k = claveSust(a.acc); if (t[k] || !v || diffDays(t.date, p.date) > 60 || sirveDe(s, p, t)) continue; const r = pregunta('ajuste:' + a.id, `En ${cuenta(s, a.acc).name} falta explicar ${$(a.resta)} al ${a.fecha}. ¿Es parte de eso?${explicaDeMas(a, v) ? ` Quedarían ${$(r2(a.resta - v))} por explicar.` : ''}`, ['si', 'no']); if (r === 'si') t[k] = a.id; else if (r === 'no') t.noSust = [...(t.noSust || []), a.id]; }
 }
 
 // ---------- Estado de cuenta ----------

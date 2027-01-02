@@ -32,6 +32,8 @@ conciliar.js  compara(s, { acc, saldo, fecha, hora, dolares, titulos, completo, 
               corrige(s, dev, movimiento, cambio, { confirmado, motivo, ajuste })
               quita(s, dev, movimiento, { confirmado, motivo, ajuste })
               ajustes(s)  abiertas(s)  sugiere(s)  deCuenta(s, cuenta)
+              noEra(s, dev, ajuste, movimiento, { confirmado })   «es aparte»: no se vuelve a preguntar
+repetidos.js  repetidos(s)  esElMismo(s, dev, pregunta, { confirmado })  sonDos(s, dev, pregunta, { confirmado })
 estado.js     estados(s)  puede(s, 'gastar' | 'invertir' | 'patrimonio' | 'rendimiento')  dinero(s)  ponerseAlDia(s)
 entrada.js    normaliza(s, e, respuestas)  confirma(s, dev, e, { confirmado, respuestas })
               guarda(s, dev, e)  enEspera(s)  deTexto(s, frase, { ref, base })
@@ -66,16 +68,24 @@ En una tarjeta, `saldo` es lo que debes hoy, en positivo y sin las mensualidades
 
 ## Ajuste provisional
 
-Es un movimiento `ajuste` / `conciliacion` con `prov` (lo que faltaba). No es ingreso ni gasto, y la cuenta queda como pendiente. Su monto siempre es lo que faltaba menos lo ya explicado. Cuando llega el movimiento real (con `sust` = id del ajuste), el ajuste baja en lo mismo y el saldo no se mueve. Si borras ese movimiento, el ajuste regresa. Si se explicó de más, por ejemplo desde dos dispositivos, se marca `excedido` en vez de esconderse. Solo existe para pesos: una diferencia de títulos o dólares queda visible hasta registrar la operación.
+Es un movimiento `ajuste` / `conciliacion` con `prov` (lo que faltaba). No es ingreso ni gasto, y la cuenta queda como pendiente. Su monto siempre es lo que faltaba menos lo ya explicado. Cuando llega el movimiento real (con `sust:<cuenta>` = id del ajuste; una transferencia puede explicar uno en cada lado), el ajuste baja en lo mismo y el saldo no se mueve. Si borras ese movimiento, el ajuste regresa. Si se explicó de más, por ejemplo desde dos dispositivos, se marca `excedido` en vez de esconderse. Solo existe para pesos: una diferencia de títulos o dólares queda visible hasta registrar la operación.
+
+Al registrar algo de antes de un ajuste, se pregunta si era parte de él, aunque sea mayor o de signo contrario: un ajuste de +300 puede esconder un ingreso de 700 y un gasto de 400. El ajuste recuerda qué movimientos conocía (`conoce`), así que también pregunta por lo que estaba en otro dispositivo.
 
 Norte nunca elige una causa: cuando varias explican lo mismo, las muestra todas.
+
+## Lo mismo registrado en dos dispositivos
+
+Cada movimiento anota qué parecidos ya conocía al registrarse (`sab`). Si al sincronizar aparece otro que no conocía, `repetidos` lo pregunta una vez y el estado de la cuenta queda pendiente. Cubre gastos, ingresos, transferencias (también su otro lado, visto como ingreso o gasto) y compras; una compra financiada es una sola pregunta. `dobles.js` sigue a cargo de gastos y pagos de tarjeta importados. Nada se quita solo, y todo se puede deshacer.
 
 ## Para integrarlo
 
 1. Llamar `alinea(s)` después de sincronizar, restaurar o importar, y después de borrar o editar con las pantallas actuales. Repetirlo no cambia nada.
 2. Crear la `ref` de un formulario al abrirlo, no al guardar.
-3. Las pantallas actuales de Ajustes y de Por revisar siguen funcionando igual.
-4. Añadir los archivos nuevos a la lista sin conexión de `sw.js`.
+3. Los formularios y Por revisar deben registrar por `entrada.js`: lo que se guarda con `addTx` no lleva `sab`, así que entre dos de esos solo se reconocen las transferencias importadas de sus dos bancos.
+4. Mostrar las preguntas de `repetidos` junto a las de `dobles`.
+5. Las pantallas actuales de Ajustes y de Por revisar siguen funcionando igual.
+6. Añadir los archivos nuevos a la lista sin conexión de `sw.js`.
 
 ## Preparatorio y límites
 

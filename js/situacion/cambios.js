@@ -2,7 +2,8 @@
 import * as C from '../core.js';
 import * as R from '../rendimientos.js';
 import { append, intact } from '../diario.js';
-import { alinea } from './cortes.js';
+import { alinea, claveSust } from './cortes.js';
+import { conoce } from './repetidos.js';
 const LISTAS = { tx: s => s.tx, accounts: s => s.accounts, recurring: s => s.recurring, review: s => s.review || [], plans: s => s.wealth?.plans || [] }, MAPAS = { prices: s => s.prices, fx: s => s.fx, assets: s => s.assets, cfg: s => s.wealth?.cfg || {} };
 const NO = new Set(['upd', 'hist', 'horas', 'rec', 'fu', 'ts']), canon = v => (v === undefined ? 'nada' : JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(i => [i, x[i]])) : x))), igual = (a, b) => canon(a) === canon(b), copia = v => (v === undefined ? null : structuredClone(v));
 const dato = (l, x) => (l === 'cfg' && x ? { v: x.v, date: x.date ?? null } : x); // un ajuste guardado trae además su hora
@@ -24,6 +25,7 @@ const pasa = (s, q) => { for (const k of Object.keys(s)) if (!(k in q)) delete s
 // fn trabaja sobre una copia: si algo falla, tu información queda intacta
 export function opera(s, dev, { accion, porque, datos = null, siempre = false }, fn) {
   const q = structuredClone(s), r = fn(q) || {}; if (r.errs?.length) return { ...r, errs: r.errs, id: null, cambios: [] };
+  { const habia = new Set(s.tx.map(t => t.id)); for (const t of q.tx) if (!habia.has(t.id) && !t.del && !t.sab && t.kind !== 'ajuste' && t.kind !== 'posicion') t.sab = conoce(q, t); } // qué parecidos ya se conocían aquí
   const cambios = difiere(s, q), al = alinea(q); if (!cambios.length && !al.cambios.length && !siempre) return { ...r, errs: [], id: null, cambios: [], alineados: al };
   const e = append(q, dev, { type: 'situacion', accion, porque, datos: typeof datos === 'function' ? datos(q, r) : datos, cambios, alineados: al.cambios }); pasa(s, q);
   return { ...r, errs: [], id: e.id, cambios, alineados: al, deshacer: () => deshace(s, dev, e.id) };
@@ -38,7 +40,7 @@ export function deshace(s, dev, id) {
     if (c.op === 'mapa') { const m = MAPAS[c.l](q); if (!igual(dato(c.l, m[c.id]), c.despues)) continue; /* un precio o tipo de cambio más nuevo se queda */ if (c.l === 'cfg') R.setCfg(q, c.id, structuredClone(c.antes?.v ?? null), c.antes?.date ?? undefined); else if (c.antes == null) delete m[c.id]; else m[c.id] = structuredClone(c.antes); continue; }
     const x = LISTAS[c.l](q).find(y => y.id === c.id); if (!x) { errs.push('Parte de ese cambio ya no está: quizá restauraste una copia.'); continue; }
     if (c.op === 'alta') {
-      if (c.l === 'tx' && x.prov != null && (C.liveTx(q).some(t => t.sust === x.id) || Object.entries(x).some(([k, v]) => k.startsWith('corr:') && v))) { errs.push('Ese ajuste ya tiene movimientos que lo explican. Deshaz primero esos.'); continue; }
+      if (c.l === 'tx' && x.prov != null && (C.liveTx(q).some(t => t[claveSust(x.acc)] === x.id) || Object.entries(x).some(([k, v]) => k.startsWith('corr:') && v))) { errs.push('Ese ajuste ya tiene movimientos que lo explican. Deshaz primero esos.'); continue; }
       if (x.del) continue;
       if (c.l === 'tx') C.deleteTx(q, x.id); else { if (c.l === 'accounts' && ajenos(q, x, e).length) errs.push(`${x.name} ya tiene movimientos posteriores.`); x.del = C.now(); if (c.l === 'accounts') x.archived = true; if (c.l === 'recurring') x.active = false; x.upd = C.now(); }
       continue;
