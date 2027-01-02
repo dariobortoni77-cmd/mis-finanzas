@@ -1,0 +1,31 @@
+# Casos de desarrollo. hoy = miércoles 2026-03-11. Formato: frase | tipo monto moneda cuenta>a @días #título xcantidad ?pregunta · varias con + · nada
+Gasté 450 en gasolina con Nu. | gasto 450 ?cuenta
+Me depositaron 2500. | ingreso 2500 ?cuenta ?tipo
+Transferí diez mil de Nu a GBM. | transfer 10000 nu>gbm
+Compré 300 dólares de NVIDIA. | compra 300 USD gbm #NVDA ?cantidad
+Pagué la tarjeta con mi cuenta. | transfer - ?monto ?cuenta ?a
+Vendí media acción. | venta - gbm x0.5 ?titulo ?monto
+Me llegaron 150 de rendimientos. | rendimiento 150 ?cuenta
+gaste cuatrosientos en comida en efectivo | gasto 400 efectivo
+gasté 1,250.50 en el súper con bbva | gasto 1250.50 bbva
+pagé 300 de luz con banorte ayer | gasto 300 banorte @-1
+transferi 3 mil quinientos de banorte a nu | transfer 3500 banorte>nu
+saqué 500 de nu | transfer 500 nu>efectivo
+gasté 90 en café y 45 en pan, todo con bbva | gasto 90 bbva + gasto 45 bbva
+ayer pagué 300 de gas con banorte y hoy gasté 50 en agua en efectivo | gasto 300 banorte @-1 + gasto 50 efectivo
+compré 0.25 acciones de voo en 150 dólares | compra 150 USD gbm #VOO x0.25
+compré unos audífonos apple de 2999 con bbva | gasto 2999 bbva
+gasté 800 en amazon con la tarjeta de crédito nu | gasto 800 nuc
+me pagaron 7 mil de nómina en banorte | ingreso 7000 banorte
+quiero gastar menos en comida | nada
+voy a transferir 500 a gbm | nada
+cuánto tengo en nu | nada
+compré un celular de 9000 a 6 meses con bbva | gasto 9000 bbva m6
+gasté unos 200 en el súper con bbva | gasto 200 bbva ?monto
+el 5 pagué 400 de internet con banorte | gasto 400 banorte @-6
+hace 3 días gasté 70 en efectivo en un helado | gasto 70 efectivo @-3
+pagué 1000 a la bbva desde banorte | transfer 1000 banorte>bbva
+pasé mil de la cajita a nu | transfer 1000 cajita>nu
+gasté 100.000 en un viaje con bbva | gasto - bbva ?monto
+cambié 9000 pesos por 500 dólares en gbm | cambio 9000 gbm
+café 60 efectivo | gasto 60 efectivo

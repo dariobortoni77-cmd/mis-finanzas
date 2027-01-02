@@ -1,0 +1,96 @@
+# hoy = miércoles 2026-03-11. Cuentas: nu (débito Nu) nuc (crédito Nu) bbva (crédito BBVA) banorte (débito) efectivo cajita (ahorro Nu) gbm (inversión)
+# tipo monto moneda cuenta>a @días #título xcantidad ?pregunta · varias con + · nada = no es un movimiento
+gasté 320 en tacos con efectivo | gasto 320 efectivo
+gaste trecientos sincuenta en el super con la bbva | gasto 350 bbva
+pagué 189 de netflix con la de crédito de nu | gasto 189 nuc
+me cobraron 79 pesos de icloud en la bbva | gasto 79 bbva
+ayer cené sushi, fueron 640 con bbva | gasto 640 bbva @-1
+antier eche gas 500 en efectivo | gasto 500 efectivo @-2
+el lunes pagué 1200 del dentista con banorte | gasto 1200 banorte @-2
+el 3 de marzo compre unos tenis de 1,899.90 con bbva | gasto 1899.90 bbva @-8
+gasté 85 en un café | gasto 85 ?cuenta
+gasté en gasolina con banorte | gasto - banorte ?monto
+se me fueron 200 varos en el uber, con nu credito | gasto 200 nuc
+pagué mil doscientos cincuenta de la luz con banorte | gasto 1250 banorte
+1,500 de renta del gym con débito banorte | gasto 1500 banorte
+dos mil quinientos pesos en ropa con bbva | gasto 2500 bbva
+gasté 2 mil en el antro con efectivo | gasto 2000 efectivo
+gasté 1.5k en amazon con bbva | gasto 1500 bbva
+me depositaron 8000 de sueldo en banorte | ingreso 8000 banorte
+me cayó la quincena en banorte, 9500 | ingreso 9500 banorte
+mi papá me mandó 3 mil a nu | ingreso 3000 nu
+me depositaron 1200 en banorte | ingreso 1200 banorte ?tipo
+recibí 500 en efectivo de mi tía | ingreso 500 efectivo
+me reembolsaron 450 de amazon a la bbva | reembolso 450 bbva
+me llegaron 32.50 de rendimientos en la cajita | rendimiento 32.50 cajita
+la cajita me dio 18 pesos de intereses | rendimiento 18 cajita
+pasé 5000 de banorte a la cajita | transfer 5000 banorte>cajita
+transferí siete mil quinientos de banorte a gbm | transfer 7500 banorte>gbm
+mandé 2 mil a gbm | transfer 2000 >gbm ?cuenta
+saqué 1000 del cajero de banorte | transfer 1000 banorte>efectivo
+retiré 800 en efectivo | transfer 800 >efectivo ?cuenta
+deposité 600 de efectivo a banorte | transfer 600 efectivo>banorte
+pagué la bbva con banorte, 4300 | transfer 4300 banorte>bbva
+pagué 2500 a la tarjeta nu desde mi cuenta nu | transfer 2500 nu>nuc
+ya pagué la tarjeta | transfer - ?monto ?cuenta ?a
+aboné 1000 a mi bbva desde nu | transfer 1000 nu>bbva
+le transferí 700 a mi hermana desde nu | gasto 700 nu
+compré 2 acciones de voo en 1200 dólares | compra 1200 USD gbm #VOO x2
+compré 300 dólares de apple | compra 300 USD gbm #AAPL ?cantidad
+compré 3 nvidias | compra - gbm #NVDA x3 ?monto
+metí 5000 pesos en voo | compra 5000 gbm #VOO ?cantidad
+vendí 1.5 acciones de tesla en 380 usd | venta 380 USD gbm #TSLA x1.5
+vendí media acción de microsoft | venta - gbm #MSFT x0.5 ?monto
+vendí todas mis acciones de meta | venta - gbm #META ?cantidad ?monto
+me pagaron 12 dólares de dividendos de voo | dividendo 12 USD gbm #VOO
+cambié 10 mil pesos a dólares en gbm | cambio 10000 gbm ?dolares
+compré 200 en comida y 90 en el camión, todo en efectivo | gasto 200 efectivo + gasto 90 efectivo
+gasté 150 en café con bbva y 300 de gasolina en efectivo | gasto 150 bbva + gasto 300 efectivo
+me depositaron 9500 de sueldo en banorte y pasé 3000 a la cajita | ingreso 9500 banorte + transfer 3000 >cajita ?cuenta
+ayer gasté 120 en tacos y hoy 80 en un jugo, efectivo los dos | gasto 120 efectivo @-1 + gasto 80 efectivo
+gasté 50 o 60 en unas papas, efectivo | gasto - efectivo ?monto
+gasté como 400 en la cena con bbva | gasto 400 bbva ?monto
+gasté 300 digo 350 en el super con bbva | gasto 350 bbva
+pagué 220 no perdón 240 del uber con bbva | gasto 240 bbva
+la cena salió en 900 entre 3, pagué todo con bbva | gasto 900 bbva
+compré una tele de 12000 a 12 meses sin intereses con bbva | gasto 12000 bbva m12
+mañana voy a pagar 3000 de la renta con banorte | nada
+quiero comprar 500 dólares de nvidia | nada
+no gasté nada hoy | nada
+cuánto gasté en gasolina | nada
+¿cuánto me depositaron en enero? | nada
+si compro 1000 dólares de voo cuánto me queda | nada
+no compré la tele de 8000 | nada
+me rechazaron el pago de 450 en la bbva | nada
+pague 45 dolares de un curso con la bbva | gasto 45 USD bbva ?cambio
+gasté 25.000 en el viaje con bbva | gasto - bbva ?monto
+me eché unos chilaquiles de 145 con banorte | gasto 145 banorte
+~le puse 600 de gas al carro con la bbva | gasto 600 bbva
+compré boletos del cine, 230, en efectivo | gasto 230 efectivo
+gaste 99 pesos en spotify con la tarjeta de credito nu | gasto 99 nuc
+me cobraron 1,340.50 del seguro en banorte el viernes | gasto 1340.50 banorte @-5
+pagué 75 de estacionamiento en efectivo antier | gasto 75 efectivo @-2
+~me transfirieron 4 mil a banorte de un cliente | ingreso 4000 banorte
+me regresaron 250 de la playera en efectivo | reembolso 250 efectivo
+moví dos mil a la cajita desde nu | transfer 2000 nu>cajita
+saqué dos mil quinientos del cajero con banorte | transfer 2500 banorte>efectivo
+abone 3500 a la tarjeta bbva con nu | transfer 3500 nu>bbva
+vendí 4 acciones de apple en 900 dólares | venta 900 USD gbm #AAPL x4
+invertí 250 dólares en qqq | compra 250 USD gbm #QQQ ?cantidad
+me dieron 40 pesos de dividendos de naftrac | dividendo 40 gbm #NAFTRAC
+gané 65 de intereses en la cajita | rendimiento 65 cajita
+gasté 130 en lavandería | gasto 130 ?cuenta
+pagué el gym con bbva | gasto - bbva ?monto
+~pagué 850 de la tarjeta | transfer 850 ?cuenta ?a
+me llegaron 700 a nu | ingreso 700 nu ?tipo
+~compré pan por 48 y leche por 32 en efectivo | gasto 48 efectivo + gasto 32 efectivo
+~fueron 560 del súper, no, 650, con bbva | gasto 650 bbva
+mañana me depositan 9000 | nada
+tengo que pagar la bbva | nada
+ya no voy a comprar las nvidias | nada
+qué tanto llevo gastado este mes | nada
+pagué la mitad de la cena, 380, con banorte | gasto 380 banorte
+gasté 35 euros en un libro con bbva | gasto 35 bbva ?cambio
+transferí de nu a banorte mil doscientos | transfer 1200 nu>banorte
+~cargué 700 de gasolina con banorte y 60 de un café en efectivo | gasto 700 banorte + gasto 60 efectivo
+el domingo le di 300 a mi primo en efectivo | gasto 300 efectivo @-3
