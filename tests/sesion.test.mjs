@@ -1,0 +1,45 @@
+// La sesión de Norte sin pantalla: contraseña, pestañas, falta de espacio, respaldos y dos dispositivos con una nube ficticia
+import { test } from 'node:test'; import assert from 'node:assert/strict';
+import * as C from '../js/core.js'; import { crea } from '../js/norte/sesion.js'; import { memoria } from '../js/panel/modo.js'; import { nube } from './apoyo/nube-prueba.mjs';
+const CL = 'contraseña de prueba', P = 'norte-prueba/estado', ejemplo = () => { const s = C.emptyState(); s.setupDone = true; s.accounts = [{ id: 'z', name: 'Inventada', type: 'debito', block: 'cotidiano' }]; return s; };
+const arma = (o = {}) => { const donde = o.donde || memoria(), l = []; const n = crea({ donde, demo: memoria(), ejemplo, avisa: q => l.push(q), red: o.red || null }); return Object.assign(n, { donde, l }); };
+const siembra = async n => { const s = n.S(); s.setupDone = true; s.accounts.push({ id: 'a', name: 'Banco Prisma', type: 'debito', block: 'cotidiano' }); C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'a', amt: 1000, date: C.addDays(C.todayStr(), -3) }); await n.guarda(); };
+const gasta = async (n, amt) => { C.addTx(n.S(), { kind: 'gasto', acc: 'a', cat: 'Comida', amt, date: C.todayStr() }); await n.guarda(); }, gastos = n => C.liveTx(n.S()).filter(t => t.kind === 'gasto').map(t => t.amt).sort((a, b) => a - b), saldo = n => C.balances(n.S()).a;
+
+test('Poner contraseña cifra lo guardado; sin ella no se abre ni se escribe', async () => {
+  const n = arma(); await siembra(n); assert.match(n.donde.getItem(P), /Banco Prisma/); await assert.rejects(n.protege('corta'), /10/); await n.protege(CL); assert.doesNotMatch(n.donde.getItem(P), /Prisma|1000/); await gasta(n, 50);
+  const o = arma({ donde: n.donde }); assert.ok(o.cerrada()); assert.equal(o.S().accounts.length, 0); const antes = n.donde.getItem(P); await assert.rejects(async () => o.guarda(), /bloqueado/); assert.equal(n.donde.getItem(P), antes);
+  await assert.rejects(o.desbloquea('otra contraseña'), /incorrecta/i); assert.ok(o.cerrada()); await o.desbloquea(CL); assert.equal(saldo(o), 950); o.cierra(); assert.equal(o.S().accounts.length, 0); assert.ok(o.cerrada()); assert.ok(o.l.includes('cerrada'));
+});
+test('Sin espacio, cifrado: vuelve a lo guardado, lo dice, y después funciona', async () => {
+  const n = arma(); await siembra(n); await n.protege(CL); const pon = n.donde.setItem; n.donde.setItem = () => { throw new Error('lleno'); }; await assert.rejects(gasta(n, 70), /No se pudo guardar/); assert.equal(saldo(n), 1000); n.donde.setItem = pon; await gasta(n, 71); assert.deepEqual(gastos(n), [71]);
+});
+test('Si falta espacio al poner la contraseña, todo queda como estaba', async () => {
+  const n = arma(); await siembra(n); const antes = n.donde.getItem(P), pon = n.donde.setItem; let c = 0; n.donde.setItem = (k, v) => { if (k === P && ++c === 1) throw new Error('lleno'); return pon(k, v); }; await assert.rejects(n.protege(CL), /espacio/); n.donde.setItem = pon; assert.equal(n.donde.getItem(P), antes); assert.equal(n.protegido(), false); await gasta(n, 5); assert.equal(saldo(n), 995);
+});
+test('Dos pestañas cifradas: guardar a la vez, con aviso tarde o sin aviso, conserva todo', async () => {
+  const a = arma(); await siembra(a); await a.protege(CL); const b = arma({ donde: a.donde }); await b.desbloquea(CL);
+  for (let i = 0; i < 6; i++) { await Promise.all([gasta(a, 100 + i), gasta(b, 200 + i)]); const t = a.donde.getItem(P); await Promise.all([a.llega(P, t), b.llega(P, t)]); await Promise.all([a.llega(P, a.donde.getItem(P)), b.llega(P, a.donde.getItem(P))]); }
+  const c = arma({ donde: a.donde }); await c.desbloquea(CL); assert.equal(gastos(c).length, 12); assert.deepEqual(gastos(a), gastos(c)); assert.deepEqual(gastos(b), gastos(c));
+});
+test('Lo cifrado que se dañó no se pisa', async () => {
+  const n = arma(); await siembra(n); await n.protege(CL); const malo = n.donde.getItem(P).replace(/"ct":"..../, '"ct":"AAAA'); n.donde.setItem(P, malo); await assert.rejects(gasta(n, 9), /no se puede leer/); assert.equal(n.donde.getItem(P), malo); const o = arma({ donde: n.donde }); await assert.rejects(o.desbloquea(CL), /no se puede leer/); assert.equal(n.donde.getItem(P), malo); assert.ok(o.cerrada());
+});
+test('La demostración no toca lo tuyo; al volver sigue abierto y recibe lo que llegó mientras tanto', async () => {
+  const n = arma(); await siembra(n); await n.protege(CL); const antes = n.donde.getItem(P); n.cambiaModo('demo'); assert.equal(n.S().accounts[0].name, 'Inventada'); await n.guarda(); assert.equal(n.donde.getItem(P), antes); assert.throws(() => n.respalda('12345678'), /demostración/); await assert.rejects(n.conecta({}), /disponible|demostración/i);
+  const b = arma({ donde: n.donde }); await b.desbloquea(CL); await gasta(b, 33); n.cambiaModo('normal'); await n.turno(() => 0); assert.equal(n.cerrada(), false); assert.deepEqual(gastos(n), [33]);
+});
+test('Respaldo y restauración, con vuelta atrás; clave equivocada, archivo dañado o de la demostración no tocan nada', async () => {
+  const n = arma(); await siembra(n); await n.protege(CL); await gasta(n, 10); const r = await n.respalda('clave respaldo'); await gasta(n, 20); const antes = n.donde.getItem(P);
+  await assert.rejects(n.restaura(r, 'otra clave x'), /incorrecta/i); await assert.rejects(n.restaura(r.slice(0, -30), 'clave respaldo')); const d = arma(); d.cambiaModo('demo'); const V = await import('../js/vault.js'); await assert.rejects(n.restaura(await V.makeBackup(d.S(), 'clave respaldo'), 'clave respaldo'), /demostración/); assert.equal(n.donde.getItem(P), antes);
+  await n.restaura(r, 'clave respaldo'); assert.deepEqual(gastos(n), [10]); assert.doesNotMatch(n.donde.getItem('norte-prueba/previa'), /Prisma/); await n.vuelvePrevia(); assert.deepEqual(gastos(n), [10, 20]); assert.equal(n.hayPrevia(), false);
+});
+test('Dos dispositivos con la nube ficticia: conflicto al subir, sin internet y restauración', async () => {
+  const z = nube(), A = arma({ red: z.red }), cfg = { owner: 'prueba', repo: 'nube', token: 'llave-de-prueba', clave: 'clave de la nube' }; await siembra(A); await assert.rejects(A.conecta(cfg), /contraseña/); await A.protege(CL); await A.conecta(cfg);
+  const B = arma({ red: z.red }); await B.protege('otra contraseña más'); await assert.rejects(B.conecta({ ...cfg, clave: 'clave equivocada' }), /no coincide/); await B.conecta(cfg); assert.equal(saldo(B), 1000); assert.doesNotMatch(JSON.stringify([...z.archivos]), /Prisma/);
+  z.apagada = true; await gasta(A, 11); await gasta(B, 22); assert.equal(await A.sincroniza(), false); assert.match(A.nube.err, /Sin conexión/); assert.equal(saldo(A), 989); z.apagada = false;
+  z.antesDePoner = async () => { await B.sincroniza(); }; await A.sincroniza(); await B.sincroniza(); await A.sincroniza(); assert.deepEqual(gastos(A), [11, 22]); assert.deepEqual(gastos(B), [11, 22]); assert.equal(saldo(A), 967);
+  const r = await A.respalda('clave respaldo'); await gasta(B, 44); await B.sincroniza(); await A.sincroniza(); assert.equal(saldo(A), 923); await A.restaura(r, 'clave respaldo'); await A.sincroniza(); await B.sincroniza(); assert.deepEqual(gastos(B), [11, 22]);
+  const dur = A.sincroniza(); await gasta(A, 55); await dur; await A.sincroniza(); await B.sincroniza(); assert.deepEqual(gastos(B), [11, 22, 55]); const n = z.pedidos.filter(x => /^PUT/.test(x)).length; await A.sincroniza(); await B.sincroniza(); assert.equal(z.pedidos.filter(x => /^PUT/.test(x)).length, n, 'sin cambios no se sube nada');
+  const otra = arma({ donde: A.donde, red: z.red }); await otra.desbloquea(CL); assert.equal(otra.nube.repo, 'nube'); await gasta(otra, 66); await otra.sincroniza(); await B.sincroniza(); assert.ok(gastos(B).includes(66)); for (const x of [A, B, otra]) x.desconecta();
+});
