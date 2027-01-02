@@ -1,0 +1,14 @@
+// Una persona inventada para la demostración. Nombres, montos e inversiones ficticios
+import * as C from '../../../js/core.js';
+import * as I from '../../../js/situacion/inicio.js';
+import * as N from '../../../js/situacion/entrada.js';
+import * as Q from '../../../js/situacion/conciliar.js';
+import * as PF from '../../../js/panel/perfil.js';
+export function ejemplo() {
+  const s = C.emptyState(), H = C.todayStr(), d = n => C.addDays(H, -n), si = { confirmado: true }, id = k => I.idCuenta({ clave: k }), f = (k, nombre, tipo, saldo, x = {}) => ({ clave: k, nombre, tipo, saldo, fecha: d(45), hora: '09:00', ...x }), bien = r => { if (r.errs.length) throw new Error('Ejemplo: ' + r.errs.join(' ')); return r; };
+  bien(I.aplica(s, 'demo', { tipoCambio: 18, cuentas: [f('dia', 'Cuenta Diaria', 'banco', 14200), f('efe', 'Efectivo', 'efectivo', 650), f('aho', 'Ahorro Sol', 'apartado', 32000, { capital: 31000 }), f('tar', 'Tarjeta Azul', 'tarjeta', 2300, { diaCorte: 8, diaPago: 28, limite: 30000 }), f('cas', 'Casa Norte', 'casa', 1800, { historial: 'parcial', posiciones: [{ ticker: 'FICT', titulos: 12, promedio: 95, precio: 110, clase: 'accion' }, { ticker: 'ETFX', titulos: 5, precio: 420, clase: 'etf' }] }), f('tal', 'Caja Taller', 'banco', 8400, { propio: 'negocio' })], recurrentes: [{ clave: 'sue', nombre: 'Sueldo', tipo: 'ingreso', monto: 12000, cuenta: 'dia', dia: 15, categoria: 'Sueldo' }, { clave: 'ren', nombre: 'Renta compartida', tipo: 'gasto', monto: 3800, cuenta: 'dia', dia: 3 }], reservas: [{ clave: 'fon', tipo: 'emergencia', monto: 20000, cuenta: 'aho' }], metas: [{ clave: 'via', nombre: 'Viaje a la sierra', costo: 18000, fecha: C.addDays(H, 210), apartado: 6000 }] }, si));
+  const g = [[32, 'ingreso', 12000, 'dia', 'Sueldo', 'Sueldo'], [30, 'gasto', 3800, 'dia', 'Otros gastos', 'Renta compartida'], [24, 'gasto', 640, 'tar', 'Comida', 'Mercado Lima'], [19, 'gasto', 185, 'efe', 'Transporte', 'Camión y taxi'], [12, 'gasto', 420, 'tar', 'Restaurantes', 'Fonda Girasol'], [9, 'ingreso', 12000, 'dia', 'Sueldo', 'Sueldo'], [6, 'gasto', 310, 'tar', 'Comida', 'Mercado Lima'], [3, 'gasto', 95, 'efe', 'Restaurantes', 'Café Brújula'], [1, 'gasto', 530, 'dia', 'Gasolina', 'Gasolina']];
+  g.forEach(([n, tipo, monto, c, categoria, desc], i) => bien(N.confirma(s, 'demo', { origen: 'formulario', ref: 'demo' + i, campos: { tipo, monto, cuenta: id(c), categoria, desc, fecha: d(n), hora: '12:00' } }, si)));
+  for (const [c, saldo, x] of [['dia', 33870, {}], ['efe', 290, {}], ['aho', 32000, {}], ['tar', 3670, {}], ['cas', 1800, { titulos: { FICT: 12, ETFX: 5 } }]]) bien(Q.registra(s, 'demo', { acc: id(c), saldo, fecha: H, hora: '00:01', fuente: 'App del banco', ...x }, si)); // Efectivo queda con una diferencia, para verla
+  bien(I.congela(s, 'demo', si)); bien(PF.cambia(s, 'demo', { desde: d(300), cambios: { etapa: 'estudio_trabajo', ingreso: 'fijo', vivienda: 'renta' }, motivo: 'Situación inicial' }, si)); return s;
+}

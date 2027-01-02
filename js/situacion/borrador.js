@@ -8,7 +8,7 @@ export const SECCIONES = ['cuentas', 'recurrentes', 'compromisos', 'reservas', '
 const P = 'inicio:', RE = /^inicio:(cuentas|recurrentes|compromisos|reservas|metas):(.+)$/, num = v => (v === '' || v == null || !isFinite(+v) ? null : +v);
 export function lee(s) {
   const o = Object.fromEntries(SECCIONES.map(k => [k, []])); for (const [k, x] of Object.entries(s.wealth?.cfg || {})) { const m = RE.exec(k); if (m && x.v) o[m[1]].push({ ...x.v, clave: m[2] }); }
-  for (const k of SECCIONES) o[k].sort((a, b) => (a.n || 0) - (b.n || 0) || (a.clave < b.clave ? -1 : 1)); return { ...o, tipoCambio: R.cfg(s, P + 'dolar'), paso: R.cfg(s, P + 'paso') || PASOS[0], respuestas: R.cfg(s, P + 'respuestas') || {}, terminado: !!R.cfg(s, P + 'terminado') };
+  for (const k of SECCIONES) o[k].sort((a, b) => (a.n || 0) - (b.n || 0) || (a.clave < b.clave ? -1 : 1)); return { ...o, tipoCambio: R.cfg(s, P + 'dolar'), paso: R.cfg(s, P + 'paso') || PASOS[0], respuestas: R.cfg(s, P + 'respuestas') || {}, terminado: R.cfg(s, P + 'terminado') || null };
 }
 export function pon(s, sec, x) { if (!SECCIONES.includes(sec)) throw new Error('Sección desconocida'); s.setupDone = true; /* un equipo "sin configurar" cede todo al otro al sincronizar (sync.js): un borrador a medias se perdería */ const clave = x.clave || C.uid(), { clave: _, ...v } = x; R.setCfg(s, `${P}${sec}:${clave}`, { ...v, n: x.n || C.now() }); return clave; }
 export const quita = (s, sec, clave) => R.setCfg(s, `${P}${sec}:${clave}`, null);
