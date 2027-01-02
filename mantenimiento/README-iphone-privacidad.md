@@ -11,7 +11,7 @@ Solo datos inventados. Nada de esto programa avisos, usa red ni toca un teléfon
 | `BASE=… node conciliacion/conjunto.mjs 400` | Compras aceptadas que juntas pasarían un límite |
 | `BASE=… node privacidad/ocultar.mjs 60` | Fugas con «ocultar cantidades» encendido. Controles: `CONTROL=sin` y `CONTROL=perfecto` |
 | `BASE=… MODO=./x.mjs node privacidad/demo.mjs` | Separación del modo demostración. Controles: `control-demo-bien.mjs` (aprueba) y `control-demo-mal.mjs` (reprueba) |
-| `BASE=… node privacidad/norte-ataques.mjs` | Pantallas provisionales: guardar en dos pestañas, sin espacio, datos dañados, ocultar y demostración. En b4c2305: 17 bien y 9 fallas abiertas |
+| `BASE=… node privacidad/norte-ataques.mjs` | Pantallas provisionales: guardar en dos pestañas, sin espacio, datos dañados, ocultar y demostración. En b4c2305 había 9 fallas; en adf4aa9 pasan todas |
 | `BASE=… node recorridos/recorridos.mjs` | Once situaciones completas: resultado, datos, decisiones y tiempo **supuesto** |
 
 `conciliacion/corre-dos-equipos.mjs` acepta `DESDE=` para repartir las historias al azar. El adaptador `situacion-2.mjs` ya contesta la pregunta `saldo:`; sin eso el caso 1177 salía callado por culpa del adaptador.
