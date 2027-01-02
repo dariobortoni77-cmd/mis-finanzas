@@ -13,3 +13,9 @@
 Corrección: la primera medición de la 2.6 (23 de 35) no activaba la sincronización en el adaptador. Son 21 de 35.
 
 Debilidad conocida: el caso sellado «dos dispositivos registran lo mismo sin conexión» separa los equipos demasiado tarde. Por eso pasa aunque la falla existe; `minimos.mjs` la muestra.
+
+## Segunda entrega (`ficha-decision` 603d648)
+
+`situacion-2.mjs` contesta también las preguntas de `repetidos()` y recuerda qué estaba anotado al hacer cada ajuste. `casos-dos-equipos.mjs` se selló leyendo solo la documentación; el simulador se corrigió después de ver los primeros resultados: no recordaba lo ya anotado y perdía la confirmación cuando el saldo cuadraba.
+
+`node corre-dos-equipos.mjs situacion-2.mjs 1500 1` · 31 casos y montos repetidos a propósito. Un movimiento del mismo día en que se confirmó el saldo es ambiguo: sin hora no se sabe si el movimiento fue antes o después de confirmar.
