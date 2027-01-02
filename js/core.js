@@ -23,7 +23,9 @@ export const r2 = n => Math.round(n * 100) / 100;
 let _last = 0;
 // Reloj estrictamente creciente: ordena cambios aunque ocurran en el mismo milisegundo
 export const now = () => (_last = Math.max(Date.now(), _last + 1));
-export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+// Al importar se crean cientos en el mismo milisegundo: dentro de uno no se repite ninguno. Dos movimientos con el mismo id se unirían en uno al sincronizar
+let uidMs = 0; const uidYa = new Set();
+export const uid = () => { const t = Date.now(); if (t !== uidMs) { uidMs = t; uidYa.clear(); } let r; do r = Math.random().toString(36).slice(2, 7); while (uidYa.has(r)); uidYa.add(r); return t.toString(36) + r; };
 
 // ---------- Catálogos ----------
 export const BLOCKS = {
