@@ -15,6 +15,15 @@ Solo datos inventados. Nada de esto programa avisos, usa red ni toca un teléfon
 | `BASE=… node recorridos/recorridos.mjs` | Once situaciones completas: resultado, datos, decisiones y tiempo **supuesto** |
 
 `conciliacion/corre-dos-equipos.mjs` acepta `DESDE=` para repartir las historias al azar. El adaptador `situacion-2.mjs` ya contesta la pregunta `saldo:`; sin eso el caso 1177 salía callado por culpa del adaptador.
+| `BASE=… node iphone/flujos.mjs` | Lo que dejaría cada flujo del iPhone (Apple Pay, widget, dictado, foto) por la entrada real de Norte, y el recordatorio 2, 4, 7 y cada 7 hora por hora |
+| `BASE=… node vida/vida.mjs 12 1 normal v` | Vida de una persona inventada, 1 a 12 meses, contra un libro aparte. Perfiles: cuidadosa, normal, distraida. `minSemana` es tiempo **supuesto**; los `ms` son **medidos** en la máquina que lo corre |
+| `BASE=… node vida/mide.mjs 100,300,600` | Cuánto tarda lo cotidiano según crece el historial |
+| `BASE=… node privacidad/guardar-oculto.mjs nada\|monto\|texto` | Guardar cada formulario con cantidades ocultas debe dejar lo mismo que a la vista |
+| `BASE=… node privacidad/sesion-azar.mjs 1 60 [restaura]` | Dos dispositivos con dos pestañas cifradas y nube ficticia, golpes al azar. No es del todo repetible: depende de tiempos |
+| `BASE=… node privacidad/sesion-fijas.mjs` | Casos fijos de la sesión. En e5c8637 fallan 4 comprobaciones: reaparece lo rechazado (2), restaurar sin aviso en el otro teléfono y guardar mientras se desbloquea |
+| `BASE=… node privacidad/plan-ataques.mjs` | Compromisos pagados dos veces, en dos teléfonos y por Apple Pay; negocio aparte |
+
+Hasta 593c59d el recordatorio revisa el historial completo por cada renglón; un año simulado avisando a diario no termina en diez minutos. Usa `AVISO_CADA=90` o una versión corregida.
 
 ## Límites
 
