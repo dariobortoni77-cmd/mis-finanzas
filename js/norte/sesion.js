@@ -6,6 +6,7 @@ import * as V from '../vault.js';
 import * as Y from '../sync.js';
 import { alinea } from '../situacion/cortes.js';
 import * as M from '../panel/modo.js';
+import * as F from '../comprobantes.js';
 const copia = x => structuredClone(x), LLENO = 'No se pudo guardar y no cambió nada. Revisa el espacio de este dispositivo.', ROTO = 'No se guardó: lo que había en este dispositivo no se puede leer.';
 const igual = (a, b) => Y.same({ ...a, savedAt: 0 }, { ...b, savedAt: 0 });
 export class Cerrada extends Error { constructor() { super('Norte está bloqueado.'); this.code = 'cerrada'; } }
@@ -103,9 +104,14 @@ export function crea({ prefijo = 'norte-prueba/', donde, demo, ejemplo, avisa = 
   async function previa() { const p = caja.lee('previa'); if (!p) return null; return protegido() ? V.decryptJSON(dek, p, 'previa') : p; }
   async function vuelvePrevia() { const p = await previa(); if (!p || !M.aceptaReal(p)) throw new Error('No hay una copia anterior.'); const era = S().resetAt || 0, x = Y.keepHistory(p, copia(S())); x.resetAt = Math.max(C.now(), era + 1); reemplaza(x); await guarda(); caja.borra('previa'); }
 
+  // ---------- Fotos ----------
+  // Cifradas con la misma llave y solo en este dispositivo. Aparte de las de la app: cada sesión usa su propio almacén
+  F.opciones.db = prefijo.replace(/\/$/, '') + '-fotos';
+  const fotos = { puede: () => !ses.demo && protegido() && !!dek, async guarda(id, bytes) { if (!fotos.puede()) throw new Error(ses.demo ? 'La demostración no guarda fotos.' : 'Para guardar fotos, primero protege Norte con una contraseña.'); try { await F.pon(dek, id, bytes); } catch (e) { throw new Error(LLENO); } }, lee: id => (fotos.puede() ? F.lee(dek, id) : Promise.resolve(null)), borra: id => F.borra(id) };
+
   toma(modo === 'demo'); if (cerrada()) reemplaza(C.emptyState());
   return {
-    S, guarda, reemplaza, turno, llega, danado, cerrada, protegido, protege, desbloquea, cierra, conecta, desconecta, sincroniza, respalda, restaura, vuelvePrevia,
+    S, guarda, reemplaza, turno, llega, danado, cerrada, protegido, protege, desbloquea, cierra, conecta, desconecta, sincroniza, respalda, restaura, vuelvePrevia, fotos,
     get demo() { return ses.demo; }, get modo() { return modo; }, get nube() { return nube && { repo: nube.repo, last: nube.last, err: nube.err }; }, hayPrevia: () => caja.crudo('previa') != null,
     permite: q => ses.permite(q), exige: q => ses.exige(q), crudo: () => caja.crudo('estado'), aparta: () => { caja.aparta('estado'); if (hayBoveda()) caja.aparta('boveda'); dek = null; toma(false); },
     dev: () => { if (ses.demo) return 'demo'; let d = caja.lee('dispositivo'); if (!d) caja.pon('dispositivo', d = C.uid()); return d; }, pref: (k, v) => (v === undefined ? ses.lee('pref-' + k) : ses.pon('pref-' + k, v)),

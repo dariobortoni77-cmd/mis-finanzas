@@ -31,10 +31,10 @@ export function corrige(s, dev, id, campos) {
   const r = busca(s, id); if (!r) return { errs: ['Ese pendiente ya se resolvió.'] }; const raro = Object.keys(campos).filter(k => !N.CAMPOS.includes(k)); if (raro.length) return { errs: [`No se reconoce: ${raro.join(', ')}.`] };
   return opera(s, dev, { accion: 'corrige_pendiente', porque: `Corregiste un pendiente: ${Object.keys(campos).join(', ')}`, datos: { pendiente: id } }, q => { const x = busca(q, id); x.corr = { ...x.corr, ...campos }; x.upd = C.now(); return {}; });
 }
-export function confirma(s, dev, id, { confirmado = false, respuestas = {} } = {}) {
+export function confirma(s, dev, id, { confirmado = false, respuestas = {}, ademas = null } = {}) {
   const r = busca(s, id); if (!r) return { errs: ['Ese pendiente ya se resolvió.'] }; const e = deItem(s, r), tarjeta = norma(r.cap?.tarjeta);
   // La próxima vez ya sabe la cuenta de esa tarjeta y la categoría. Se deshace junto con el registro
-  return N.confirma(s, dev, e, { confirmado, respuestas, ademas: (q, n) => { const t = n.txs[0]; if (!r.cap || !t) return; if (tarjeta && !r.cap.cuenta && Cap.cuentaDeTarjeta(q, tarjeta) !== t.acc) R.setCfg(q, 'pago:' + tarjeta, t.acc); if (t.kind === 'gasto' && t.desc) learn(q, t.desc, t.cat, t.acc); } });
+  return N.confirma(s, dev, e, { confirmado, respuestas, ademas: (q, n) => { ademas?.(q, n); const t = n.txs[0]; if (!r.cap || !t) return; if (tarjeta && !r.cap.cuenta && Cap.cuentaDeTarjeta(q, tarjeta) !== t.acc) R.setCfg(q, 'pago:' + tarjeta, t.acc); if (t.kind === 'gasto' && t.desc) learn(q, t.desc, t.cat, t.acc); } });
 }
 export function cancela(s, dev, id) { const r = busca(s, id); if (!r) return { errs: ['Ese pendiente ya se resolvió.'] }; return opera(s, dev, { accion: 'descarta', porque: `Descartaste: ${r.text || 'un pendiente'}`, datos: { pendiente: id } }, q => { const x = busca(q, id); x.del = C.now(); x.upd = x.del; return {}; }); }
 export { deshace };

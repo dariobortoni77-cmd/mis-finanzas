@@ -129,4 +129,4 @@ Apple Pay, el atajo (también como widget), el dictado, los avisos del banco, un
 - `horaDe` (opcional): `compra` o `registro`. La hora en que anotaste algo no sirve para decidir si un saldo del mismo día ya lo incluía.
 - Si el monto no trae moneda, se dice que se tomó como pesos. En otra moneda se pide el tipo de cambio o los pesos cobrados.
 
-El recordatorio es solo la regla: dos días completos sin registrar, confirmar ni decir «no hubo movimientos», a las 18:00 de Monterrey, una vez por periodo de silencio. «No hubo movimientos» no confirma saldos. **No hay nada activado:** ni atajos, ni Apple Pay, ni avisos del teléfono. Una página instalada en iPhone no puede avisar por sí sola estando cerrada.
+El recordatorio es solo la regla: 2, 4 y 7 días completos sin registrar, confirmar ni decir «no hubo movimientos», y después cada 7, a las 18:00 de Monterrey (ver `registro-cotidiano.md`). «No hubo movimientos» no confirma saldos. **No hay nada activado:** ni atajos, ni Apple Pay, ni avisos del teléfono. Una página instalada en iPhone no puede avisar por sí sola estando cerrada.

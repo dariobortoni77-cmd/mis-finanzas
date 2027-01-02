@@ -33,9 +33,11 @@ let reloj; export function aviso(t, des = null) { const a = $('#aviso'); clearTi
 export async function haz(r, texto = 'Guardado.') { if (r.errs?.length) return r.errs; await guarda(); const id = r.id; aviso(pub(texto), r.deshacer ? () => { const e = typeof r.deshacer === 'function' ? r.deshacer() : []; return Array.isArray(e) ? e : e?.errs; } : id ? () => deshace(S(), dev(), id).errs : null); return []; }
 // Lo que falle al guardar se dice, y lo escrito en pantalla se queda para intentarlo otra vez
 // Una acción a la vez: un segundo toque mientras se guarda no registra dos veces. La acción se elige al tocar, no después de redibujar
+// El portapapeles solo se puede leer en el instante del toque: f.ya se llama ahí mismo, sin esperar turno
+export const alToque = (ya, f) => Object.assign((b, x) => f(x), { ya: () => { try { const p = Promise.resolve(ya()); p.catch(() => {}); return p; } catch (e) { const p = Promise.reject(e); p.catch(() => {}); return p; } } });
 let ocupado = false;
 async function corre(f) { if (!f || ocupado) return; ocupado = true; try { await ses.turno(f); } catch (e) { aviso(/guard|bloquead/i.test(e.message) ? pub(e.message) : pub('No se pudo terminar. No se guardó nada nuevo.')); } finally { ocupado = false; } }
-document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) { e.preventDefault(); const f = actos[+b.dataset.a]; corre(f && (() => f(b))); } });
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) { e.preventDefault(); const f = actos[+b.dataset.a], ya = f?.ya?.(); corre(f && (() => f(b, ya))); } });
 document.addEventListener('submit', e => { e.preventDefault(); const f = e.target, h = actos[+f.dataset.f], d = Object.fromEntries(new FormData(f)), q = e.submitter?.value; corre(h && (() => h(d, f, q))); });
 document.addEventListener('change', e => { const c = e.target.closest('[data-c]'); if (c) { const f = actos[+c.dataset.c]; corre(f && (() => f(c.type === 'checkbox' ? c.checked : c.value, c))); } });
 addEventListener('hashchange', () => { pinta(); scrollTo(0, 0); $('#vista').focus({ preventScroll: true }); }); let ancho = equipo(); addEventListener('resize', () => { if (equipo() !== ancho) { ancho = equipo(); pinta(); } });
