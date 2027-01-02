@@ -16,6 +16,7 @@ Solo datos inventados. Nada de esto programa avisos, usa red ni toca un teléfon
 
 `conciliacion/corre-dos-equipos.mjs` acepta `DESDE=` para repartir las historias al azar. El adaptador `situacion-2.mjs` ya contesta la pregunta `saldo:`; sin eso el caso 1177 salía callado por culpa del adaptador.
 | `BASE=… node iphone/flujos.mjs` | Lo que dejaría cada flujo del iPhone (Apple Pay, widget, dictado, foto) por la entrada real de Norte, y el recordatorio 2, 4, 7 y cada 7 hora por hora |
+| `BASE=… node iphone/tres-iguales.mjs` | Una compra avisada dos veces y otra idéntica una hora después: deben quedar dos |
 | `BASE=… node vida/vida.mjs 12 1 normal v` | Vida de una persona inventada, 1 a 12 meses, contra un libro aparte. Perfiles: cuidadosa, normal, distraida. `minSemana` es tiempo **supuesto**; los `ms` son **medidos** en la máquina que lo corre |
 | `BASE=… node vida/mide.mjs 100,300,600` | Cuánto tarda lo cotidiano según crece el historial |
 | `BASE=… node privacidad/guardar-oculto.mjs nada\|monto\|texto` | Guardar cada formulario con cantidades ocultas debe dejar lo mismo que a la vista |
