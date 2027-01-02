@@ -25,6 +25,7 @@ Falta comprobar en un iPhone real: instalarla, abrirla sin internet, guardar y e
 - **Registrar justo al desbloquear** podía guardar un estado vacío encima de tus datos. Ahora la llave y los datos entran juntos.
 - **Un guardado fallido por falta de espacio** podía llegar a la nube y repetirse. Solo se sube lo que ya quedó guardado.
 - **Otro dispositivo restaura un respaldo:** si aquí había movimientos que esa copia no tiene, se conserva la tuya y se avisa en Inicio. Sin espacio para conservarla, no se adopta la restauración.
+- **Copias de antes de restaurar:** ahora pueden ser varias y ninguna pisa a otra. Cubren lo que otra pestaña acababa de guardar, lo que llega por la nube y lo registrado entre una restauración y otra. Solo tú las borras, en Respaldo. Si no cabe otra, no se restaura y se dice. Al poner contraseña también se cifran.
 - **Compras idénticas:** la pregunta dice el día y la hora, y se hace por cada una. Antes podía descartar una compra legítima.
 
 En Safari real falta comprobar si `navigator.storage.persist()` conserva los datos en la pantalla de inicio.

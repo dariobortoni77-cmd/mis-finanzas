@@ -7,6 +7,7 @@ import * as Y from '../sync.js';
 import { alinea } from '../situacion/cortes.js';
 import * as M from '../panel/modo.js';
 import { copiaDe } from '../diario.js';
+import { hash } from '../dobles.js';
 import * as F from '../comprobantes.js';
 // Lo guardado en el dispositivo se comprime antes de cifrar: Safari da unos 5 MB y cinco años de uso no cabrían. La app publicada no cambia
 const CHICO = { z: true };
@@ -24,6 +25,27 @@ export function crea({ prefijo = 'norte-prueba/', donde, demo, ejemplo, avisa = 
   // Siempre el mismo objeto: un formulario abierto sigue escribiendo en el estado vivo
   function reemplaza(n) { const s = S(); for (const k of Object.keys(s)) if (!(k in n)) delete s[k]; Object.assign(s, n); if (ses.demo) s.demo = true; }
   const junta = otro => { reemplaza(Y.merge(copia(S()), otro)); alinea(S()); S().savedAt = C.now(); };
+
+  // ---------- Copias de antes de restaurar ----------
+  // Restaurar quita movimientos. Los que ya estaban guardados y no quedan en ningún otro lado se conservan en una copia, que nunca pisa a otra: las borras tú
+  const ordena = x => (Array.isArray(x) ? x.map(ordena) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map(k => [k, ordena(x[k])])) : x), sello = s => { const { savedAt, resetAt, log, ...x } = s; return hash(JSON.stringify(ordena({ ...x, wealth: { ...x.wealth, journal: null } }))); };
+  const copias = () => { const l = (caja.lee('previas') || []).filter(x => caja.crudo(x.k) != null); return caja.crudo('previa') != null && !l.some(x => x.k === 'previa') ? [{ k: 'previa', at: 0 }, ...l] : l; };
+  const ponCopia = b => { const l = copias(), nom = i => (i === 1 ? 'previa' : `previa-${i}`); let i = 1; while (caja.crudo(nom(i)) != null) i++; const k = nom(i); caja.pon(k, b); try { caja.pon('previas', [...l, { k, at: Date.now() }]); } catch (e) { caja.borra(k); throw e; } return k; };
+  const quitaCopia = k => { const l = copias().filter(x => x.k !== k); caja.borra(k); if (l.length) caja.pon('previas', l); else caja.borra('previas'); };
+  const leeCopia = async k => { const p = caja.lee(k); return p && protegido() ? V.decryptJSON(dek, p, 'previa') : p; };
+  // Lo que tenía «de» y la restauración de «gana» deja fuera. Un borrado total lo pediste tú: no deja copia
+  const perdidos = (de, gana) => { if ((gana.resetAt || 0) <= (de.resetAt || 0) || (gana.wealth?.cfg?.wiped?.v || 0) >= gana.resetAt) return []; const q = new Set(Y.merge(copia(de), gana).tx.map(x => x.id)); return C.liveTx(de).filter(x => !q.has(x.id)).map(x => x.id); };
+  const cubre = (c, l) => { if (!c?.tx) return false; const q = new Set(C.liveTx(c).map(x => x.id)); return l.every(id => q.has(id)); }, SINCOPIA = 'Se restauró un respaldo en otro lado, pero aquí no hay espacio para conservar tu copia de antes. No se aplicó.';
+  const anotaCopia = (b, n) => { try { ponCopia(b); caja.pon('pref-restaurado', { n, at: Date.now() }); } catch (e) { throw Object.assign(new Error(SINCOPIA), { code: 'copia' }); } };
+  function cuidaClaro(de, gana) { const l = perdidos(de, gana); if (l.length && !copias().some(x => cubre(caja.lee(x.k), l))) anotaCopia(copia(de), l.length); }
+  async function cuida(de, gana) {
+    if (ses.demo) return; if (!protegido()) return cuidaClaro(de, gana); const l = perdidos(de, gana), k = dek; if (!l.length) return;
+    for (const x of copias()) if (cubre(await leeCopia(x.k).catch(() => null), l)) return; if (!k || dek !== k) throw new Cerrada(); const b = await V.encryptJSON(k, de, 'previa', CHICO); if (dek !== k) throw new Cerrada(); anotaCopia(b, l.length);
+  }
+  const une = async otro => { await cuida(S(), otro); await cuida(otro, S()); junta(otro); };
+  // Otra pestaña pudo guardar y todavía no avisar. Se lee lo guardado antes de decidir qué se pierde
+  async function alDia() { const t = caja.crudo('estado'); if (ses.demo || t == null || t === visto) return false; let o; try { o = protegido() ? await descifra(t) : JSON.parse(t); if (!M.aceptaReal(o)) throw new Error('inválido'); } catch (e) { throw new Error(ROTO); } await une(o); base = copia(S()); visto = t; return true; }
+
   // Una cosa a la vez: una acción tuya, lo que llega de otra pestaña o lo que trae la nube
   let fila = Promise.resolve(); const turno = f => { const r = fila.then(f); fila = r.catch(() => {}); return r; };
   const descifra = async (t, k = dek) => { const s = await V.decryptJSON(k, JSON.parse(t), 'state'); if (!M.aceptaReal(s)) throw new Error('inválido'); return s; };
@@ -31,18 +53,18 @@ export function crea({ prefijo = 'norte-prueba/', donde, demo, ejemplo, avisa = 
   const danado = () => !ses.demo && (protegido() ? caja.ilegible('estado') : ses.danado());
   function guardaClaro() { // sin contraseña o en la demostración: se escribe en el momento
     const s = S(); C.stampChanges(base, s); s.savedAt = C.now(); const otro = ses.lee('estado');
-    if (otro && !ses.danado() && !!otro.demo === ses.demo && otro.savedAt !== base.savedAt && otro.savedAt > 0) junta(otro);
+    if (otro && !ses.danado() && !!otro.demo === ses.demo && otro.savedAt !== base.savedAt && otro.savedAt > 0) { if (!ses.demo) { cuidaClaro(s, otro); cuidaClaro(otro, s); } junta(otro); }
     ses.guarda(); base = copia(s); if (!ses.demo) visto = caja.crudo('estado');
   }
   async function guardaCifrado() {
     if (!dek) throw new Cerrada(); const k = dek, s = S(); C.stampChanges(base, s); s.savedAt = C.now();
     for (let i = 0; i < 20; i++) {
-      const hay = caja.crudo('estado'); if (hay !== visto && hay != null) { let otro; try { otro = await descifra(hay); } catch (e) { throw Object.assign(new Error(ROTO), { roto: true }); } junta(otro); }
+      const hay = caja.crudo('estado'); if (hay !== visto && hay != null) { let otro; try { otro = await descifra(hay); } catch (e) { throw Object.assign(new Error(ROTO), { roto: true }); } await une(otro); }
       const txt = JSON.stringify(S()), b = await V.encryptJSON(k, txt, 'state', CHICO); if (dek !== k) throw new Cerrada(); if (caja.crudo('estado') !== hay) continue;
       caja.pon('estado', b); visto = caja.crudo('estado'); base = JSON.parse(txt); return;
     } throw new Error('ocupado');
   }
-  const falla = e => { if (e.code === 'cerrada') throw e; reemplaza(copia(base)); throw new Error(e.roto || danado() ? ROTO : LLENO); };
+  const falla = e => { if (e.code === 'cerrada') throw e; reemplaza(copia(base)); throw new Error(e.code === 'copia' ? e.message : e.roto || danado() ? ROTO : LLENO); };
   function guarda() { if (protegido()) return guardaCifrado().then(() => { programa(); return true; }, falla); try { guardaClaro(); } catch (e) { falla(e); } programa(); return true; }
 
   // ---------- Otras pestañas ----------
@@ -53,7 +75,7 @@ export function crea({ prefijo = 'norte-prueba/', donde, demo, ejemplo, avisa = 
     return turno(async () => {
       let n = null; try { n = protegido() ? await descifra(nuevo) : JSON.parse(nuevo); } catch (e) { /* ilegible: no se adopta */ } if (!n || !M.aceptaReal(n)) return avisa('estado');
       if (igual(n, S())) { S().savedAt = n.savedAt; base = copia(S()); visto = caja.crudo('estado'); return; }
-      junta(n); if (igual(n, S())) { S().savedAt = n.savedAt; visto = nuevo; base = copia(S()); } else { const s = copia(S()); base = s; try { await guarda(); } catch (e) { avisa('estado', e.message); return; } } avisa('estado');
+      try { await une(n); } catch (e) { avisa('estado', e.message); return; } if (igual(n, S())) { S().savedAt = n.savedAt; visto = nuevo; base = copia(S()); } else { const s = copia(S()); base = s; try { await guarda(); } catch (e) { avisa('estado', e.message); return; } } avisa('estado');
     });
   }
 
@@ -61,9 +83,9 @@ export function crea({ prefijo = 'norte-prueba/', donde, demo, ejemplo, avisa = 
   // Cifra, vuelve a leer y compara; solo entonces deja de existir lo que estaba sin cifrar
   const protege = async clave => {
     if (ses.demo || hayBoveda() || ses.danado()) throw new Error('Ahora no se puede poner una contraseña.'); if (String(clave).length < 10) throw new Error('Usa al menos 10 caracteres.');
-    const { vault, dek: k } = await V.createVault(clave), antes = caja.crudo('estado'), txt = JSON.stringify(S()), b = JSON.stringify(await V.encryptJSON(k, txt, 'state', CHICO)), prueba = await V.unlockWithSecret(JSON.parse(JSON.stringify(vault)), clave);
+    const { vault, dek: k } = await V.createVault(clave), antes = caja.crudo('estado'), txt = JSON.stringify(S()), b = JSON.stringify(await V.encryptJSON(k, txt, 'state', CHICO)), prueba = await V.unlockWithSecret(JSON.parse(JSON.stringify(vault)), clave), viejas = []; for (const x of copias()) viejas.push([x.k, caja.crudo(x.k), await V.encryptJSON(k, caja.lee(x.k), 'previa', CHICO)]); // las copias de antes también dejan de ser legibles
     if (JSON.stringify(await V.decryptJSON(prueba, JSON.parse(b), 'state')) !== txt || caja.crudo('estado') !== antes) throw new Error('La comprobación no coincidió. Nada cambió.');
-    try { caja.pon('boveda', vault); caja.pon('estado', JSON.parse(b)); } catch (e) { caja.borra('boveda'); if (antes != null) donde.setItem(prefijo + 'estado', antes); throw new Error(LLENO); }
+    try { caja.pon('boveda', vault); caja.pon('estado', JSON.parse(b)); for (const [q, , box] of viejas) caja.pon(q, box); } catch (e) { caja.borra('boveda'); for (const [q, era] of viejas) donde.setItem(prefijo + q, era); if (antes != null) donde.setItem(prefijo + 'estado', antes); throw new Error(LLENO); }
     dek = k; visto = caja.crudo('estado'); base = copia(S());
   };
   async function desbloquea(clave) {
@@ -95,14 +117,9 @@ export function crea({ prefijo = 'norte-prueba/', donde, demo, ejemplo, avisa = 
       const r = await Y.syncOnce(new Y.GitHubStore(c, red), copia(base), c.key, c.salt); if (!sigue()) return false;
       if (!M.aceptaReal(r.state)) throw new Error('Lo que hay en la nube no es válido. No se usó.');
       // Se une con el estado de ESTE momento: lo registrado mientras tanto está en S() y no en r.state
-      await turno(async () => { if (!sigue() || igual(Y.merge(copia(S()), r.state), S())) return; await cuidaPrevia(r.state); junta(r.state); const hora = S().savedAt; base = copia(S()); await guardaCifrado(); S().savedAt = hora; if (!igual(S(), r.state)) otra = true; avisa('estado'); });
+      await turno(async () => { if (!sigue()) return; if (await alDia()) { otra = true; avisa('estado'); } if (!sigue() || igual(Y.merge(copia(S()), r.state), S())) return; await une(r.state); const hora = S().savedAt; base = copia(S()); await guardaCifrado(); S().savedAt = hora; if (!igual(S(), r.state)) otra = true; avisa('estado'); });
       if (sigue()) await anota({ last: Date.now(), err: null }); avisa('nube'); return true;
     } catch (e) { if (!sigue()) return false; await anota({ err: e.code === 'red' || e.name === 'AbortError' ? 'Sin conexión. Se reintenta solo.' : e.message }).catch(() => {}); if (!['auth', 'pass'].includes(e.code)) programa(60000); avisa('nube'); return false; }
-  }
-  // Otro dispositivo restauró un respaldo y aquí había movimientos que esa copia no tiene: antes de adoptarla queda la tuya, y se avisa. Sin espacio para guardarla, no se adopta
-  async function cuidaPrevia(otro) {
-    if ((otro.resetAt || 0) <= (S().resetAt || 0) || (otro.wealth?.cfg?.wiped?.v || 0) >= otro.resetAt) return; const q = new Set(Y.merge(copia(S()), otro).tx.map(t => t.id)), n = C.liveTx(S()).filter(t => !q.has(t.id)).length; if (!n) return;
-    const box = await V.encryptJSON(dek, S(), 'previa', CHICO); try { caja.pon('previa', box); caja.pon('pref-restaurado', { n, at: Date.now() }); } catch (e) { throw new Error('Otro dispositivo restauró un respaldo, pero aquí no hay espacio para conservar tu copia de antes. No se aplicó.'); }
   }
   const desconecta = () => { nube = null; clearTimeout(reloj); caja.borra('nube'); };
 
@@ -111,12 +128,16 @@ export function crea({ prefijo = 'norte-prueba/', donde, demo, ejemplo, avisa = 
   // Antes de reemplazar queda una copia de lo que había; las dos cosas entran o no entra ninguna
   async function restaura(texto, clave) {
     ses.exige('restaurar'); const n = await V.readBackup(texto, clave); if (!M.aceptaReal(n)) throw new Error('Ese archivo es de la demostración y no entra en tus datos.');
-    const antes = protegido() ? await V.encryptJSON(dek, S(), 'previa', CHICO) : copia(S()), previa = caja.crudo('previa'), era = S().resetAt || 0, h = copia(S()); try { caja.pon('previa', antes); } catch (e) { throw new Error(LLENO); }
-    const x = Y.keepHistory(copia(n), h); x.resetAt = Math.max(C.now(), era + 1); reemplaza(x); alinea(S());
-    try { await guarda(); } catch (e) { if (previa == null) caja.borra('previa'); else donde.setItem(prefijo + 'previa', previa); throw e; } return { tx: C.liveTx(S()).length, cuentas: S().accounts.length };
+    await cambiaPor(n); return { tx: C.liveTx(S()).length, cuentas: S().accounts.length };
   }
-  async function previa() { const p = caja.lee('previa'); if (!p) return null; return protegido() ? V.decryptJSON(dek, p, 'previa') : p; }
-  async function vuelvePrevia() { const p = await previa(); if (!p || !M.aceptaReal(p)) throw new Error('No hay una copia anterior.'); const era = S().resetAt || 0, x = Y.keepHistory(p, copia(S())); x.resetAt = Math.max(C.now(), era + 1); reemplaza(x); await guarda(); caja.borra('previa'); }
+  // Si no tocaste nada desde la última restauración, lo que hay ahora es ese mismo archivo: no hace falta otra copia
+  async function cambiaPor(n, esArchivo = true) {
+    await alDia(); const l = copias(); let k = null;
+    if (!l.length || l.at(-1).sello !== sello(S())) { const b = protegido() ? await V.encryptJSON(dek, S(), 'previa', CHICO) : copia(S()); try { k = ponCopia(b); } catch (e) { throw new Error(l.length ? 'No hay espacio para conservar lo que tienes ahora. Borra una copia anterior e intenta otra vez.' : LLENO); } }
+    const era = S().resetAt || 0, x = Y.keepHistory(copia(n), copia(S())); x.resetAt = Math.max(C.now(), era + 1); reemplaza(x); alinea(S());
+    try { await guarda(); } catch (e) { if (k) quitaCopia(k); throw e; } try { const q = copias(); if (q.length) { if (esArchivo) q.at(-1).sello = sello(S()); else delete q.at(-1).sello; /* al volver a una copia, esa copia se quita: lo de ahora ya no está en ningún archivo */ caja.pon('previas', q); } } catch (e) { /* sin esta marca solo se guardaría una copia de más */ }
+  }
+  async function vuelvePrevia(k = copias().at(-1)?.k) { const p = k && copias().some(x => x.k === k) ? await leeCopia(k) : null; if (!p || !M.aceptaReal(p)) throw new Error('No hay una copia anterior.'); await cambiaPor(p, false); quitaCopia(k); }
 
   // ---------- Fotos ----------
   // Cifradas con la misma llave y solo en este dispositivo. Aparte de las de la app: cada sesión usa su propio almacén
@@ -126,8 +147,8 @@ export function crea({ prefijo = 'norte-prueba/', donde, demo, ejemplo, avisa = 
   toma(modo === 'demo'); if (cerrada()) reemplaza(C.emptyState());
   return {
     S, guarda, reemplaza, turno, llega, danado, cerrada, protegido, protege, desbloquea, cierra, conecta, desconecta, sincroniza, respalda, restaura, vuelvePrevia, fotos,
-    get demo() { return ses.demo; }, get modo() { return modo; }, get nube() { return nube && { repo: nube.repo, last: nube.last, err: nube.err }; }, hayPrevia: () => caja.crudo('previa') != null,
-    permite: q => ses.permite(q), exige: q => ses.exige(q), crudo: () => caja.crudo('estado'), aparta: () => { caja.aparta('estado'); if (hayBoveda()) caja.aparta('boveda'); dek = null; toma(false); },
+    get demo() { return ses.demo; }, get modo() { return modo; }, get nube() { return nube && { repo: nube.repo, last: nube.last, err: nube.err }; }, hayPrevia: () => copias().length > 0, copias: () => (ses.demo ? [] : copias().map(({ k, at }) => ({ k, at }))), borraCopia: k => { if (!ses.demo && copias().some(x => x.k === k)) quitaCopia(k); },
+    permite: q => ses.permite(q), exige: q => ses.exige(q), crudo: () => caja.crudo('estado'), aparta: () => { caja.aparta('estado'); if (hayBoveda()) { for (const x of copias()) caja.aparta(x.k); caja.borra('previas'); caja.aparta('boveda'); } dek = null; toma(false); },
     dev: () => { if (ses.demo) return 'demo'; let d = caja.lee('dispositivo'); if (!d) caja.pon('dispositivo', d = C.uid()); return d; }, pref: (k, v) => (v === undefined ? ses.lee('pref-' + k) : ses.pon('pref-' + k, v)),
     // Cambiar de modo abre otra sesión; nada se copia entre ellas. Devuelve si se pudo recordar
     cambiaModo(m) { if (!M.MODOS[m]) return true; if (ses.demo && m !== 'demo') ses.termina(); let bien = true; try { if (m === 'demo') demoCaja.pon('activo', true); else caja.pon('oculto', m === 'oculto'); } catch (e) { bien = false; } const era = ses.demo; modo = m; if (era === (m === 'demo')) return bien;
