@@ -1,6 +1,6 @@
 // La sesión de Norte sin pantalla: contraseña, pestañas, falta de espacio, respaldos y dos dispositivos con una nube ficticia
 import { test } from 'node:test'; import assert from 'node:assert/strict';
-import * as C from '../js/core.js'; import { crea } from '../js/norte/sesion.js'; import { memoria } from '../js/panel/modo.js'; import { nube } from './apoyo/nube-prueba.mjs';
+import * as C from '../js/core.js'; import { crea } from '../js/norte/sesion.js'; import { memoria } from '../js/panel/modo.js'; import { nube } from './apoyo/nube-prueba.js';
 const CL = 'contraseña de prueba', P = 'norte-prueba/estado', ejemplo = () => { const s = C.emptyState(); s.setupDone = true; s.accounts = [{ id: 'z', name: 'Inventada', type: 'debito', block: 'cotidiano' }]; return s; };
 const arma = (o = {}) => { const donde = o.donde || memoria(), l = []; const n = crea({ donde, demo: memoria(), ejemplo, avisa: q => l.push(q), red: o.red || null }); return Object.assign(n, { donde, l }); };
 const siembra = async n => { const s = n.S(); s.setupDone = true; s.accounts.push({ id: 'a', name: 'Banco Prisma', type: 'debito', block: 'cotidiano' }); C.addTx(s, { kind: 'ajuste', sub: 'inicial', acc: 'a', amt: 1000, date: C.addDays(C.todayStr(), -3) }); await n.guarda(); };
@@ -35,8 +35,8 @@ test('Respaldo y restauración, con vuelta atrás; clave equivocada, archivo da�
   await n.restaura(r, 'clave respaldo'); assert.deepEqual(gastos(n), [10]); assert.doesNotMatch(n.donde.getItem('norte-prueba/previa'), /Prisma/); await n.vuelvePrevia(); assert.deepEqual(gastos(n), [10, 20]); assert.equal(n.hayPrevia(), false);
 });
 test('Dos dispositivos con la nube ficticia: conflicto al subir, sin internet y restauración', async () => {
-  const z = nube(), A = arma({ red: z.red }), cfg = { owner: 'prueba', repo: 'nube', token: 'llave-de-prueba', clave: 'clave de la nube' }; await siembra(A); await assert.rejects(A.conecta(cfg), /contraseña/); await A.protege(CL); await A.conecta(cfg);
-  const B = arma({ red: z.red }); await B.protege('otra contraseña más'); await assert.rejects(B.conecta({ ...cfg, clave: 'clave equivocada' }), /no coincide/); await B.conecta(cfg); assert.equal(saldo(B), 1000); assert.doesNotMatch(JSON.stringify([...z.archivos]), /Prisma/);
+  const z = nube(), A = arma({ red: z.red }), cfg = { owner: 'prueba', repo: 'nube', token: 'llave-de-prueba', clave: 'clave de la nube' }; await siembra(A); await assert.rejects(A.conecta(cfg), /contraseña/); await A.protege(CL); await A.turno(() => A.conecta(cfg)); await A.sincroniza();
+  const B = arma({ red: z.red }); await B.protege('otra contraseña más'); await assert.rejects(B.conecta({ ...cfg, clave: 'clave equivocada' }), /no coincide/); await B.turno(() => B.conecta(cfg)); await B.sincroniza(); assert.equal(saldo(B), 1000); assert.doesNotMatch(JSON.stringify([...z.archivos]), /Prisma/);
   z.apagada = true; await gasta(A, 11); await gasta(B, 22); assert.equal(await A.sincroniza(), false); assert.match(A.nube.err, /Sin conexión/); assert.equal(saldo(A), 989); z.apagada = false;
   z.antesDePoner = async () => { await B.sincroniza(); }; await A.sincroniza(); await B.sincroniza(); await A.sincroniza(); assert.deepEqual(gastos(A), [11, 22]); assert.deepEqual(gastos(B), [11, 22]); assert.equal(saldo(A), 967);
   const r = await A.respalda('clave respaldo'); await gasta(B, 44); await B.sincroniza(); await A.sincroniza(); assert.equal(saldo(A), 923); await A.restaura(r, 'clave respaldo'); await A.sincroniza(); await B.sincroniza(); assert.deepEqual(gastos(B), [11, 22]);

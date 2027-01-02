@@ -76,7 +76,7 @@ export function crea({ prefijo = 'norte-prueba/', donde, demo, ejemplo, avisa = 
   async function conecta({ owner, repo, token, clave }) {
     if (!red) throw new Error('La sincronización no está disponible en esta prueba.'); if (!puedeNube()) throw new Error(ses.demo ? 'La demostración no se sincroniza.' : 'Primero protege Norte con una contraseña.'); if (String(clave || '').length < 10) throw new Error('La contraseña de sincronización necesita al menos 10 caracteres.');
     const st = new Y.GitHubStore({ owner, repo, token }, red); await st.check(); const r = await st.get(), salt = r ? Y.saltOf(r.text) : Y.newSalt(), key = await Y.deriveKey(clave, salt); if (r) await Y.open(r.text, key).catch(() => { throw Object.assign(new Error('La contraseña de sincronización no coincide.'), { code: 'pass' }); });
-    await anota({ owner, repo, token, key, salt, last: null, err: null }); return sincroniza();
+    await anota({ owner, repo, token, key, salt, last: null, err: null }); sincroniza().catch(() => {}); // no se espera: quien conecta ocupa el turno, y sincronizar lo necesita
   }
   function sincroniza() { if (corriendo) { otra = true; return corriendo; } corriendo = (async () => { let ok; do { otra = false; ok = await una(); } while (otra); return ok; })().finally(() => { corriendo = null; }); return corriendo; }
   async function una() {

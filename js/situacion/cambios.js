@@ -4,7 +4,7 @@ import * as R from '../rendimientos.js';
 import { append, intact } from '../diario.js';
 import { alinea, claveSust } from './cortes.js';
 import { conoce } from './repetidos.js';
-const LISTAS = { tx: s => s.tx, accounts: s => s.accounts, recurring: s => s.recurring, goals: s => s.goals, review: s => s.review || [], plans: s => s.wealth?.plans || [] }, MAPAS = { prices: s => s.prices, fx: s => s.fx, assets: s => s.assets, cfg: s => s.wealth?.cfg || {}, learn: s => s.learn || {} };
+const LISTAS = { tx: s => s.tx, accounts: s => s.accounts, recurring: s => s.recurring, goals: s => s.goals, review: s => s.review || [], plans: s => s.wealth?.plans || [] }, MAPAS = { prices: s => s.prices, fx: s => s.fx, assets: s => s.assets, cfg: s => s.wealth?.cfg || {}, learn: s => s.learn || {}, budgets: s => s.budgets || {} };
 const NO = new Set(['upd', 'hist', 'horas', 'rec', 'fu', 'ts']), canon = v => (v === undefined ? 'nada' : JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(i => [i, x[i]])) : x))), igual = (a, b) => canon(a) === canon(b), copia = v => (v === undefined ? null : structuredClone(v));
 const dato = (l, x) => (l === 'cfg' && x ? { v: x.v, date: x.date ?? null } : x); // un ajuste guardado trae además su hora
 // Qué cambió, dato por dato
@@ -18,7 +18,7 @@ function difiere(a, b) {
       out.push({ l, id: y.id, op: x.del && !y.del ? 'recupera' : !x.del && y.del ? 'baja' : 'edita', antes: Object.fromEntries(k.map(i => [i, copia(x[i])])), despues: Object.fromEntries(k.map(i => [i, copia(y[i])])) });
     }
   }
-  for (const [l, f] of Object.entries(MAPAS)) for (const k of Object.keys(f(b))) if (!igual(dato(l, f(a)[k]), dato(l, f(b)[k]))) out.push({ l, id: k, op: 'mapa', antes: copia(dato(l, f(a)[k])), despues: copia(dato(l, f(b)[k])) });
+  for (const [l, f] of Object.entries(MAPAS)) for (const k of new Set([...Object.keys(f(b)), ...(l === 'budgets' ? Object.keys(f(a)) : [])])) if (!igual(dato(l, f(a)[k]), dato(l, f(b)[k]))) out.push({ l, id: k, op: 'mapa', antes: copia(dato(l, f(a)[k])), despues: copia(dato(l, f(b)[k])) });
   return out;
 }
 const pasa = (s, q) => { for (const k of Object.keys(s)) if (!(k in q)) delete s[k]; Object.assign(s, q); };
@@ -37,7 +37,7 @@ export function deshace(s, dev, id) {
   const e = historial(s).find(x => x.id === id); if (!e || e.accion === 'deshacer') return { errs: ['Ese cambio no existe.'] }; if (deshecho(s, id)) return { errs: ['Ese cambio ya se deshizo.'] };
   const q = structuredClone(s), errs = [], antes = C.huecos(q).length;
   for (const c of [...e.cambios].reverse()) {
-    if (c.op === 'mapa') { const m = MAPAS[c.l](q); if (!igual(dato(c.l, m[c.id]), c.despues)) continue; /* un precio o tipo de cambio más nuevo se queda */ if (c.l === 'cfg') R.setCfg(q, c.id, structuredClone(c.antes?.v ?? null), c.antes?.date ?? undefined); else if (c.antes == null) delete m[c.id]; else m[c.id] = structuredClone(c.antes); continue; }
+    if (c.op === 'mapa') { const m = MAPAS[c.l](q); if (!igual(dato(c.l, m[c.id]) ?? null, c.despues ?? null)) continue; /* un precio o tipo de cambio más nuevo se queda */ if (c.l === 'cfg') R.setCfg(q, c.id, structuredClone(c.antes?.v ?? null), c.antes?.date ?? undefined); else if (c.antes == null) delete m[c.id]; else m[c.id] = structuredClone(c.antes); continue; }
     const x = LISTAS[c.l](q).find(y => y.id === c.id); if (!x) { errs.push('Parte de ese cambio ya no está: quizá restauraste una copia.'); continue; }
     if (c.op === 'alta') {
       if (c.l === 'tx' && x.prov != null && (C.liveTx(q).some(t => t[claveSust(x.acc)] === x.id) || Object.entries(x).some(([k, v]) => k.startsWith('corr:') && v))) { errs.push('Ese ajuste ya tiene movimientos que lo explican. Deshaz primero esos.'); continue; }
