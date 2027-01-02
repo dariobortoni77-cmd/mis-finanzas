@@ -72,6 +72,8 @@ Es un movimiento `ajuste` / `conciliacion` con `prov` (lo que faltaba). No es in
 
 Al registrar algo de antes de un ajuste, se pregunta si era parte de él, aunque sea mayor o de signo contrario: un ajuste de +300 puede esconder un ingreso de 700 y un gasto de 400. El ajuste recuerda qué movimientos conocía (`conoce`), así que también pregunta por lo que estaba en otro dispositivo.
 
+Si dos dispositivos ajustan la misma cuenta sin verse, el ajuste posterior solo conserva lo que el anterior no tapó: la cuenta queda en el último saldo que confirmaste. Un ajuste que llegó a cero sigue preguntando por lo que aparezca de antes.
+
 Norte nunca elige una causa: cuando varias explican lo mismo, las muestra todas.
 
 ## Lo mismo registrado en dos dispositivos

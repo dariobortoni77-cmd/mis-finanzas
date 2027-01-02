@@ -117,7 +117,7 @@ function repetidos(s, e, out, pregunta) {
 }
 // Si es de antes de un ajuste provisional, el ajuste no lo conocía: se pregunta, sea del monto que sea. Registrarlo aparte lo contaría dos veces
 function explica(s, t, out, pregunta) {
-  for (const a of ajustes(s).sort((x, y) => x.fecha.localeCompare(y.fecha))) { const p = s.tx.find(x => x.id === a.id), v = efecto(t, a.acc), k = claveSust(a.acc); if (t[k] || !v || diffDays(t.date, p.date) > 60 || sirveDe(s, p, t)) continue; const r = pregunta('ajuste:' + a.id, `En ${cuenta(s, a.acc).name} falta explicar ${$(a.resta)} al ${a.fecha}. ¿Es parte de eso?${explicaDeMas(a, v) ? ` Quedarían ${$(r2(a.resta - v))} por explicar.` : ''}`, ['si', 'no']); if (r === 'si') t[k] = a.id; else if (r === 'no') t.noSust = [...(t.noSust || []), a.id]; }
+  for (const a of ajustes(s, { todos: true }).filter(a => !a.quitado).sort((x, y) => x.fecha.localeCompare(y.fecha))) { const p = s.tx.find(x => x.id === a.id), v = efecto(t, a.acc), k = claveSust(a.acc); if (t[k] || !v || diffDays(t.date, p.date) > 60 || sirveDe(s, p, t)) continue; const r = pregunta('ajuste:' + a.id, `En ${cuenta(s, a.acc).name} ${a.resta ? `falta explicar ${$(a.resta)} al ${a.fecha}. ¿Es parte de eso?` : `hay un ajuste del ${a.fecha} que ya estaba explicado. ¿Esto también entraba en el saldo que confirmaste ese día?`}${explicaDeMas(a, v) ? ` Quedarían ${$(r2(a.resta - v))} por explicar.` : ''}`, ['si', 'no']); if (r === 'si') t[k] = a.id; else if (r === 'no') t.noSust = [...(t.noSust || []), a.id]; }
 }
 
 // ---------- Estado de cuenta ----------
@@ -137,7 +137,7 @@ export function confirma(s, dev, e, { confirmado = false, respuestas = {} } = {}
   if (n.mismo) { const o = opera(s, dev, { accion: 'entrada_misma', porque: `${de}: era uno que ya tenías`, datos: { ...clave, tx: n.mismo }, siempre: true }, q => { suelta(q); return {}; }); return { ...n, ...o, estado: 'ya', ids: [n.mismo] }; }
   const o = opera(s, dev, { accion: 'entrada', porque: `${de}: ${n.txs.map(t => t.desc || t.ticker || t.cat || C.KIND_LABEL[t.kind]).join(' + ')}`, datos: { ...clave, txs: n.txs.map(t => t.id) } }, q => {
     for (const id of n.borrar) C.deleteTx(q, id);
-    for (const t of n.txs) { const era = q.tx.find(x => x.id === t.id); if (era) { C.updateTx(q, t.id, { ...Object.fromEntries(Object.keys(era).filter(k => !['id', 'ts', 'hist', 'upd', 'del'].includes(k)).map(k => [k, undefined])), ...t }); C.restoreTx(q, t.id); } else C.addTx(q, { ...t }); } suelta(q); return {};
+    for (const t of n.txs) { const era = q.tx.find(x => x.id === t.id); if (era) { C.updateTx(q, t.id, { ...Object.fromEntries(Object.keys(era).filter(k => !['id', 'ts', 'hist', 'upd', 'del'].includes(k)).map(k => [k, undefined])), ...t }); C.restoreTx(q, t.id); } else C.addTx(q, { ...t }); if (t.kind === 'compra' && !q.assets[t.ticker]) q.assets[t.ticker] = { name: t.ticker, cls: 'accion', cur: t.cur || 'MXN' }; } suelta(q); return {};
   }); return { ...n, ...o, ids: o.errs.length ? [] : n.txs.map(t => t.id) };
 }
 // Dejarlo para después. Se guarda con todo lo leído, pero no es un movimiento
