@@ -27,5 +27,11 @@ Ninguno lee ni escribe `mf-*`, IndexedDB ni la red. La demostración no permite 
 
 **Ocultar** falla hacia lo seguro: todo valor que pasa por `html` se tapa salvo que el código lo declare público con `pub()`. Una pantalla nueva que olvide hacerlo muestra puntos, no cifras. Para editar saldos hay que mostrarlos. Límite: no protege de alguien con acceso a las herramientas del navegador o al dispositivo desbloqueado.
 
+## Si algo falla al guardar
+- Sin espacio: se dice, la memoria vuelve a lo último guardado y lo escrito en pantalla se queda.
+- Varias pestañas: se juntan con el motor de `sync.js`; el estado es siempre el mismo objeto, para que un formulario abierto no escriba en uno viejo.
+- Datos ilegibles: no se escribe encima. Se pueden descargar o apartar (`norte-prueba/estado-ilegible-N`).
+
 ## Pruebas
+`node tests/norte-fallas-navegador.mjs` cubre lo anterior y los cambios de modo.
 `node tests/norte-navegador.mjs [carpeta]` corre 16 recorridos en tamaño teléfono y computadora. Usa Chromium; falta probarlo en un iPhone real.

@@ -45,3 +45,11 @@ test('La demostración no lee ni escribe lo real, y nada marcado como demostraci
   for (const p of ['sincronizar', 'respaldar', 'restaurar', 'importar', 'conectar', 'otra']) { assert.equal(D.permite(p), false); assert.throws(() => D.exige(p)); } const N = z.normal(); assert.equal(N.permite('respaldar'), true); assert.throws(() => N.exige('otra')); assert.throws(() => N.guarda(D.estado)); assert.throws(() => D.guarda(N.estado)); assert.equal(M.aceptaReal(D.estado), false); assert.equal(M.aceptaReal(N.estado), true); assert.throws(() => D.pon('../x', 1)); assert.throws(() => D.pon('estado', {}));
   real.setItem('norte-prueba/estado', JSON.stringify(D.estado)); assert.equal(z.normal().estado.accounts.length, 0, 'un estado de demostración en el lugar equivocado no se abre'); D.termina(); assert.equal(demo.length, 0); assert.throws(() => M.sesiones({ real: M.caja(M.DEMO, real), ejemplo: con, nuevo: C.emptyState }));
 });
+test('Lo guardado que no se puede leer no se pisa: se aparta completo y entonces se empieza', async () => {
+  const { caja, memoria, sesiones } = await import('../js/panel/modo.js'), { emptyState } = await import('../js/core.js');
+  for (const malo of ['{"tx":[', '{"tx":5}']) {
+    const d = memoria(), real = caja('norte-prueba/', d), ab = sesiones({ real, ejemplo: emptyState, nuevo: emptyState }); assert.equal(ab.normal().danado(), false); d.setItem('norte-prueba/estado', malo);
+    const s = ab.normal(); assert.equal(s.danado(), true); assert.throws(() => s.guarda(), /no se escribe encima/); assert.equal(d.getItem('norte-prueba/estado'), malo); assert.equal(ab.demo().danado(), false);
+    const n = real.aparta('estado'); assert.equal(d.getItem('norte-prueba/' + n), malo); assert.equal(ab.normal().danado(), false); assert.ok(ab.normal().guarda());
+  }
+});
